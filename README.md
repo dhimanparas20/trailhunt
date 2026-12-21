@@ -105,11 +105,23 @@ the WSL host directly.
 
 ## Deployment notes
 
-- **Domain: [trailhunt.in](https://trailhunt.in)** — FE serves the site (Vercel or S3+CloudFront
-  with `VITE_PUBLIC_BASE_URL`); the BE lives at `api.trailhunt.in` (`VITE_API_BASE_URL`,
-  `CORS_ALLOWED_ORIGINS=https://trailhunt.in`, `DJANGO_CSRF_TRUSTED_ORIGINS` likewise).
-- BE: same image, `PROD_ENV=true`, strong secrets, `DJANGO_USE_S3=true`, behind a TLS
-  proxy later; today CORS is locked to the FE origin and only the admin + API are exposed.
+**Production architecture (canonical): one AWS Ubuntu server hosts everything.**
+
+| Service | URL | Runs on |
+|---|---|---|
+| FE (React app) | `https://trailhunt.in` | built static files served by the server's web front (nginx/Caddy); build with `npm run build` in `frontend/` |
+| BE (Django API + admin) | `https://api.trailhunt.in` | `docker compose` on the same box, TLS-terminated, `PROD_ENV=true` |
+| Postgres | internal only | compose network, never exposed |
+
+DNS: `trailhunt.in` A/ALIAS → server IP · `api.trailhunt.in` A → same server IP.
+
+- FE prod env: `VITE_API_BASE_URL=https://api.trailhunt.in`
+- BE prod env: `FRONTEND_URL=https://trailhunt.in`,
+  `CORS_ALLOWED_ORIGINS=https://trailhunt.in`,
+  `DJANGO_CSRF_TRUSTED_ORIGINS=https://api.trailhunt.in` (admin logins),
+  `DJANGO_ALLOWED_HOSTS=api.trailhunt.in`, `PROD_ENV=true`, strong secrets,
+  `DJANGO_USE_S3=true`.
+- Today CORS is locked to the FE origin; the admin + API are exposed via the BE host.
 - Later (not yet): restrict the API network so only the FE can call non-admin endpoints.
 
 See `AGENTS.md` for architecture, conventions and learned pitfalls.
