@@ -5,7 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   CalendarDots,
   CheckCircle,
@@ -56,11 +56,24 @@ const PERSONAL_CATEGORIES = [
 ];
 const LINK_KINDS = ["WHATSAPP", "DRIVE", "MAPS", "OTHER"];
 
+/** Tabs for the host console — URL-addressable (?tab=). */
+const TABS = [
+  { key: "overview", label: "Overview", icon: <Megaphone size={16} /> },
+  { key: "requests", label: "Requests", icon: <HandTap size={16} /> },
+  { key: "itinerary", label: "Itinerary", icon: <CalendarDots size={16} /> },
+  { key: "lists", label: "Lists", icon: <FlagBanner size={16} /> },
+  { key: "links", label: "Links", icon: <LinkIcon size={16} /> },
+] as const;
+
+type TabKey = (typeof TABS)[number]["key"];
+
 export function ManageTrek() {
   const { slug = "" } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = (searchParams.get("tab") ?? "overview") as TabKey;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notes, setNotes] = useState<Record<number, string>>({});
 
@@ -129,7 +142,16 @@ export function ManageTrek() {
   }
 
   const data = trek.data;
-  const pending = (requests.data?.items ?? []).filter((request) => request.status === "PENDING");
+  const pending = (requests.data?.items ?? []).filter(
+    (request) => request.status === "PENDING" || request.status === "WAITLISTED",
+  );
+
+  const setTab = (key: TabKey) => {
+    const next = new URLSearchParams(searchParams);
+    if (key === "overview") next.delete("tab");
+    else next.set("tab", key);
+    setSearchParams(next, { replace: true });
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -152,173 +174,214 @@ export function ManageTrek() {
         </div>
       </header>
 
-      {/* Join link */}
-      <GlassCard className="flex flex-col gap-4">
-        <SectionTitle icon={<LinkIcon size={20} />}>
-          <span className="text-lg">Invite people</span>
-        </SectionTitle>
-        {data.join_code ? (
-          <>
-            <p className="text-sm text-ink-2">
-              Share this link in your WhatsApp group — friends who open it join instantly
-              {data.spots_left !== null ? ` (${data.spots_left} spots left)` : ""}.
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <code className="flex-1 truncate rounded-xl border border-line bg-glass-2 px-4 py-3 font-mono text-sm text-accent">
-                {data.join_url}
-              </code>
-              <Button
-                variant="secondary"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(data.join_url ?? "");
-                  toast.success("Join link copied.");
-                }}
-              >
-                <CopySimple size={15} /> Copy
-              </Button>
-              <a
-                href={`https://wa.me/?text=${encodeURIComponent(`Join my trek: ${data.title}\n${data.join_url}`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Button variant="primary">
-                  <WhatsappLogo size={16} weight="fill" /> Share
-                </Button>
-              </a>
-            </div>
-            <p className="text-xs text-muted">
-              Join code <span className="font-mono text-ink-2">{data.join_code}</span> · a scannable QR is in the Django
-              admin trek page.
-            </p>
-          </>
-        ) : null}
-      </GlassCard>
-
-      {/* Join requests */}
-      <section>
-        <SectionTitle icon={<HandTap size={20} />}>
-          <span className="text-lg">
-            Join requests {pending.length ? `(${pending.length})` : ""}
-          </span>
-        </SectionTitle>
-        {pending.length === 0 ? (
-          <EmptyState
-            title="No open requests"
-            note="Public join requests land here; full treks get waitlisted automatically."
-          />
-        ) : (
-          <div className="flex flex-col gap-3">
-            {pending.map((request) => (
-              <GlassCard key={request.id}>
-                <div className="flex flex-wrap items-center gap-3">
-                  <Avatar name={request.display_name} url={request.avatar_url} size={42} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold text-ink">{request.display_name}</p>
-                      <Badge tone={request.status === "WAITLISTED" ? "warn" : "accent"}>
-                        {request.status === "WAITLISTED" ? "Waitlisted" : "Pending"}
-                      </Badge>
-                    </div>
-                    {request.message ? (
-                      <p className="mt-0.5 truncate text-sm text-ink-2">{request.message}</p>
-                    ) : null}
-                    <p className="text-xs text-muted">{formatDateTime(request.created_at)}</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="primary"
-                      className="min-h-9 px-3.5"
-                      disabled={request.status === "WAITLISTED" && data.is_full}
-                      busy={decide.isPending && decide.variables?.id === request.id}
-                      onClick={() => decide.mutate({ id: request.id, action: "approve", note: notes[request.id] })}
-                    >
-                      <CheckCircle size={15} /> Approve
-                    </Button>
-                    <Button
-                      variant="danger"
-                      className="min-h-9 px-3.5"
-                      onClick={() => decide.mutate({ id: request.id, action: "reject", note: notes[request.id] })}
-                    >
-                      <X size={15} /> Reject
-                    </Button>
-                  </div>
-                </div>
-                <input
-                  type="text"
-                  placeholder="Optional note with your decision (they'll see it)…"
-                  value={notes[request.id] ?? ""}
-                  onChange={(event) => setNotes((current) => ({ ...current, [request.id]: event.target.value }))}
-                  className="mt-3 w-full rounded-xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
-                />
-                {request.status === "WAITLISTED" && data.is_full ? (
-                  <p className="mt-1.5 text-xs text-warn">
-                    Trek is full — free a seat (raise max participants or remove a participant) to approve.
-                  </p>
-                ) : null}
-              </GlassCard>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Public page visibility */}
-      <GlassCard>
-        <SectionTitle icon={<Eye size={20} />}>
-          <span className="text-lg">Public page visibility</span>
-        </SectionTitle>
-        <p className="-mt-2 mb-4 text-xs text-muted">
-          Choose what anyone can see on the public trek preview. Links are per-link (below).
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {(
-            [
-              ["show_itinerary", "Itinerary (day-by-day plan)"],
-              ["show_announcements", "Announcements"],
-              ["show_shared_items", "Shared gear list"],
-              ["show_personal_items", "Personal packing list"],
-            ] as const
-          ).map(([flag, label]) => (
-            <label
-              key={flag}
-              className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3"
+      {/* Tab nav (desktop pills + mobile bottom nav) */}
+      <nav aria-label="Host console sections" className="no-scrollbar sticky top-14 z-20 flex gap-1 overflow-x-auto md:top-[60px]">
+        <div className="glass flex gap-1 rounded-2xl border border-line p-1.5">
+          {TABS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              aria-current={tab === item.key ? "page" : undefined}
+              className={`press flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13px] font-semibold ${
+                tab === item.key
+                  ? "bg-accent/15 text-accent ring-1 ring-accent/30 ring-inset"
+                  : "text-ink-2 hover:bg-glass-2 hover:text-ink"
+              }`}
             >
-              <input
-                type="checkbox"
-                checked={data[flag]}
-                disabled={toggleVisibility.isPending && toggleVisibility.variables?.[flag] !== undefined}
-                onChange={(event) => toggleVisibility.mutate({ [flag]: event.target.checked })}
-                className="size-4 accent-[#2dd4bf]"
-              />
-              <span className="flex-1 text-sm text-ink-2">{label}</span>
-              <Badge tone={data[flag] ? "on" : "muted"}>{data[flag] ? "public" : "hidden"}</Badge>
-            </label>
+              {item.icon}
+              <span className="hidden sm:inline">{item.label}</span>
+              {item.key === "requests" && pending.length > 0 ? (
+                <span className="tabular rounded-full bg-warn/20 px-1.5 py-0.5 text-[10px] font-bold text-warn">
+                  {pending.length}
+                </span>
+              ) : null}
+            </button>
           ))}
         </div>
-      </GlassCard>
+      </nav>
 
-      {/* Links */}
-      <LinksEditor slug={slug} links={links.data?.items ?? []} onChanged={() => invalidate(["links", "trek"])} />
+      {/* Tab panels */}
+      {tab === "overview" ? (
+        <div className="rise flex flex-col gap-6">
+          {/* Join link */}
+          <GlassCard className="flex flex-col gap-4">
+            <SectionTitle icon={<LinkIcon size={20} />}>
+              <span className="text-lg">Invite people</span>
+            </SectionTitle>
+            {data.join_code ? (
+              <>
+                <p className="text-sm text-ink-2">
+                  Share this link in your WhatsApp group — friends who open it join instantly
+                  {data.spots_left !== null ? ` (${data.spots_left} spots left)` : ""}.
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <code className="min-w-0 flex-1 truncate rounded-xl border border-line bg-glass-2 px-4 py-3 font-mono text-sm text-accent">
+                    {data.join_url}
+                  </code>
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(data.join_url ?? "");
+                      toast.success("Join link copied.");
+                    }}
+                  >
+                    <CopySimple size={15} /> Copy
+                  </Button>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(`Join my trek: ${data.title}\n${data.join_url}`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Button variant="primary">
+                      <WhatsappLogo size={16} weight="fill" /> Share
+                    </Button>
+                  </a>
+                </div>
+                <p className="text-xs text-muted">
+                  Join code <span className="font-mono text-ink-2">{data.join_code}</span> · a scannable QR is in the Django
+                  admin trek page.
+                </p>
+              </>
+            ) : null}
+          </GlassCard>
 
-      {/* Announcements */}
-      <AnnouncementsEditor
-        slug={slug}
-        items={announcements.data?.items ?? []}
-        onChanged={() => invalidate(["announcements"])}
-      />
+          {/* Public page visibility */}
+          <GlassCard>
+            <SectionTitle icon={<Eye size={20} />}>
+              <span className="text-lg">Public page visibility</span>
+            </SectionTitle>
+            <p className="-mt-2 mb-4 text-xs text-muted">
+              Choose what anyone can see on the public trek preview. Links are per-link (Links tab).
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(
+                [
+                  ["show_itinerary", "Itinerary (day-by-day plan)"],
+                  ["show_announcements", "Announcements"],
+                  ["show_shared_items", "Shared gear list"],
+                  ["show_personal_items", "Personal packing list"],
+                ] as const
+              ).map(([flag, label]) => (
+                <label
+                  key={flag}
+                  className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3"
+                >
+                  <input
+                    type="checkbox"
+                    checked={data[flag]}
+                    disabled={toggleVisibility.isPending && toggleVisibility.variables?.[flag] !== undefined}
+                    onChange={(event) => toggleVisibility.mutate({ [flag]: event.target.checked })}
+                    className="size-4 accent-[#2dd4bf]"
+                  />
+                  <span className="flex-1 text-sm text-ink-2">{label}</span>
+                  <Badge tone={data[flag] ? "on" : "muted"}>{data[flag] ? "public" : "hidden"}</Badge>
+                </label>
+              ))}
+            </div>
+          </GlassCard>
 
-      {/* Itinerary */}
-      <ItineraryEditor slug={slug} days={days.data?.items ?? []} onChanged={() => invalidate(["itinerary-days", "trek"])} />
+          <AnnouncementsEditor
+            slug={slug}
+            items={announcements.data?.items ?? []}
+            onChanged={() => invalidate(["announcements"])}
+          />
+        </div>
+      ) : null}
 
-      {/* Checklists */}
-      <ChecklistEditor
-        slug={slug}
-        members={members.data?.items ?? []}
-        general={general.data?.items ?? []}
-        personal={personal.data?.items ?? []}
-        onChanged={() => invalidate(["general-items", "personal-items"])}
-      />
+      {tab === "requests" ? (
+        <section className="rise">
+          <SectionTitle icon={<HandTap size={20} />}>
+            <span className="text-lg">
+              Join requests {pending.length ? `(${pending.length})` : ""}
+            </span>
+          </SectionTitle>
+          {pending.length === 0 ? (
+            <EmptyState
+              title="No open requests"
+              note="Public join requests land here; full treks get waitlisted automatically."
+            />
+          ) : (
+            <div className="flex flex-col gap-3">
+              {pending.map((request) => (
+                <GlassCard key={request.id}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Avatar name={request.display_name} url={request.avatar_url} size={42} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-ink">{request.display_name}</p>
+                        <Badge tone={request.status === "WAITLISTED" ? "warn" : "accent"}>
+                          {request.status === "WAITLISTED" ? "Waitlisted" : "Pending"}
+                        </Badge>
+                      </div>
+                      {request.message ? (
+                        <p className="mt-0.5 truncate text-sm text-ink-2">{request.message}</p>
+                      ) : null}
+                      <p className="text-xs text-muted">{formatDateTime(request.created_at)}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="primary"
+                        className="min-h-9 px-3.5"
+                        disabled={request.status === "WAITLISTED" && data.is_full}
+                        busy={decide.isPending && decide.variables?.id === request.id}
+                        onClick={() => decide.mutate({ id: request.id, action: "approve", note: notes[request.id] })}
+                      >
+                        <CheckCircle size={15} /> Approve
+                      </Button>
+                      <Button
+                        variant="danger"
+                        className="min-h-9 px-3.5"
+                        onClick={() => decide.mutate({ id: request.id, action: "reject", note: notes[request.id] })}
+                      >
+                        <X size={15} /> Reject
+                      </Button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Optional note with your decision (they'll see it)…"
+                    value={notes[request.id] ?? ""}
+                    onChange={(event) => setNotes((current) => ({ ...current, [request.id]: event.target.value }))}
+                    className="mt-3 w-full rounded-xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
+                  />
+                  {request.status === "WAITLISTED" && data.is_full ? (
+                    <p className="mt-1.5 text-xs text-warn">
+                      Trek is full — free a seat (raise max participants or remove a participant) to approve.
+                    </p>
+                  ) : null}
+                </GlassCard>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
 
-      {/* Danger zone */}
+      {tab === "itinerary" ? (
+        <div className="rise">
+          <ItineraryEditor slug={slug} days={days.data?.items ?? []} onChanged={() => invalidate(["itinerary-days", "trek"])} />
+        </div>
+      ) : null}
+
+      {tab === "lists" ? (
+        <div className="rise">
+          <ChecklistEditor
+            slug={slug}
+            members={members.data?.items ?? []}
+            general={general.data?.items ?? []}
+            personal={personal.data?.items ?? []}
+            onChanged={() => invalidate(["general-items", "personal-items"])}
+          />
+        </div>
+      ) : null}
+
+      {tab === "links" ? (
+        <div className="rise">
+          <LinksEditor slug={slug} links={links.data?.items ?? []} onChanged={() => invalidate(["links", "trek"])} />
+        </div>
+      ) : null}
+
+      {/* Danger zone (always at the bottom) */}
       <GlassCard className="border-danger/30">
         <p className="font-semibold text-danger">Delete this trek</p>
         <p className="mt-1 text-sm text-ink-2">

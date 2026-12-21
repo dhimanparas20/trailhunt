@@ -23,6 +23,8 @@
   --color-danger-strong: #ef4444;
   --color-warn: #fbbf24;
   --color-info: #38bdf8;
+  /* Text/icon color on accent-colored surfaces (buttons, badges). */
+  --color-on-accent: #04120f;
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
