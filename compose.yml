@@ -73,6 +73,11 @@ services:
     working_dir: /app
     env_file: ./frontend/.env
     command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 3000"
+    environment:
+      # Inside the container, proxy /media to the BE by its Docker service name
+      # (localhost inside a container is the container itself).
+      MEDIA_PROXY_TARGET: http://be:8000
+      TZ: Asia/Kolkata
     volumes:
       - ./frontend:/app
       # node_modules lives on the Linux FS (fast), never on /mnt/d.
@@ -88,8 +93,6 @@ services:
       timeout: 5s
       retries: 10
       start_period: 90s
-    environment:
-      TZ: Asia/Kolkata
 
 volumes:
   pgdata:

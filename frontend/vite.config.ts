@@ -13,11 +13,11 @@ export default defineConfig(({ mode }) => {
       port: 3000,
       strictPort: true,
       // Proxy uploaded media (avatars, covers, review photos) to the BE —
-      // Django returns relative /media/... URLs and the browser needs to
-      // reach the BE origin, not the FE dev server.
+      // the target uses the Docker service name (inside the container,
+      // localhost points to the FE container itself, not the BE).
       proxy: {
         "/media": {
-          target: env.VITE_API_BASE_URL || "http://localhost:8001",
+          target: process.env.MEDIA_PROXY_TARGET || env.VITE_API_BASE_URL || "http://be:8000",
           changeOrigin: true,
         },
       },
