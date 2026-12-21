@@ -1,17 +1,16 @@
-/** Login: email + password (JWT) with an optional Google button (GIS). */
+/** Login: email + password + Google sign-in. */
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { EnvelopeSimple, Eye, EyeSlash, Lock, Mountains } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../api/client";
 import { Button, GlassCard, Input } from "../components/ui";
-
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+import { GoogleButton } from "../components/GoogleButton";
 
 export function Login() {
-  const { login, loginWithGoogle } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState("");
@@ -19,7 +18,6 @@ export function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const googleButtonRef = useRef<HTMLDivElement>(null);
 
   const next = (location.state as { next?: string } | null)?.next ?? "/dashboard";
 
@@ -37,47 +35,14 @@ export function Login() {
     }
   };
 
-  useEffect(() => {
-    if (!GOOGLE_CLIENT_ID) return;
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.onload = () => {
-      const google = (window as { google?: { accounts: { id: { initialize: (o: object) => void; renderButton: (el: HTMLElement, o: object) => void } } } }).google;
-      if (!google || !googleButtonRef.current) return;
-      google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: async (response: { credential: string }) => {
-          try {
-            await loginWithGoogle(response.credential);
-            navigate(next, { replace: true });
-          } catch (err) {
-            setError(err instanceof ApiError ? err.message : "Google sign-in failed.");
-          }
-        },
-      });
-      google.accounts.id.renderButton(googleButtonRef.current, {
-        theme: "filled_black",
-        size: "large",
-        shape: "pill",
-        text: "continue_with",
-        width: 320,
-      });
-    };
-    document.head.appendChild(script);
-    return () => {
-      script.remove();
-    };
-  }, [loginWithGoogle, navigate, next]);
-
   return (
-    <div className="flex min-h-[70vh] items-center justify-center">
+    <div className="flex min-h-[70vh] items-center justify-center py-8">
       <GlassCard className="rise w-full max-w-sm p-8">
         <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-linear-to-b from-accent to-accent-strong shadow-[0_8px_28px_rgb(13_148_136/0.25)]">
           <Mountains size={30} weight="fill" className="text-on-accent" />
         </div>
         <h1 className="mt-5 text-center text-[1.45rem] font-bold text-ink">Welcome back</h1>
-        <p className="mt-1 text-center text-sm text-muted">Sign in to your participant account</p>
+        <p className="mt-1 text-center text-sm text-muted">Sign in to your trekker account</p>
 
         <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
           <Input
@@ -121,14 +86,7 @@ export function Login() {
           </Button>
         </form>
 
-        {GOOGLE_CLIENT_ID ? (
-          <div className="mt-5 flex flex-col items-center gap-2">
-            <div className="flex w-full items-center gap-3 text-[11px] tracking-wide text-muted uppercase">
-              <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
-            </div>
-            <div ref={googleButtonRef} />
-          </div>
-        ) : null}
+        <GoogleButton next={next} />
 
         <p className="mt-6 border-t border-line pt-4 text-center text-sm text-ink-2">
           New here?{" "}

@@ -1,4 +1,4 @@
-/** Register: email + password with a display name and strength checks. */
+/** Register: email + password with Google sign-in option. */
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -7,6 +7,7 @@ import { EnvelopeSimple, Lock, Mountains } from "@phosphor-icons/react";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../api/client";
 import { Button, GlassCard, Input } from "../components/ui";
+import { GoogleButton } from "../components/GoogleButton";
 
 function passwordStrength(password: string): { score: number; label: string } {
   let score = 0;
@@ -66,7 +67,7 @@ export function Register() {
         <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
           <Input
             label="Display name"
-            placeholder="How participants will see you"
+            placeholder="How trekkers will see you"
             value={form.display_name}
             onChange={set("display_name")}
           />
@@ -123,7 +124,9 @@ export function Register() {
             value={form.password_confirm}
             onChange={set("password_confirm")}
             error={
-              form.password_confirm && form.password !== form.password_confirm ? "Passwords do not match" : undefined
+              form.password_confirm && form.password !== form.password_confirm
+                ? "Passwords do not match"
+                : undefined
             }
           />
 
@@ -133,6 +136,8 @@ export function Register() {
             Create account
           </Button>
         </form>
+
+        <GoogleButton next="/dashboard" />
 
         <p className="mt-6 border-t border-line pt-4 text-center text-sm text-ink-2">
           Already have an account?{" "}
