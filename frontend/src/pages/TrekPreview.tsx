@@ -1,4 +1,4 @@
-/** Public trek preview: details + request-to-join + participant reviews. */
+/** Public trek preview: details + host-chosen sections + request-to-join + participant reviews. */
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { formatDateRange, formatDateTime, formatMoney } from "../lib/format";
 import { ApiError } from "../api/client";
+import { Markdown } from "../components/Markdown";
 import {
   Avatar,
   Badge,
@@ -85,7 +86,105 @@ export function TrekPreview() {
           </p>
         </GlassCard>
 
+        {trek.itinerary_days.length > 0 ? (
+          <GlassCard>
+            <SectionTitle>Itinerary</SectionTitle>
+            <ol className="flex flex-col gap-3">
+              {trek.itinerary_days.map((day) => (
+                <li key={day.day_number} className="flex items-start gap-3">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/15 font-mono text-xs font-semibold text-accent">
+                    {day.day_number}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+                      {day.title}
+                      {day.altitude_m ? (
+                        <Badge tone="muted">{day.altitude_m.toLocaleString("en-IN")} m</Badge>
+                      ) : null}
+                      {day.distance_km ? <Badge tone="muted">{day.distance_km} km</Badge> : null}
+                      {day.stay ? <Badge tone="muted">{day.stay}</Badge> : null}
+                    </p>
+                    <div className="mt-1">
+                      <Markdown>{day.description || "—"}</Markdown>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </GlassCard>
+        ) : null}
+
+        {trek.announcements.length > 0 ? (
+          <GlassCard>
+            <SectionTitle>Announcements</SectionTitle>
+            <ul className="flex flex-col gap-3">
+              {trek.announcements.map((item) => (
+                <li key={item.id} className="flex items-start gap-3">
+                  <Avatar name={item.author_name} url={item.author_avatar} size={30} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-ink">{item.author_name}</p>
+                    <p className="text-[15px] leading-relaxed text-ink-2">{item.body}</p>
+                    <p className="mt-0.5 text-xs text-muted">{formatDateTime(item.created_at)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </GlassCard>
+        ) : null}
+
+        {trek.shared_items.length > 0 || trek.personal_items.length > 0 ? (
+          <GlassCard>
+            <SectionTitle>What to bring</SectionTitle>
+            {trek.shared_items.length > 0 ? (
+              <>
+                <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Shared gear</p>
+                <ul className="mb-4 flex flex-wrap gap-2">
+                  {trek.shared_items.map((item, index) => (
+                    <li key={index} className="rounded-full border border-line bg-glass-2 px-3.5 py-1.5 text-[13px] text-ink-2">
+                      {item.name}
+                      {item.quantity ? <span className="text-muted"> · {item.quantity}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {trek.personal_items.length > 0 ? (
+              <>
+                <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Personal checklist</p>
+                <ul className="flex flex-wrap gap-2">
+                  {trek.personal_items.map((item, index) => (
+                    <li key={index} className="rounded-full border border-line bg-glass-2 px-3.5 py-1.5 text-[13px] text-ink-2">
+                      {item.name}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </GlassCard>
+        ) : null}
+
         <div className="flex flex-col gap-4">
+          {trek.links.length > 0 ? (
+            <GlassCard>
+              <SectionTitle>Links</SectionTitle>
+              <ul className="flex flex-col gap-2">
+                {trek.links.map((link) => (
+                  <li key={link.id}>
+                    <a
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm font-semibold text-ink hover:border-line-strong"
+                    >
+                      <span className="flex-1 truncate">{link.label}</span>
+                      <span className="text-[11px] text-muted">{link.kind}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </GlassCard>
+          ) : null}
+
           <GlassCard>
             <SectionTitle>Hosted by</SectionTitle>
             <Link to={`/host/${trek.host_id}`} className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 p-3 hover:border-line-strong">

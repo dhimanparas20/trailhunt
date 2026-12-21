@@ -10,6 +10,8 @@ import {
   CalendarDots,
   CheckCircle,
   CopySimple,
+  Eye,
+  EyeSlash,
   FlagBanner,
   HandTap,
   Link as LinkIcon,
@@ -91,6 +93,16 @@ export function ManageTrek() {
       void queryClient.invalidateQueries({ queryKey: ["my-treks", "upcoming"] });
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not decide the request."),
+  });
+
+  const toggleVisibility = useMutation({
+    mutationFn: (patch: Partial<Record<"show_itinerary" | "show_announcements" | "show_shared_items" | "show_personal_items", boolean>>) =>
+      api.updateTrek(slug, patch),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["trek", slug] });
+      void queryClient.invalidateQueries({ queryKey: ["public-trek", slug] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not save the setting."),
   });
 
   const removeTrek = useMutation({
@@ -249,6 +261,41 @@ export function ManageTrek() {
         )}
       </section>
 
+      {/* Public page visibility */}
+      <GlassCard>
+        <SectionTitle icon={<Eye size={20} />}>
+          <span className="text-lg">Public page visibility</span>
+        </SectionTitle>
+        <p className="-mt-2 mb-4 text-xs text-muted">
+          Choose what anyone can see on the public trek preview. Links are per-link (below).
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(
+            [
+              ["show_itinerary", "Itinerary (day-by-day plan)"],
+              ["show_announcements", "Announcements"],
+              ["show_shared_items", "Shared gear list"],
+              ["show_personal_items", "Personal packing list"],
+            ] as const
+          ).map(([flag, label]) => (
+            <label
+              key={flag}
+              className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3"
+            >
+              <input
+                type="checkbox"
+                checked={data[flag]}
+                disabled={toggleVisibility.isPending && toggleVisibility.variables?.[flag] !== undefined}
+                onChange={(event) => toggleVisibility.mutate({ [flag]: event.target.checked })}
+                className="size-4 accent-[#2dd4bf]"
+              />
+              <span className="flex-1 text-sm text-ink-2">{label}</span>
+              <Badge tone={data[flag] ? "on" : "muted"}>{data[flag] ? "public" : "hidden"}</Badge>
+            </label>
+          ))}
+        </div>
+      </GlassCard>
+
       {/* Links */}
       <LinksEditor slug={slug} links={links.data?.items ?? []} onChanged={() => invalidate(["links", "trek"])} />
 
@@ -312,6 +359,15 @@ function LinksEditor({ slug, links, onChanged }: { slug: string; links: api.Trek
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not add the link."),
   });
 
+  const togglePublic = useMutation({
+    mutationFn: ({ id, is_public }: { id: number; is_public: boolean }) => api.updateLink(slug, id, { is_public }),
+    onSuccess: (result) => {
+      toast.success(result.is_public ? "Now visible on the public page." : "Hidden from the public page.");
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the link."),
+  });
+
   const remove = useMutation({
     mutationFn: (id: number) => api.deleteLink(slug, id),
     onSuccess: () => {
@@ -325,6 +381,9 @@ function LinksEditor({ slug, links, onChanged }: { slug: string; links: api.Trek
       <SectionTitle icon={<LinkIcon size={20} />}>
         <span className="text-lg">Group links</span>
       </SectionTitle>
+      <p className="mb-3 text-xs text-muted">
+        Eye = shown on the public trek page. Links stay members-only until you make them public.
+      </p>
       <div className="flex flex-col gap-3">
         {links.map((link) => (
           <div key={link.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
@@ -332,6 +391,15 @@ function LinksEditor({ slug, links, onChanged }: { slug: string; links: api.Trek
             <a href={link.url} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-sm font-semibold text-ink hover:text-accent">
               {link.label}
             </a>
+            <Button
+              variant={link.is_public ? "primary" : "secondary"}
+              className="min-h-9 px-2.5"
+              aria-label={link.is_public ? `Hide ${link.label} from the public page` : `Show ${link.label} on the public page`}
+              busy={togglePublic.isPending && togglePublic.variables?.id === link.id}
+              onClick={() => togglePublic.mutate({ id: link.id, is_public: !link.is_public })}
+            >
+              {link.is_public ? <Eye size={14} /> : <EyeSlash size={14} />}
+            </Button>
             <Button variant="danger" className="min-h-9 px-2.5" aria-label={`Remove ${link.label}`} onClick={() => remove.mutate(link.id)}>
               <TrashSimple size={14} />
             </Button>

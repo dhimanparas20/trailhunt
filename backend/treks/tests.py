@@ -1,6 +1,7 @@
 """Treks tests: public browse, create/organize, join codes, join requests."""
 
 from core.test_helpers import APITestBase, make_user
+from itinerary.models import ItineraryDay
 
 from .models import JoinRequest, Trek, TrekMember
 from .services import create_trek
@@ -325,3 +326,78 @@ class TrekReviewTests(APITestBase):
         self.assertEqual(reply.status_code, 200)
         again = self.client.post(f"/api/v1/reviews/{review_id}/reply/", {"reply": "again"})
         self.assertEqual(again.status_code, 400)
+
+
+class PublicVisibilityTests(APITestBase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import Announcement, TrekLink
+
+        cls.add_member(cls.participant)
+        TrekLink.objects.create(
+            trek=cls.trek, kind=TrekLink.Kind.WHATSAPP,
+            label="group", url="https://example.com/wa", is_public=True,
+        )
+        TrekLink.objects.create(
+            trek=cls.trek, kind=TrekLink.Kind.DRIVE,
+            label="album", url="https://example.com/drive", is_public=False,
+        )
+        Announcement.objects.create(trek=cls.trek, author=cls.host, body="Bus at 6.")
+        ItineraryDay.objects.create(
+            trek=cls.trek, day_number=1, title="Start", description="walk"
+        )
+
+    def test_public_detail_shows_host_enabled_sections(self):
+        response = self.client.get(f"/api/v1/treks/public/{self.trek.slug}/")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["show_itinerary"])
+        self.assertEqual(payload["announcements"][0]["body"], "Bus at 6.")
+        self.assertEqual(payload["itinerary_days"][0]["title"], "Start")
+        # Per-link opt-in: only the public link appears.
+        self.assertEqual(len(payload["links"]), 1)
+        self.assertEqual(payload["links"][0]["label"], "group")
+
+    def test_toggles_off_hides_sections(self):
+        self.authenticate(self.host)
+        patch = self.client.patch(
+            f"/api/v1/treks/{self.trek.slug}/",
+            {
+                "show_itinerary": False,
+                "show_announcements": False,
+                "show_shared_items": False,
+                "show_personal_items": False,
+            },
+            format="json",
+        )
+        self.assertEqual(patch.status_code, 200)
+        detail = self.client.get(f"/api/v1/treks/public/{self.trek.slug}/").json()
+        self.assertEqual(detail["itinerary_days"], [])
+        self.assertEqual(detail["announcements"], [])
+        self.assertEqual(detail["shared_items"], [])
+        self.assertEqual(detail["personal_items"], [])
+
+    def test_update_returns_detail_payload(self):
+        self.authenticate(self.host)
+        response = self.client.patch(
+            f"/api/v1/treks/{self.trek.slug}/", {"title": "Renamed"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["title"], "Renamed")
+        self.assertIn("cover_image_url", payload)
+        self.assertIn("join_code", payload)
+
+
+class GravatarTests(APITestBase):
+    def test_avatar_url_falls_back_to_gravatar_sha256(self):
+        import hashlib
+
+        profile = self.participant.profile
+        profile.avatar = None
+        profile.save(update_fields=["avatar"])
+        expected = hashlib.sha256(b"participant@example.com").hexdigest()
+        self.assertIn(expected, profile.avatar_url or "")
+        self.assertIn("gravatar.com", profile.avatar_url or "")
+        self.assertIn("d=404", profile.avatar_url or "")

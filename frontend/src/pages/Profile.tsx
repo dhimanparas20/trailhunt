@@ -1,14 +1,15 @@
-/** Profile: display name, bio, avatar, safety fields, and public host links. */
+/** Profile: display name, bio, avatar, safety fields, public host links, theme. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Heartbeat, IdentificationCard, LinkSimple, Phone, Star, TrashSimple } from "@phosphor-icons/react";
+import { Desktop, Heartbeat, IdentificationCard, LinkSimple, MoonStars, Phone, Sun, Star, TrashSimple } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import * as api from "../api/auth";
 import * as hostApi from "../api/host";
 import { ApiError } from "../api/client";
+import { applyTheme, getStoredTheme, type ThemeChoice } from "../lib/theme";
 import { Badge, Button, GlassCard, Input, SectionTitle, Select, Textarea, Avatar } from "../components/ui";
 
 export function Profile() {
@@ -27,6 +28,7 @@ export function Profile() {
     blood_group: user?.profile.blood_group ?? "",
   });
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => getStoredTheme());
 
   const linksQuery = useQuery({ queryKey: ["my-host-links"], queryFn: hostApi.listMyLinks });
 
@@ -147,6 +149,39 @@ export function Profile() {
           onChange={set("emergency_contact")}
           className="mt-4"
         />
+      </GlassCard>
+
+      <GlassCard>
+        <SectionTitle icon={<Sun size={20} />}>
+          <span className="text-lg">Appearance</span>
+        </SectionTitle>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["system", "System default", <Desktop key="d" size={16} />],
+              ["light", "Light", <Sun key="s" size={16} />],
+              ["dark", "Dark", <MoonStars key="m" size={16} />],
+            ] as const
+          ).map(([value, label, icon]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={themeChoice === value}
+              onClick={() => {
+                setThemeChoice(value);
+                applyTheme(value);
+              }}
+              className={`press flex items-center gap-2 rounded-full border px-4 py-2.5 text-[13px] font-semibold ${
+                themeChoice === value
+                  ? "border-accent/40 bg-accent/15 text-accent"
+                  : "border-line bg-glass-2 text-ink-2 hover:text-ink"
+              }`}
+            >
+              {icon}
+              {label}
+            </button>
+          ))}
+        </div>
       </GlassCard>
 
       <GlassCard>

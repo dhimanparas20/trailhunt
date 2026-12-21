@@ -3,7 +3,7 @@
  * Spinner, ConfirmDialog, Pagination — one place, glass styling.
  */
 
-import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { CaretLeft, CaretRight, Star as StarIcon } from "@phosphor-icons/react";
 
 /* --------------------------------- Button -------------------------------- */
@@ -212,6 +212,7 @@ export function Stat({ label, value, icon }: { label: string; value: string | nu
 /* ---------------------------------- Avatar -------------------------------- */
 
 export function Avatar({ name, url, size = 40 }: { name: string; url?: string | null; size?: number }) {
+  const [broken, setBroken] = useState(false);
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
@@ -219,13 +220,14 @@ export function Avatar({ name, url, size = 40 }: { name: string; url?: string | 
     .map((part) => part[0]?.toUpperCase())
     .join("");
 
-  if (url) {
+  if (url && !broken) {
     return (
       <img
         src={url}
         alt={name}
         width={size}
         height={size}
+        onError={() => setBroken(true)}
         className="shrink-0 rounded-full border border-line object-cover"
         style={{ width: size, height: size }}
       />

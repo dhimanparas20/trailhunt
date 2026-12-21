@@ -84,6 +84,11 @@ class Trek(models.Model):
     # Publicly listed treks appear in the browse section and accept join
     # requests from anyone; unlisted treks are join-link only.
     is_listed = models.BooleanField(default=False)
+    # What the host chooses to show on the PUBLIC trek preview page.
+    show_itinerary = models.BooleanField(default=True)
+    show_announcements = models.BooleanField(default=True)
+    show_shared_items = models.BooleanField(default=True)
+    show_personal_items = models.BooleanField(default=True)
     max_participants = models.PositiveIntegerField(null=True, blank=True)
     join_code = models.CharField(max_length=12, unique=True, db_index=True, editable=False)
     cost_estimate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
@@ -225,6 +230,8 @@ class TrekLink(models.Model):
     kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.OTHER)
     label = models.CharField(max_length=80)
     url = models.URLField(max_length=500)
+    # Host opt-in: links default to members-only (WhatsApp groups stay private).
+    is_public = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

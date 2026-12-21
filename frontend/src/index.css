@@ -33,6 +33,42 @@
     color-scheme: dark;
   }
 
+  /* Light theme: tokens overridden under data-theme (theme switcher). */
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --color-bg: #f4f5f9;
+    --color-panel: #ffffff;
+    --color-glass: rgb(255 255 255 / 0.78);
+    --color-glass-2: rgb(16 24 40 / 0.045);
+    --color-glass-3: rgb(16 24 40 / 0.10);
+    --color-line: #e4e7ef;
+    --color-line-strong: #cfd4e0;
+    --color-ink: #121826;
+    --color-ink-2: #3f4659;
+    --color-muted: #6b7385;
+    --color-accent: #0d9488;
+    --color-accent-strong: #0f766e;
+    --color-on: #059669;
+    --color-danger: #dc2626;
+    --color-danger-strong: #b91c1c;
+    --color-warn: #b45309;
+    --color-info: #0284c7;
+  }
+
+  :root[data-theme="light"] body::before {
+    /* Softer aurora in light mode. */
+    background:
+      radial-gradient(900px 520px at 12% -8%, rgb(13 148 136 / 0.10), transparent 60%),
+      radial-gradient(760px 420px at 88% -4%, rgb(56 189 248 / 0.08), transparent 60%),
+      radial-gradient(1000px 600px at 55% 110%, rgb(52 211 153 / 0.06), transparent 60%);
+  }
+
+  :root[data-theme="light"] .rise,
+  :root[data-theme="light"] .glass {
+    /* keep blur, soften the shadow */
+    box-shadow: 0 10px 30px rgb(16 24 40 / 0.08);
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;

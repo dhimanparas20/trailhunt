@@ -100,7 +100,13 @@ class UserProfile(models.Model):
     def avatar_url(self) -> str | None:
         if self.avatar and self.avatar.name:
             return self.avatar.url
-        return None
+        # Gravatar auto-pick: SHA-256 of the email, 404 when none exists —
+        # the FE falls back to initials on image error (in60z pattern).
+        import hashlib
+
+        email = (self.user.email or "").strip().lower()
+        digest = hashlib.sha256(email.encode("utf-8")).hexdigest()
+        return f"https://www.gravatar.com/avatar/{digest}?s=200&d=404"
 
 
 class ProfileLink(models.Model):

@@ -18,7 +18,7 @@ class TrekLinkSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TrekLink
-        fields = ("id", "kind", "label", "url", "created_at")
+        fields = ("id", "kind", "label", "url", "is_public", "created_at")
         read_only_fields = ("id", "created_at")
 
 
@@ -83,6 +83,89 @@ class TrekPublicSerializer(serializers.ModelSerializer):
 
     def get_review_count(self, obj) -> int:
         return obj.review_count_ann if hasattr(obj, "review_count_ann") else obj.reviews.count()
+
+
+class TrekPublicDetailSerializer(TrekPublicSerializer):
+    """Anonymous trek preview: sections the host chose to show publicly.
+
+    Links are per-link opt-in (``is_public``); itinerary/announcements/shared
+    items/personal items follow the trek-level ``show_*`` toggles.
+    """
+
+    show_itinerary = serializers.BooleanField(read_only=True)
+    show_announcements = serializers.BooleanField(read_only=True)
+    show_shared_items = serializers.BooleanField(read_only=True)
+    show_personal_items = serializers.BooleanField(read_only=True)
+    links = serializers.SerializerMethodField()
+    announcements = serializers.SerializerMethodField()
+    itinerary_days = serializers.SerializerMethodField()
+    shared_items = serializers.SerializerMethodField()
+    personal_items = serializers.SerializerMethodField()
+
+    class Meta(TrekPublicSerializer.Meta):
+        fields = TrekPublicSerializer.Meta.fields + (
+            "show_itinerary",
+            "show_announcements",
+            "show_shared_items",
+            "show_personal_items",
+            "links",
+            "announcements",
+            "itinerary_days",
+            "shared_items",
+            "personal_items",
+        )
+
+    def get_links(self, obj) -> list[dict]:
+        links = obj.links.filter(is_public=True).order_by("kind", "created_at")
+        return TrekLinkSerializer(links, many=True).data
+
+    def get_announcements(self, obj) -> list[dict]:
+        if not obj.show_announcements:
+            return []
+        latest = obj.announcements.select_related("author", "author__profile").order_by("-created_at")[:10]
+        return AnnouncementSerializer(latest, many=True).data
+
+    def get_itinerary_days(self, obj) -> list[dict]:
+        if not obj.show_itinerary:
+            return []
+        return [
+            {
+                "day_number": day.day_number,
+                "date": day.date,
+                "title": day.title,
+                "description": day.description,
+                "altitude_m": day.altitude_m,
+                "distance_km": str(day.distance_km) if day.distance_km is not None else None,
+                "stay": day.stay,
+            }
+            for day in obj.days.order_by("day_number")
+        ]
+
+    def get_shared_items(self, obj) -> list[dict]:
+        if not obj.show_shared_items:
+            return []
+        return [
+            {
+                "name": item.name,
+                "category": item.category,
+                "quantity": item.quantity,
+                "notes": item.notes,
+                "done": item.done,
+            }
+            for item in obj.general_items.all()
+        ]
+
+    def get_personal_items(self, obj) -> list[dict]:
+        if not obj.show_personal_items:
+            return []
+        return [
+            {
+                "name": item.name,
+                "category": item.category,
+                "notes": item.notes,
+            }
+            for item in obj.personal_items.all()
+        ]
 
 
 class TrekDetailSerializer(TrekPublicSerializer):
@@ -165,6 +248,10 @@ class TrekWriteSerializer(serializers.ModelSerializer):
             "difficulty",
             "status",
             "is_listed",
+            "show_itinerary",
+            "show_announcements",
+            "show_shared_items",
+            "show_personal_items",
             "max_participants",
             "cost_estimate",
             "currency",

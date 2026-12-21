@@ -107,11 +107,33 @@ export interface TrekPublic {
   review_count: number;
 }
 
+/** Public trek preview: host-chosen sections (visibility toggles). */
+export interface PublicTrekDetail extends TrekPublic {
+  show_itinerary: boolean;
+  show_announcements: boolean;
+  show_shared_items: boolean;
+  show_personal_items: boolean;
+  links: (TrekLink & { is_public?: boolean })[];
+  announcements: { id: number; author_name: string; author_avatar: string | null; body: string; created_at: string }[];
+  itinerary_days: {
+    day_number: number;
+    date: string | null;
+    title: string;
+    description: string;
+    altitude_m: number | null;
+    distance_km: string | null;
+    stay: string;
+  }[];
+  shared_items: { name: string; category: string; quantity: string; notes: string; done: boolean }[];
+  personal_items: { name: string; category: string; notes: string }[];
+}
+
 export interface TrekLink {
   id: number;
   kind: "WHATSAPP" | "DRIVE" | "MAPS" | "OTHER";
   label: string;
   url: string;
+  is_public?: boolean;
   created_at: string;
 }
 
@@ -119,6 +141,10 @@ export interface TrekDetail extends TrekPublic {
   meeting_point: string;
   is_listed: boolean;
   is_full: boolean;
+  show_itinerary: boolean;
+  show_announcements: boolean;
+  show_shared_items: boolean;
+  show_personal_items: boolean;
   links: TrekLink[];
   join_code: string | null;
   join_url: string | null;
@@ -148,7 +174,7 @@ export function listPublicTreks(params: {
 }
 
 export function getPublicTrek(slug: string) {
-  return api<TrekPublic>(`/api/v1/treks/public/${slug}/`, { auth: false });
+  return api<PublicTrekDetail>(`/api/v1/treks/public/${slug}/`, { auth: false });
 }
 
 export function listMyTrekMemberships(params: { role?: string; state?: string }) {
@@ -170,6 +196,10 @@ export interface TrekWrite {
   difficulty?: string;
   status?: string;
   is_listed?: boolean;
+  show_itinerary?: boolean;
+  show_announcements?: boolean;
+  show_shared_items?: boolean;
+  show_personal_items?: boolean;
   max_participants?: number | null;
   cost_estimate?: number | string | null;
   currency?: string;
@@ -262,8 +292,12 @@ export function listLinks(slug: string) {
   return api<Page<TrekLink>>(`/api/v1/treks/${slug}/links/`);
 }
 
-export function createLink(slug: string, link: { kind: string; label: string; url: string }) {
+export function createLink(slug: string, link: { kind: string; label: string; url: string; is_public?: boolean }) {
   return api<TrekLink>(`/api/v1/treks/${slug}/links/`, { method: "POST", body: link });
+}
+
+export function updateLink(slug: string, id: number, patch: { is_public?: boolean }) {
+  return api<TrekLink>(`/api/v1/treks/${slug}/links/${id}/`, { method: "PATCH", body: patch });
 }
 
 export function deleteLink(slug: string, id: number) {

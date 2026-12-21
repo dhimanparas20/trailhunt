@@ -67,7 +67,6 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
     """Anonymous browse of publicly listed treks (no membership data)."""
 
     permission_classes = [permissions.AllowAny]
-    serializer_class = TrekPublicSerializer
     lookup_field = "slug"
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, SafeOrderingFilter, SafeSearchFilter]
@@ -75,6 +74,13 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
     # q= searches title, location, description AND the host's display name.
     search_fields = ("title", "location", "description", "created_by__profile__display_name")
     ordering_fields = ("start_date", "created_at", "title")
+
+    def get_serializer_class(self):
+        from .serializers import TrekPublicDetailSerializer
+
+        if self.action == "retrieve":
+            return TrekPublicDetailSerializer
+        return TrekPublicSerializer
 
     def get_queryset(self):
         return (
@@ -125,14 +131,20 @@ class TrekViewSet(ModelViewSet):
         return Response(serializer.data)
 
     def update(self, request, *args, **kwargs):
-        if not is_host_view(request.user, self):
-            raise exceptions.PermissionDenied("Only trek hosts can edit this trek.")
-        return super().update(request, *args, **kwargs)
+        """Host edits (PUT/PATCH); responds with the detail payload.
 
-    def partial_update(self, request, *args, **kwargs):
+        The default mixin would answer with the write serializer (no
+        ``cover_image_url``), which made uploads look broken to the FE.
+        """
         if not is_host_view(request.user, self):
             raise exceptions.PermissionDenied("Only trek hosts can edit this trek.")
-        return super().partial_update(request, *args, **kwargs)
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        detail = TrekDetailSerializer(instance, context=self.get_serializer_context())
+        return Response(detail.data)
 
     def destroy(self, request, *args, **kwargs):
         trek = self.get_object()
