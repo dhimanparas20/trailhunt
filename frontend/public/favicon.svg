@@ -6,6 +6,15 @@
     </linearGradient>
   </defs>
   <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#g)"/>
-  <path d="M12 44 L24 24 L32 36 L40 22 L52 44 Z" fill="#071013" opacity="0.85"/>
-  <circle cx="46" cy="17" r="5" fill="#071013" opacity="0.7"/>
+  <!-- crosshair -->
+  <g stroke="#04120f" stroke-width="3" stroke-linecap="round" opacity="0.85">
+    <line x1="32" y1="8" x2="32" y2="16"/>
+    <line x1="32" y1="48" x2="32" y2="56"/>
+    <line x1="8" y1="32" x2="16" y2="32"/>
+    <line x1="48" y1="32" x2="56" y2="32"/>
+  </g>
+  <!-- the peak being hunted -->
+  <path d="M16 44 L27 24 L34 36 L41 22 L48 44 Z" fill="#04120f" opacity="0.9"/>
+  <path d="M27 24 L31 31 L26 33 Z" fill="#eef1f7" opacity="0.9"/>
+  <circle cx="41" cy="22" r="2.5" fill="#eef1f7" opacity="0.9"/>
 </svg>

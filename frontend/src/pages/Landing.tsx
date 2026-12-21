@@ -197,24 +197,25 @@ function Hero({ trekCount }: { trekCount: number }) {
       <div className="relative px-6 pt-16 pb-32 text-center sm:px-12 sm:pt-24 sm:pb-40">
         <p className="text-xs font-semibold tracking-[0.22em] text-accent uppercase">
           <span className="inline-flex items-center gap-2">
-            <Mountains size={14} weight="fill" /> MST Treks
+            <Mountains size={14} weight="fill" /> TrailHunt
           </span>
         </p>
         <h1 className="mx-auto mt-4 max-w-2xl text-[clamp(2.2rem,6.5vw,3.9rem)] leading-[1.06] font-bold tracking-tight text-ink">
-          The trail starts
+          The hunt starts
           <br />
           <span className="bg-linear-to-r from-accent via-info to-accent bg-clip-text text-transparent">
             long before the trail.
           </span>
         </h1>
         <p className="mx-auto mt-5 max-w-xl text-[15px] leading-relaxed text-ink-2">
-          Plan the route, share one join link, pack from a list that ticks itself off — and come
-          back to expenses already split. Made for the person who always ends up organizing.
+          Hosts drop the plan, the packing list, the crew links — participants catch it, pack
+          from it, and come back with expenses already split. Hunt your next trail, or leave
+          one for the next crew.
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <Link to="/treks">
             <Button variant="primary">
-              Browse treks <ArrowRight size={16} />
+              Hunt a trek <ArrowRight size={16} />
             </Button>
           </Link>
           <AnonymousHint />

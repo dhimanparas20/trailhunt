@@ -31,7 +31,7 @@ RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh \
     && mkdir -p media staticfiles
 
 RUN addgroup --system app && adduser --system --ingroup app --shell /bin/sh app \
-    && chown -R app:app /workspace
+    && chown -R app:app /workspace /opt/venv
 USER app
 
 EXPOSE 8000

@@ -174,16 +174,16 @@ class HostProfileTests(APITestBase):
         self.authenticate(self.host)
         create = self.client.post(
             "/api/v1/users/me/links/",
-            {"kind": "INSTAGRAM", "label": "My insta", "value": "@msttreks"},
+            {"kind": "INSTAGRAM", "label": "My insta", "value": "@trailhunt"},
             format="json",
         )
         self.assertEqual(create.status_code, 201)
         link_id = create.json()["id"]
-        self.assertEqual(create.json()["value"], "@msttreks")
+        self.assertEqual(create.json()["value"], "@trailhunt")
 
         # At rest the value is ciphertext.
         stored = raw_column("users_profilelink", "value", link_id)
-        self.assertNotIn("msttreks", stored)
+        self.assertNotIn("trailhunt", stored)
 
         listing = self.client.get("/api/v1/users/me/links/")
         self.assertEqual(listing.status_code, 200)

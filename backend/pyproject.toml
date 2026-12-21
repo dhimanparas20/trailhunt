@@ -1,7 +1,7 @@
 [project]
-name = "mst-treks-backend"
+name = "trailhunt-backend"
 version = "0.1.0"
-description = "MST Treks - general trekking portal API (Django + DRF, JWT, encrypted PII)"
+description = "TrailHunt - general trekking portal API (Django + DRF, JWT, encrypted PII)"
 requires-python = ">=3.13"
 dependencies = [
     "django>=5.2",

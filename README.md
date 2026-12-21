@@ -1,4 +1,4 @@
-# MST Treks
+# TrailHunt
 
 General trekking portal — any host can post a trek, participants join via links or public
 requests, pack from smart checklists, ask questions, and split expenses fairly.
@@ -13,7 +13,7 @@ is its **host**, and joined users are **participants**.
 | Infra | Docker Compose (`be`, `fe`, `postgres`) — always via WSL docker, never Docker Desktop |
 
 ```
-mst-treks/
+trailhunt/
 ├── backend/        # Django API + admin (uv, own Dockerfile, .env)
 ├── frontend/        # React SPA (own .env)
 └── compose.yml      # be + fe + postgres
@@ -22,7 +22,7 @@ mst-treks/
 ## Quickstart (WSL)
 
 ```bash
-cd /mnt/d/0Coding/mst-treks
+cd /mnt/d/0Coding/trailhunt
 docker compose up -d --build
 docker compose exec be python manage.py seed_treks --clear   # demo data
 ```
@@ -33,7 +33,7 @@ docker compose exec be python manage.py seed_treks --clear   # demo data
   analytics dashboard at **/admin/analytics/** (users, treks by status, signups chart,
   pending join requests) and per-trek QR join codes.
 
-Demo logins (password `msttreks123`): `admin@mst-treks.local` (super admin),
+Demo logins (password `trailhunt123`): `admin@trailhunt.local` (super admin),
 `paras@example.com` (host), `rahul@example.com` / `meera@example.com` (participants),
 `dev@example.com` (pending join request).
 

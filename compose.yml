@@ -1,10 +1,10 @@
-# MST Treks local stack: postgres + Django BE + React (Vite) FE.
+# TrailHunt local stack: postgres + Django BE + React (Vite) FE.
 # Run everything through WSL docker (never Docker Desktop):
-#   wsl -e sh -c "cd /mnt/d/0Coding/mst-treks && docker compose up -d"
+#   wsl -e sh -c "cd /mnt/d/0Coding/trailhunt && docker compose up -d"
 # Services use short BE/FE names across the repo. App secrets live in
 # backend/.env (postgres reads the same POSTGRES_* values).
 
-name: mst-treks
+name: trailhunt
 
 services:
   postgres:
@@ -44,6 +44,10 @@ services:
       TZ: Asia/Kolkata
     volumes:
       - ./backend:/workspace
+      # Live venv: named volume seeded from the image on first boot, then kept
+      # in sync by the entrypoint's `uv sync` — dependency changes only need a
+      # container restart, never an image rebuild.
+      - be_venv:/opt/venv
     ports:
       # 8001 on the host (8000 is taken by another local stack);
       # inside the network the BE is always be:8000.
@@ -85,3 +89,4 @@ services:
 volumes:
   pgdata:
   fe_node_modules:
+  be_venv:

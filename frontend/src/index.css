@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
-/* MST Treks design tokens — dark glass UI (THEME.md 4.1 language, teal brand).
+/* TrailHunt design tokens — dark glass UI (THEME.md 4.1 language, teal brand).
    Accent per THEME.md 4.5: teal (alpine lake) so emerald stays reserved for
    success states. */
 

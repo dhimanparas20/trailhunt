@@ -10,6 +10,10 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from core import analytics
 from core.views import ping
 
+# Register /admin/analytics/ BEFORE the admin URL table is built below —
+# path("admin/", admin.site.urls) snapshots get_urls() at list-build time.
+analytics.register_analytics()
+
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("ping/", ping, name="ping"),
@@ -29,9 +33,6 @@ urlpatterns = [
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
 ]
-
-# Super-admin analytics dashboard inside /admin (patches admin URLs once).
-analytics.register_analytics()
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

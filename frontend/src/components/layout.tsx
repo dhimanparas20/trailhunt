@@ -22,11 +22,11 @@ export function TopNav() {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-[rgb(7_9_14/0.72)] backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
-        <Link to="/" className="flex items-center gap-2.5" aria-label="MST Treks home">
+        <Link to="/" className="flex items-center gap-2.5" aria-label="TrailHunt home">
           <span className="flex size-9 items-center justify-center rounded-xl bg-linear-to-b from-accent to-accent-strong text-[#04120f]">
             <Mountains size={20} weight="fill" />
           </span>
-          <span className="hidden text-[15px] font-bold tracking-tight text-ink sm:block">MST Treks</span>
+          <span className="hidden text-[15px] font-bold tracking-tight text-ink sm:block">TrailHunt</span>
         </Link>
 
         <nav className="ml-2 flex flex-1 items-center gap-1 overflow-x-auto no-scrollbar" aria-label="Main">
@@ -83,7 +83,7 @@ export function Shell({ children, className = "" }: { children: React.ReactNode;
       <TopNav />
       <main className={`mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-24 ${className}`}>{children}</main>
       <footer className="border-t border-line/60 py-6 text-center text-xs text-muted">
-        MST Treks — plan together, pack smart, split fair.
+        TrailHunt — hunt your next trail, together.
       </footer>
     </div>
   );

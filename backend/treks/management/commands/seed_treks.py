@@ -20,7 +20,7 @@ from qa.models import Question, Reply
 from treks.models import Announcement, JoinRequest, Trek, TrekLink, TrekMember
 from users.models import User
 
-DEMO_PASSWORD = "msttreks123"
+DEMO_PASSWORD = "trailhunt123"
 
 
 class Command(BaseCommand):
@@ -51,7 +51,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seeded demo data. Logins (password {DEMO_PASSWORD}):\n"
-                "  superuser : admin@mst-treks.local\n"
+                "  superuser : admin@trailhunt.local\n"
                 "  host      : paras@example.com\n"
                 "  participants: rahul@example.com, meera@example.com, arjun@example.com\n"
                 "  requester : dev@example.com"
@@ -86,7 +86,7 @@ class Command(BaseCommand):
     def _ensure_superuser(self):
         if User.objects.filter(is_superuser=True).exists():
             return None
-        return User.objects.create_superuser(email="admin@mst-treks.local", password=DEMO_PASSWORD)
+        return User.objects.create_superuser(email="admin@trailhunt.local", password=DEMO_PASSWORD)
 
     def _ensure_users(self):
         from core.crypto import lookup_hash

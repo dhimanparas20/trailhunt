@@ -1,6 +1,11 @@
 #!/bin/sh
-# MST Treks backend entrypoint: migrate, collect static, serve with gunicorn.
+# TrailHunt BE entrypoint: deps → migrate → static → serve.
+#
+# The venv lives on a named volume (be_venv -> /opt/venv) so dependency
+# changes never need an image rebuild — this sync runs on every boot/restart.
 set -e
+
+uv sync --frozen --no-dev --no-install-project
 
 python manage.py migrate --noinput
 python manage.py collectstatic --noinput

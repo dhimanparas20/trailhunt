@@ -1,4 +1,4 @@
-# AGENTS.md — mst-treks
+# AGENTS.md — trailhunt
 
 > **Audience:** any LLM / coding agent working in this repo.
 > **Rulebook sources:** the house docs `BACKEND.md` / `THEME.md` (automation folder) and the
@@ -23,7 +23,7 @@ Docker Compose. **No caching by design** (no Redis); rate limiting lives in Post
 ## Repo map
 
 ```
-mst-treks/
+trailhunt/
 ├── compose.yml          # services: be, fe, postgres (names matter — BE/FE lingo)
 ├── backend/              # Django; uv-managed; .env + .env.sample + Dockerfile
 │   ├── core/             # settings, throttling, crypto, s3_urls, analytics, permissions
@@ -69,7 +69,7 @@ mst-treks/
 ## Commands (always WSL)
 
 ```bash
-cd /mnt/d/0Coding/mst-treks
+cd /mnt/d/0Coding/trailhunt
 docker compose up -d --build            # or: up -d be fe postgres
 docker compose exec be python manage.py shell          # IPython
 docker compose exec be python manage.py seed_treks --clear

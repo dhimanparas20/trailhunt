@@ -52,7 +52,7 @@ def _fernet_key() -> bytes:
     if not settings.DEBUG:
         raise RuntimeError("DATA_ENCRYPTION_KEY is required when DJANGO_DEBUG=false")
     logger.warning(_DEV_KEY_WARNING, "DATA_ENCRYPTION_KEY")
-    digest = hashlib.sha256((settings.SECRET_KEY + "::mst-treks-dev-fernet").encode()).digest()
+    digest = hashlib.sha256((settings.SECRET_KEY + "::trailhunt-dev-fernet").encode()).digest()
     return base64.urlsafe_b64encode(digest)
 
 
@@ -70,7 +70,7 @@ def _hmac_key() -> bytes:
     if not settings.DEBUG:
         raise RuntimeError("EMAIL_HASH_KEY is required when DJANGO_DEBUG=false")
     logger.warning(_DEV_KEY_WARNING, "EMAIL_HASH_KEY")
-    return hashlib.sha256((settings.SECRET_KEY + "::mst-treks-dev-hmac").encode()).digest()
+    return hashlib.sha256((settings.SECRET_KEY + "::trailhunt-dev-hmac").encode()).digest()
 
 
 @lru_cache(maxsize=1)

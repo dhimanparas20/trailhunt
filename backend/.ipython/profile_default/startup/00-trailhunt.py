@@ -1,4 +1,4 @@
-"""IPython startup for the MST Treks BE shell (in60z pattern).
+"""IPython startup for the TrailHunt BE shell (in60z pattern).
 
 Runs inside ``docker compose exec be python manage.py shell``:
 - %load_ext rich — pretty tracebacks/objects
@@ -115,4 +115,4 @@ def wipe_trek(slug: str, yes: bool = False) -> None:
     print(f"Deleted {title!r} ({slug!r}) and all its content.")
 
 
-print(f"[mst-treks] shell ready ({os.environ.get('DJANGO_SETTINGS_MODULE', 'core.settings')}) — try cls(), drop_treks(yes=True)")
+print(f"[trailhunt] shell ready ({os.environ.get('DJANGO_SETTINGS_MODULE', 'core.settings')}) — try cls(), drop_treks(yes=True)")

@@ -1,4 +1,4 @@
-# MST Treks — Backend (BE)
+# TrailHunt — Backend (BE)
 
 Django 6 + DRF API for the trek portal. Hosts create treks, participants join,
 everyone's data stays encrypted where it matters. Postgres via compose, no caching
@@ -22,7 +22,7 @@ analytics dashboard at `/admin/analytics/` and per-trek QR join codes.
 ## Everyday commands (WSL)
 
 ```bash
-cd /mnt/d/0Coding/mst-treks
+cd /mnt/d/0Coding/trailhunt
 
 # Live stack
 docker compose up -d --build          # be + fe + postgres
@@ -43,7 +43,7 @@ uv run ruff check .
 
 ## Demo logins (after `seed_treks`)
 
-Password `msttreks123` — super admin `admin@mst-treks.local`, host
+Password `trailhunt123` — super admin `admin@trailhunt.local`, host
 `paras@example.com`, participants `rahul@` / `meera@` / `arjun@example.com`.
 
 ## API in one page

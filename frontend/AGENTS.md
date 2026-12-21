@@ -19,7 +19,7 @@ to forms when relevant.
 ## Flow map (how the app actually works)
 
 ```
-AuthContext (bootstrap): tokens in localStorage (mst_access/mst_refresh)
+AuthContext (bootstrap): tokens in localStorage (trailhunt_access/trailhunt_refresh)
   → GET /users/me/ on load → {user, ready}
   → client.ts: Authorization header on every call; on 401 one refresh attempt,
     then clear tokens + setAuthFailureHandler(null) logs out

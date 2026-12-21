@@ -5,8 +5,8 @@
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
-const ACCESS_KEY = "mst_access";
-const REFRESH_KEY = "mst_refresh";
+const ACCESS_KEY = "trailhunt_access";
+const REFRESH_KEY = "trailhunt_refresh";
 
 export class ApiError extends Error {
   status: number;

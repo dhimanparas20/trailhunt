@@ -1,4 +1,4 @@
-"""Django settings for MST Treks.
+"""Django settings for TrailHunt.
 
 Conventions (BACKEND.md 3): every value comes from environment variables with
 documented defaults in ``backend/.env.sample``; required secrets refuse to
@@ -139,8 +139,8 @@ if env_bool("DJANGO_USE_EXTERNAL_DB", False):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": env_str("POSTGRES_DB", "mst_treks"),
-            "USER": env_str("POSTGRES_USER", "mst_treks"),
+            "NAME": env_str("POSTGRES_DB", "trailhunt"),
+            "USER": env_str("POSTGRES_USER", "trailhunt"),
             "PASSWORD": env_str("POSTGRES_PASSWORD", ""),
             "HOST": env_str("POSTGRES_HOST", "postgres"),
             "PORT": env_str("POSTGRES_PORT", "5432"),
@@ -151,7 +151,7 @@ if env_bool("DJANGO_USE_EXTERNAL_DB", False):
 else:
     # WSL-safe: SQLite lives on the Linux filesystem, never on /mnt/d (9p
     # mounts raise "disk I/O error").
-    _SQLITE_DIR = Path.home() / ".local" / "share" / "mst-treks"
+    _SQLITE_DIR = Path.home() / ".local" / "share" / "trailhunt"
     _SQLITE_DIR.mkdir(parents=True, exist_ok=True)
     DATABASES = {
         "default": {
@@ -215,7 +215,7 @@ SIMPLE_JWT = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "MST Treks API",
+    "TITLE": "TrailHunt API",
     "DESCRIPTION": "Trekking portal API: treks, itineraries, checklists, Q&A and expense splits.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
@@ -308,8 +308,8 @@ if DJANGO_USE_S3:
     AWS_SECRET_ACCESS_KEY = env_str("AWS_SECRET_ACCESS_KEY")
     AWS_STORAGE_BUCKET_NAME = env_str("AWS_STORAGE_BUCKET_NAME")
     AWS_S3_REGION_NAME = env_str("AWS_S3_REGION_NAME", "ap-south-1")
-    # Bucket prefix for this project, e.g. "mst-treks".
-    AWS_LOCATION = env_str("AWS_LOCATION", "mst-treks")
+    # Bucket prefix for this project, e.g. "trailhunt".
+    AWS_LOCATION = env_str("AWS_LOCATION", "trailhunt")
     # CloudFront hostname WITHOUT scheme; empty = plain S3 URLs for now.
     AWS_S3_CUSTOM_DOMAIN = env_str("AWS_S3_CUSTOM_DOMAIN")
     # Private bucket + presigned URLs until CloudFront OAC is live; behind
@@ -349,12 +349,12 @@ GOOGLE_CLIENT_IDS = env_list("GOOGLE_CLIENT_ID")
 # Admin (jazzmin, dark)
 # --------------------------------------------------------------------------- #
 JAZZMIN_SETTINGS = {
-    "site_title": "MST Treks",
-    "site_header": "MST Treks",
-    "site_brand": "MST Treks",
+    "site_title": "TrailHunt",
+    "site_header": "TrailHunt",
+    "site_brand": "TrailHunt",
     "site_logo": None,
     "welcome_sign": "Trek management portal",
-    "copyright": "MST Treks",
+    "copyright": "TrailHunt",
     "show_sidebar": True,
     "show_ui_builder": False,
 }

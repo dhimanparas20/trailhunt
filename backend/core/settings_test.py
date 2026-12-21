@@ -17,8 +17,8 @@ ALLOWED_HOSTS = ["testserver", "localhost", "127.0.0.1"]
 import base64  # noqa: E402
 import hashlib  # noqa: E402
 
-DATA_ENCRYPTION_KEY = base64.urlsafe_b64encode(hashlib.sha256(b"mst-treks-test-fernet").digest()).decode()
-EMAIL_HASH_KEY = "mst-treks-test-hmac-key"
+DATA_ENCRYPTION_KEY = base64.urlsafe_b64encode(hashlib.sha256(b"trailhunt-test-fernet").digest()).decode()
+EMAIL_HASH_KEY = "trailhunt-test-hmac-key"
 
 DATABASES = {
     "default": {

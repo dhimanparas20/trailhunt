@@ -1,4 +1,4 @@
-# MST Treks — Frontend (FE)
+# TrailHunt — Frontend (FE)
 
 React 19 + Vite + TypeScript SPA — the trekker-facing app: browse, join, pack,
 split, review. Dark glass theme with a teal accent (mountain palette), fully
