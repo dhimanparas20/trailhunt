@@ -99,7 +99,7 @@ def make_trek(host, title, location, state, desc, start_offset, days, difficulty
     )
     TrekMember.objects.create(trek=trek, user=host, role=TrekMember.Role.HOST)
     for m in members:
-        TrekMember.objects.create(trek=trek, user=m, role=TrekMember.Role.MEMBER)
+        TrekMember.objects.create(trek=trek, user=m, role=TrekMember.Role.PARTICIPANT)
 
     for i, (day_title, day_desc, alt, dist, stay) in enumerate(itinerary, 1):
         ItineraryDay.objects.create(
