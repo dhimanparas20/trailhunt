@@ -1,5 +1,7 @@
 # TrailHunt
 
+> **Live home:** [trailhunt.in](https://trailhunt.in) · repo: [github.com/dhimanparas20/trailhunt](https://github.com/dhimanparas20/trailhunt) *(private)*
+
 General trekking portal — any host can post a trek, participants join via links or public
 requests, pack from smart checklists, ask questions, and split expenses fairly.
 
@@ -103,8 +105,9 @@ the WSL host directly.
 
 ## Deployment notes
 
-- FE builds to static files (deploy on Vercel, or S3+CloudFront with
-  `VITE_PUBLIC_BASE_URL` as the vite `base`).
+- **Domain: [trailhunt.in](https://trailhunt.in)** — FE serves the site (Vercel or S3+CloudFront
+  with `VITE_PUBLIC_BASE_URL`); the BE lives at `api.trailhunt.in` (`VITE_API_BASE_URL`,
+  `CORS_ALLOWED_ORIGINS=https://trailhunt.in`, `DJANGO_CSRF_TRUSTED_ORIGINS` likewise).
 - BE: same image, `PROD_ENV=true`, strong secrets, `DJANGO_USE_S3=true`, behind a TLS
   proxy later; today CORS is locked to the FE origin and only the admin + API are exposed.
 - Later (not yet): restrict the API network so only the FE can call non-admin endpoints.
