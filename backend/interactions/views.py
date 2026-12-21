@@ -195,9 +195,23 @@ def conversations_view(request, trek_slug: str):
 @api_view(["GET", "POST"])
 def thread_view(request, trek_slug: str, user_pk: int):
     """GET my thread with a member/host (marks their messages read);
-    POST {body} sends them a private message."""
+    POST {body} sends them a private message.
+    POST {unsend: true, id: N} unsends my own message (any thread)."""
     trek = get_object_or_404(Trek, slug=trek_slug)
     _member(request.user, trek.slug)
+
+    # Unsend must resolve BEFORE the partner lookup — it targets a message,
+    # not a thread partner (user_pk can be 0 for unsend calls).
+    if request.method == "POST" and str(request.data.get("unsend", "")).lower() in ("true", "1"):
+        message = get_object_or_404(
+            DirectMessage, trek=trek, pk=int(request.data.get("id", 0)), sender=request.user
+        )
+        from django.utils import timezone as tz
+
+        message.deleted_at = tz.now()
+        message.save(update_fields=["deleted_at"])
+        return Response(DirectMessageSerializer(message, context={"request": request}).data)
+
     partner_membership = get_object_or_404(
         TrekMember.objects.select_related("user", "user__profile"), trek=trek, user_id=user_pk
     )
@@ -210,17 +224,6 @@ def thread_view(request, trek_slug: str, user_pk: int):
         raise exceptions.PermissionDenied("Direct chat is between a participant and a host only.")
 
     if request.method == "POST":
-        # Unsend: blank the body (WhatsApp-style soft delete, keeps the bubble).
-        if str(request.data.get("unsend", "")).lower() in ("true", "1"):
-            message = get_object_or_404(
-                DirectMessage, trek=trek, pk=int(request.data.get("id", 0)), sender=request.user
-            )
-            from django.utils import timezone as tz
-
-            message.deleted_at = tz.now()
-            message.save(update_fields=["deleted_at"])
-            return Response(DirectMessageSerializer(message, context={"request": request}).data)
-
         body = str(request.data.get("body", "")).strip()
         if not body or len(body) > 1000:
             raise exceptions.ValidationError({"body": "Write something (up to 1000 characters)."})
