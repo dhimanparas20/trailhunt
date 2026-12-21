@@ -1,0 +1,25 @@
+"""User account routes (mounted at /api/v1/)."""
+
+from django.urls import path
+
+from .host_views import (
+    MyHostLinksView,
+    create_review,
+    delete_my_link,
+    host_profile,
+    reply_to_review,
+)
+from .views import ChangePasswordView, GoogleAuthView, MeView, RegisterView
+
+urlpatterns = [
+    path("auth/register/", RegisterView.as_view(), name="auth-register"),
+    path("auth/google/", GoogleAuthView.as_view(), name="auth-google"),
+    path("users/me/", MeView.as_view(), name="users-me"),
+    path("users/me/password/", ChangePasswordView.as_view(), name="users-me-password"),
+    # Host profile + links + reviews
+    path("hosts/<int:user_id>/", host_profile, name="host-profile"),
+    path("hosts/<int:host_id>/reviews/", create_review, name="host-review-create"),
+    path("reviews/<int:review_id>/reply/", reply_to_review, name="host-review-reply"),
+    path("users/me/links/", MyHostLinksView.as_view(), name="my-host-links"),
+    path("users/me/links/<int:pk>/", delete_my_link, name="my-host-link-delete"),
+]

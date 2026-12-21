@@ -1,0 +1,81 @@
+"""User account API: register, Google auth, me, change password.
+
+Register and Google auth are anonymous + strictly throttled; everything else
+requires a JWT. Responses never include other users' private data.
+"""
+
+import logging
+
+from rest_framework import generics, permissions, status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from core.throttling import DbScopedRateThrottle
+
+from .serializers import (
+    ChangePasswordSerializer,
+    GoogleAuthSerializer,
+    RegisterSerializer,
+    UserMeSerializer,
+    token_pair_for,
+)
+from .services import get_or_create_google_user
+
+logger = logging.getLogger(__name__)
+
+
+class RegisterView(generics.CreateAPIView):
+    """POST /api/v1/auth/register/ → user + JWT pair."""
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [DbScopedRateThrottle]
+    throttle_scope = "register"
+    serializer_class = RegisterSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        logger.info("New user registered id=%s", user.pk)
+        payload = UserMeSerializer(user, context={"request": request}).data
+        payload.update(token_pair_for(user))
+        return Response(payload, status=status.HTTP_201_CREATED)
+
+
+class GoogleAuthView(APIView):
+    """POST /api/v1/auth/google/ {credential} → user + JWT pair."""
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [DbScopedRateThrottle]
+    throttle_scope = "auth"
+
+    def post(self, request):
+        serializer = GoogleAuthSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        claims = serializer.validated_data["google_user"]
+        user, created = get_or_create_google_user(claims)
+        logger.info("Google sign-in user_id=%s created=%s", user.pk, created)
+        payload = UserMeSerializer(user, context={"request": request}).data
+        payload.update(token_pair_for(user))
+        return Response(payload, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class MeView(generics.RetrieveUpdateAPIView):
+    """GET/PATCH /api/v1/users/me/ — own account + private profile."""
+
+    serializer_class = UserMeSerializer
+    parser_classes = [JSONParser, MultiPartParser, FormParser]  # multipart for avatar
+
+    def get_object(self):
+        return self.request.user
+
+
+class ChangePasswordView(APIView):
+    """POST /api/v1/users/me/password/ — change own password (fresh tokens)."""
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response({"message": "Password updated.", **token_pair_for(user)})

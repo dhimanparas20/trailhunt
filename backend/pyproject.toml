@@ -1,0 +1,46 @@
+[project]
+name = "mst-treks-backend"
+version = "0.1.0"
+description = "MST Treks - general trekking portal API (Django + DRF, JWT, encrypted PII)"
+requires-python = ">=3.13"
+dependencies = [
+    "django>=5.2",
+    "djangorestframework>=3.16",
+    "djangorestframework-simplejwt>=5.4",
+    "django-filter>=24.3",
+    "django-cors-headers>=4.6",
+    "drf-spectacular>=0.28",
+    "drf-api-logger>=1.1",
+    "bleach>=6.1",
+    "django-jazzmin>=2.6",
+    "django-import-export>=4.2",
+    "django-extensions>=3.2",
+    "Pillow>=11.0",
+    "cryptography>=43.0",
+    "google-auth>=2.36",
+    "qrcode>=7.4",
+    "whitenoise>=6.8",
+    "gunicorn>=23.0",
+    "psycopg[binary]>=3.2",
+    "python-dotenv>=1.0",
+    "django-storages>=1.14.6",
+    "boto3>=1.45.5",
+    "ipython>=9.19.1",
+    "rich>=15.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["core", "users", "treks", "itinerary", "checklists", "qa", "expenses"]

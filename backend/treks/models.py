@@ -1,0 +1,212 @@
+"""Trek models: the core domain object plus membership, links and announcements.
+
+Any authenticated user can create a trek (becomes its ORGANIZER); other users
+join via a shared join code (auto-join, respects capacity) or, for publicly
+listed treks, by a request the hosts approve.
+"""
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils import timezone
+
+
+class Trek(models.Model):
+    """A single trek: one organizer team, many participants."""
+
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        PLANNING = "PLANNING", "Planning"
+        CONFIRMED = "CONFIRMED", "Confirmed"
+        ONGOING = "ONGOING", "Ongoing"
+        COMPLETED = "COMPLETED", "Completed"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    class Difficulty(models.TextChoices):
+        EASY = "EASY", "Easy"
+        MODERATE = "MODERATE", "Moderate"
+        HARD = "HARD", "Hard"
+        EXTREME = "EXTREME", "Extreme"
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="treks_created"
+    )
+    title = models.CharField(max_length=160)
+    slug = models.SlugField(max_length=180, unique=True, editable=False)
+    description = models.TextField(blank=True)
+    location = models.CharField(max_length=160, blank=True)
+    meeting_point = models.CharField(max_length=240, blank=True)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    difficulty = models.CharField(max_length=12, choices=Difficulty.choices, default=Difficulty.EASY)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PLANNING)
+    # Publicly listed treks appear in the browse section and accept join
+    # requests from anyone; unlisted treks are join-link only.
+    is_listed = models.BooleanField(default=False)
+    max_participants = models.PositiveIntegerField(null=True, blank=True)
+    join_code = models.CharField(max_length=12, unique=True, db_index=True, editable=False)
+    cost_estimate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    currency = models.CharField(max_length=3, default="INR")
+    cover_image = models.ImageField(upload_to="treks/covers/", blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        verbose_name = "trek"
+        verbose_name_plural = "treks"
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.status})"
+
+    def clean(self):
+        super().clean()
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValidationError("End date cannot be before the start date.")
+        if self.max_participants is not None and self.max_participants < 1:
+            raise ValidationError("Max participants must be at least 1.")
+
+    @property
+    def is_open_for_joining(self) -> bool:
+        """Join links work while the trek is still ahead of the group."""
+        return self.status in (self.Status.PLANNING, self.Status.CONFIRMED)
+
+    @property
+    def member_count(self) -> int:
+        # Prefer the annotated value when the queryset provides it.
+        return getattr(self, "member_count_ann", None) or self.members.count()
+
+    @property
+    def spots_left(self) -> int | None:
+        if self.max_participants is None:
+            return None
+        return max(self.max_participants - self.member_count, 0)
+
+    @property
+    def is_full(self) -> bool:
+        return self.spots_left == 0
+
+    @property
+    def join_url(self) -> str:
+        base = settings.FRONTEND_URL.rstrip("/")
+        return f"{base}/join/{self.join_code}"
+
+    @property
+    def cover_image_url(self) -> str | None:
+        if self.cover_image and self.cover_image.name:
+            return self.cover_image.url
+        return None
+
+    @property
+    def host_names(self) -> str:
+        hosts = [
+            membership.user.display_name
+            for membership in self.members.select_related("user").filter(role=TrekMember.Role.HOST)
+        ]
+        return ", ".join(hosts)
+
+    @property
+    def is_past(self) -> bool:
+        if self.status == self.Status.COMPLETED:
+            return True
+        return bool(self.start_date and self.start_date < timezone.localdate())
+
+
+class TrekMember(models.Model):
+    """A user on a trek; hosts create, participants join."""
+
+    class Role(models.TextChoices):
+        HOST = "HOST", "Host"
+        PARTICIPANT = "PARTICIPANT", "Participant"
+
+    trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="members")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trek_memberships")
+    role = models.CharField(max_length=12, choices=Role.choices, default=Role.PARTICIPANT)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("trek", "user"), name="unique_trek_member"),
+        ]
+        ordering = ("joined_at",)
+        verbose_name = "trek member"
+        verbose_name_plural = "trek members"
+
+    def __str__(self) -> str:
+        return f"{self.user.display_name} @ {self.trek.title} ({self.role})"
+
+
+class JoinRequest(models.Model):
+    """Ask to join a listed trek; the host approves, waitlists or rejects."""
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        WAITLISTED = "WAITLISTED", "Waitlisted"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+
+    trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="join_requests")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="join_requests")
+    message = models.TextField(blank=True, help_text="Note from the participant to the host")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    decided_note = models.CharField(
+        max_length=240, blank=True, help_text="Optional note from the host when deciding"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("trek", "user"),
+                condition=models.Q(status__in=["PENDING", "WAITLISTED"]),
+                name="unique_open_join_request_per_trek_user",
+            ),
+        ]
+        verbose_name = "join request"
+        verbose_name_plural = "join requests"
+
+    def __str__(self) -> str:
+        return f"{self.user.display_name} → {self.trek.title} ({self.status})"
+
+
+class TrekLink(models.Model):
+    """Shared links for a trek (WhatsApp group, Drive album, map pin, …)."""
+
+    class Kind(models.TextChoices):
+        WHATSAPP = "WHATSAPP", "WhatsApp"
+        DRIVE = "DRIVE", "Drive album"
+        MAPS = "MAPS", "Map"
+        OTHER = "OTHER", "Other"
+
+    trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="links")
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.OTHER)
+    label = models.CharField(max_length=80)
+    url = models.URLField(max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("kind", "created_at")
+        verbose_name = "trek link"
+        verbose_name_plural = "trek links"
+
+    def __str__(self) -> str:
+        return f"{self.kind}: {self.label} @ {self.trek.title}"
+
+
+class Announcement(models.Model):
+    """Host broadcast to the trek's members."""
+
+    trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="announcements")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="announcements")
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        verbose_name = "announcement"
+        verbose_name_plural = "announcements"
+
+    def __str__(self) -> str:
+        return f"Announcement on {self.trek.title} by {self.author.display_name}"

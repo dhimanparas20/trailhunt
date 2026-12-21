@@ -1,0 +1,398 @@
+"""Django settings for MST Treks.
+
+Conventions (BACKEND.md 3): every value comes from environment variables with
+documented defaults in ``backend/.env.sample``; required secrets refuse to
+start outside DEBUG; secrets never appear in logs, errors or responses.
+
+Database: Postgres via Compose (``DJANGO_USE_EXTERNAL_DB=true``); host-side
+dev falls back to SQLite on the Linux filesystem (WSL rule: never on /mnt/d).
+"""
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# <repo>/backend/.env; real environment variables always win (override=False).
+load_dotenv(BASE_DIR / ".env", override=False)
+
+
+def env_str(name: str, default: str = "") -> str:
+    value = os.getenv(name)
+    return default if value in (None, "") else value
+
+
+def env_bool(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    if value in (None, ""):
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, "") or default)
+    except (TypeError, ValueError):
+        return default
+
+
+def env_list(name: str, default: list | None = None) -> list:
+    raw = os.getenv(name, "")
+    if raw.strip():
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return list(default or [])
+
+
+# --------------------------------------------------------------------------- #
+# Core
+# --------------------------------------------------------------------------- #
+# PROD_ENV: explicit production switch (BACKEND.md "adapt to production").
+# compose's entrypoint always runs migrate on boot (idempotent); PROD_ENV
+# turns on hardening (secure cookies/HSTS), manifest statics, JSON logs and
+# makes required secrets mandatory.
+PROD_ENV = env_bool("PROD_ENV", False)
+
+DEBUG = env_bool("DJANGO_DEBUG", not PROD_ENV)
+if PROD_ENV and DEBUG:
+    raise RuntimeError("DJANGO_DEBUG must be false when PROD_ENV=true")
+
+SECRET_KEY = env_str("DJANGO_SECRET_KEY")
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = "dev-only-insecure-secret-key-change-me"
+    else:
+        raise RuntimeError("DJANGO_SECRET_KEY is required when DJANGO_DEBUG=false")
+
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", ["localhost", "127.0.0.1"] if DEBUG else [])
+if not ALLOWED_HOSTS and not DEBUG:
+    raise RuntimeError("DJANGO_ALLOWED_HOSTS is required when DJANGO_DEBUG=false")
+
+FRONTEND_URL = env_str("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    # third-party
+    "rest_framework",
+    "rest_framework_simplejwt.token_blacklist",
+    "corsheaders",
+    "django_filters",
+    "drf_spectacular",
+    "drf_api_logger",
+    "jazzmin",
+    "import_export",
+    "django_extensions",
+    # project
+    "core",
+    "users",
+    "treks",
+    "itinerary",
+    "checklists",
+    "qa",
+    "expenses",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "core.middleware.SecurityHeadersMiddleware",
+    "drf_api_logger.middleware.api_logger_middleware.APILoggerMiddleware",
+]
+
+ROOT_URLCONF = "core.urls"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [BASE_DIR / "core" / "templates"],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.debug",
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    }
+]
+
+WSGI_APPLICATION = "core.wsgi.application"
+
+# --------------------------------------------------------------------------- #
+# Database
+# --------------------------------------------------------------------------- #
+if env_bool("DJANGO_USE_EXTERNAL_DB", False):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": env_str("POSTGRES_DB", "mst_treks"),
+            "USER": env_str("POSTGRES_USER", "mst_treks"),
+            "PASSWORD": env_str("POSTGRES_PASSWORD", ""),
+            "HOST": env_str("POSTGRES_HOST", "postgres"),
+            "PORT": env_str("POSTGRES_PORT", "5432"),
+            "CONN_MAX_AGE": env_int("POSTGRES_CONN_MAX_AGE", 60),
+            "CONNECT_TIMEOUT": 10,
+        }
+    }
+else:
+    # WSL-safe: SQLite lives on the Linux filesystem, never on /mnt/d (9p
+    # mounts raise "disk I/O error").
+    _SQLITE_DIR = Path.home() / ".local" / "share" / "mst-treks"
+    _SQLITE_DIR.mkdir(parents=True, exist_ok=True)
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": str(_SQLITE_DIR / "db.sqlite3"),
+        }
+    }
+
+# --------------------------------------------------------------------------- #
+# Auth
+# --------------------------------------------------------------------------- #
+AUTH_USER_MODEL = "users.User"
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
+# --------------------------------------------------------------------------- #
+# DRF / API
+# --------------------------------------------------------------------------- #
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ("rest_framework_simplejwt.authentication.JWTAuthentication",),
+    "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
+    "DEFAULT_PAGINATION_CLASS": "core.pagination.StandardPagination",
+    "PAGE_SIZE": 20,
+    "DEFAULT_FILTER_BACKENDS": (
+        "django_filters.rest_framework.DjangoFilterBackend",
+        "core.filters.SafeOrderingFilter",
+        "rest_framework.filters.SearchFilter",
+    ),
+    "DEFAULT_THROTTLE_CLASSES": (
+        "core.throttling.DbAnonRateThrottle",
+        "core.throttling.DbUserRateThrottle",
+    ),
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "60/min",
+        "user": "120/min",
+        "register": "10/hour",
+        "auth": "30/min",
+        "write": "30/min",
+        "join": "10/hour",
+        "upload": "20/min",
+    },
+    "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "TEST_REQUEST_DEFAULT_FORMAT": "json",
+}
+
+from datetime import timedelta  # noqa: E402 (kept close to the block it configures)
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": True,
+    "AUTH_HEADER_TYPES": ("Bearer",),
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "MST Treks API",
+    "DESCRIPTION": "Trekking portal API: treks, itineraries, checklists, Q&A and expense splits.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+}
+
+# drf-api-logger: admin-visible access logs; bodies masked, admin + ping skipped.
+DRF_API_LOGGER_DATABASE = True
+DRF_API_LOGGER_SIGNAL = False
+DRF_API_LOGGER_EXCLUDE_KEYS = [
+    "password",
+    "password_confirm",
+    "current_password",
+    "new_password",
+    "token",
+    "access",
+    "refresh",
+    "secret",
+    "api_key",
+    "authorization",
+    "credential",
+    "id_token",
+]
+DRF_API_LOGGER_SKIP_NAMESPACE = ["admin"]
+DRF_API_LOGGER_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+DRF_API_LOGGER_MAX_REQUEST_BODY_SIZE = 32768
+DRF_API_LOGGER_MAX_RESPONSE_BODY_SIZE = 65536
+DRF_LOGGER_QUEUE_MAX_SIZE = 50
+DRF_LOGGER_INTERVAL = 10
+
+# --------------------------------------------------------------------------- #
+# CORS / CSRF / security
+# --------------------------------------------------------------------------- #
+CORS_ALLOWED_ORIGINS = list(dict.fromkeys(env_list("CORS_ALLOWED_ORIGINS", [FRONTEND_URL])))
+CORS_ALLOW_ALL_ORIGINS = env_bool("CORS_ALLOW_ALL_ORIGINS", False)
+CORS_ALLOW_CREDENTIALS = True
+
+CSRF_TRUSTED_ORIGINS = list(
+    dict.fromkeys(env_list("DJANGO_CSRF_TRUSTED_ORIGINS", [FRONTEND_URL, "http://localhost:3000"]))
+)
+
+if PROD_ENV:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+X_FRAME_OPTIONS = "DENY"
+
+# Trusted reverse-proxy hops for X-Forwarded-For (counted from the right).
+# 0 = directly exposed app; spoofed client IPs must not reach the throttles.
+TRUSTED_PROXY_COUNT = env_int("TRUSTED_PROXY_COUNT", 0)
+
+# --------------------------------------------------------------------------- #
+# Static / media
+# --------------------------------------------------------------------------- #
+# Env-overridable: the dev bind mount (/mnt/d, drvfs) rejects chmod, so
+# compose points this at a container-local dir; the baked image keeps the
+# default inside the repo.
+STATIC_ROOT = Path(env_str("DJANGO_STATIC_ROOT", str(BASE_DIR / "staticfiles")))
+
+MEDIA_URL = "/media/"
+MEDIA_ROOT = Path(env_str("MEDIA_ROOT", str(BASE_DIR / "media")))
+
+# --------------------------------------------------------------------------- #
+# S3 / CloudFront (optional): DJANGO_USE_S3=true serves static + media from
+# S3 (or CloudFront when AWS_S3_CUSTOM_DOMAIN is set). Keys live only in
+# backend/.env (in60z §3.0.1 pattern).
+# --------------------------------------------------------------------------- #
+DJANGO_USE_S3 = env_bool("DJANGO_USE_S3", False)
+
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": (
+            "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            if PROD_ENV
+            else "django.contrib.staticfiles.storage.StaticFilesStorage"
+        )
+    },
+}
+
+if DJANGO_USE_S3:
+    INSTALLED_APPS.append("storages")
+
+    AWS_ACCESS_KEY_ID = env_str("AWS_ACCESS_KEY_ID")
+    AWS_SECRET_ACCESS_KEY = env_str("AWS_SECRET_ACCESS_KEY")
+    AWS_STORAGE_BUCKET_NAME = env_str("AWS_STORAGE_BUCKET_NAME")
+    AWS_S3_REGION_NAME = env_str("AWS_S3_REGION_NAME", "ap-south-1")
+    # Bucket prefix for this project, e.g. "mst-treks".
+    AWS_LOCATION = env_str("AWS_LOCATION", "mst-treks")
+    # CloudFront hostname WITHOUT scheme; empty = plain S3 URLs for now.
+    AWS_S3_CUSTOM_DOMAIN = env_str("AWS_S3_CUSTOM_DOMAIN")
+    # Private bucket + presigned URLs until CloudFront OAC is live; behind
+    # CloudFront the CDN is the public edge, so querystring auth turns off.
+    AWS_QUERYSTRING_AUTH = env_bool("AWS_QUERYSTRING_AUTH", not bool(AWS_S3_CUSTOM_DOMAIN))
+    # Presign TTLs: short in production (30 min), long in dev (7 days).
+    AWS_S3_PRESIGN_EXPIRE_SECONDS = env_int("AWS_S3_PRESIGN_EXPIRE_SECONDS", 1800)
+    AWS_S3_PRESIGN_EXPIRE_SECONDS_DEBUG = env_int("AWS_S3_PRESIGN_EXPIRE_SECONDS_DEBUG", 604800)
+    AWS_QUERYSTRING_EXPIRE = (
+        AWS_S3_PRESIGN_EXPIRE_SECONDS_DEBUG if DEBUG else AWS_S3_PRESIGN_EXPIRE_SECONDS
+    )
+    AWS_S3_FILE_OVERWRITE = env_bool("AWS_S3_FILE_OVERWRITE", True)
+    AWS_DEFAULT_ACL = None  # bucket-owner enforced; no object ACLs
+
+    _s3_base = (
+        f"https://{AWS_S3_CUSTOM_DOMAIN}"
+        if AWS_S3_CUSTOM_DOMAIN
+        else f"https://{AWS_STORAGE_BUCKET_NAME}.s3.{AWS_S3_REGION_NAME}.amazonaws.com"
+    )
+    STATIC_URL = f"{_s3_base}/{AWS_LOCATION}/static/"
+    MEDIA_URL = f"{_s3_base}/{AWS_LOCATION}/media/"
+    STORAGES["staticfiles"]["BACKEND"] = "storages.backends.s3.S3StaticStorage"
+    STORAGES["default"]["BACKEND"] = "storages.backends.s3.S3Storage"
+else:
+    STATIC_URL = "static/"
+
+# --------------------------------------------------------------------------- #
+# Encryption keys (core.crypto): required outside DEBUG, dev fallback inside.
+# --------------------------------------------------------------------------- #
+DATA_ENCRYPTION_KEY = env_str("DATA_ENCRYPTION_KEY")
+EMAIL_HASH_KEY = env_str("EMAIL_HASH_KEY")
+
+# Google OAuth: accept one or several Web client IDs.
+GOOGLE_CLIENT_IDS = env_list("GOOGLE_CLIENT_ID")
+
+# --------------------------------------------------------------------------- #
+# Admin (jazzmin, dark)
+# --------------------------------------------------------------------------- #
+JAZZMIN_SETTINGS = {
+    "site_title": "MST Treks",
+    "site_header": "MST Treks",
+    "site_brand": "MST Treks",
+    "site_logo": None,
+    "welcome_sign": "Trek management portal",
+    "copyright": "MST Treks",
+    "show_sidebar": True,
+    "show_ui_builder": False,
+}
+JAZZMIN_UI_TWEAKS = {
+    "default_theme_mode": "dark",
+    "navbar_small_text": False,
+    "footer_small_text": False,
+    "body_small_text": False,
+    "brand_small_text": False,
+}
+
+# --------------------------------------------------------------------------- #
+# I18n / TZ
+# --------------------------------------------------------------------------- #
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "Asia/Kolkata"
+USE_I18N = True
+USE_TZ = True
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# --------------------------------------------------------------------------- #
+# Logging
+# --------------------------------------------------------------------------- #
+LOG_FORMAT = env_str("LOG_FORMAT", "text" if DEBUG else "json")
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "text": {"()": "core.logging.TextFormatter"},
+        "json": {"()": "core.logging.JsonFormatter"},
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": LOG_FORMAT,
+        },
+    },
+    "root": {"handlers": ["console"], "level": env_str("LOG_LEVEL", "INFO")},
+}

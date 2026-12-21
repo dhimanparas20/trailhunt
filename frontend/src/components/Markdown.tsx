@@ -1,0 +1,12 @@
+/** Markdown renderer for itinerary descriptions (react-markdown + GFM). */
+
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+export function Markdown({ children }: { children: string }) {
+  return (
+    <div className="prose prose-invert prose-sm max-w-none prose-headings:font-semibold prose-headings:text-ink prose-a:text-accent prose-strong:text-ink prose-li:marker:text-muted prose-code:font-mono prose-code:text-info prose-blockquote:border-l-accent/40 prose-blockquote:text-ink-2">
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown>
+    </div>
+  );
+}

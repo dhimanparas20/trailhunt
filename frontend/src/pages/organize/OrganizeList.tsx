@@ -1,0 +1,79 @@
+/** Organize: treks you created — manage links, status and the plan. */
+
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { Plus } from "@phosphor-icons/react";
+
+import * as api from "../../api/auth";
+import { formatDateRange } from "../../lib/format";
+import { Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton, STATUS_TONES } from "../../components/ui";
+
+export function OrganizeList() {
+  const { data, isLoading } = useQuery({
+    queryKey: ["organized-treks"],
+    queryFn: () => api.listMyTrekMemberships({ role: "HOST", state: "upcoming" }),
+  });
+
+  const past = useQuery({
+    queryKey: ["organized-treks-past"],
+    queryFn: () => api.listMyTrekMemberships({ role: "HOST", state: "past" }),
+  });
+
+  const rows = [...(data?.items ?? []), ...(past.data?.items ?? [])];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Organize</h1>
+          <p className="mt-1 text-sm text-ink-2">Treks you're running as an organizer.</p>
+        </div>
+        <Link to="/organize/new">
+          <Button variant="primary">
+            <Plus size={16} /> New trek
+          </Button>
+        </Link>
+      </header>
+
+      {isLoading ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {[0, 1, 2, 3].map((key) => (
+            <Skeleton key={key} className="h-36" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title="You haven't organized a trek yet"
+          note="Create your first trek — itinerary, packing lists, join links and expenses all come with it."
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {rows.map(({ trek }) => (
+            <Link key={trek.slug} to={`/organize/${trek.slug}`}>
+              <GlassCard className="press h-full hover:border-line-strong">
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="truncate text-lg font-bold text-ink">{trek.title}</h3>
+                  <Badge tone={STATUS_TONES[trek.status] ?? "muted"}>{trek.status}</Badge>
+                </div>
+                <p className="mt-1 text-sm text-ink-2">{trek.location || "Location TBD"}</p>
+                <div className="mt-4 flex items-center justify-between border-t border-line/60 pt-3 text-xs text-muted">
+                  <span>{formatDateRange(trek.start_date, trek.end_date)}</span>
+                  <span>
+                    {trek.member_count} participants
+                    {trek.spots_left !== null ? ` · ${trek.spots_left} spots left` : ""}
+                  </span>
+                </div>
+              </GlassCard>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      <SectionTitle>
+        <Link to="/organize/new" className="text-lg text-accent hover:underline">
+          + Start a new trek
+        </Link>
+      </SectionTitle>
+    </div>
+  );
+}

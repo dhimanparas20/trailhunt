@@ -1,0 +1,317 @@
+"""Trek API: public browse, organizer CRUD, join flows, links, announcements.
+
+Endpoint map (all under /api/v1/):
+- GET    /treks/public/              anonymous browse of listed treks
+- GET    /treks/public/{slug}/       public preview
+- POST   /treks/                     create (any authenticated user)
+- GET    /treks/                     treks I organize
+- GET    /treks/{slug}/              member detail (members only)
+- PATCH  /treks/{slug}/              organizer edit
+- DELETE /treks/{slug}/              creator only
+- POST   /join/{code}/               join via shared code (auto-join, capped)
+- POST   /treks/{slug}/join-requests/ my pending request (listed treks)
+- POST   /treks/{slug}/join-requests/{pk}/decide/ organizer approve/reject
+- GET    /treks/{slug}/members/      member directory (display identity only)
+- CRUD   /treks/{slug}/links/        shared links
+- CRUD   /treks/{slug}/announcements/ organizer broadcasts
+- GET    /me/treks/                  my memberships (role, upcoming/past)
+"""
+
+import logging
+
+from django.db.models import Count
+from django.db.models import Q as ModelsQ
+from django.shortcuts import get_object_or_404
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import exceptions, permissions, status
+from rest_framework.decorators import action, api_view
+from rest_framework.generics import ListAPIView, ListCreateAPIView
+from rest_framework.response import Response
+from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
+
+from core.filters import SafeOrderingFilter, SafeSearchFilter
+from core.pagination import StandardPagination
+from core.permissions import IsTrekHost, IsTrekMember
+from core.throttling import DbScopedRateThrottle
+
+from .filters import PublicTrekFilter
+from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember
+from .serializers import (
+    AnnouncementSerializer,
+    JoinRequestSerializer,
+    MeTrekSerializer,
+    TrekDetailSerializer,
+    TrekLinkSerializer,
+    TrekMemberSerializer,
+    TrekPublicSerializer,
+    TrekWriteSerializer,
+)
+from .services import decide_join_request, join_via_code, request_join
+
+logger = logging.getLogger(__name__)
+
+
+def is_host_view(user, view) -> bool:
+    """True when ``user`` organizes the trek referenced by ``view``."""
+    if user.is_superuser:
+        return True
+    slug = view.kwargs.get("trek_slug") or view.kwargs.get("slug")
+    if not slug:
+        return False
+    return TrekMember.objects.filter(
+        trek__slug=slug, user=user, role=TrekMember.Role.HOST
+    ).exists()
+
+
+class PublicTrekViewSet(ReadOnlyModelViewSet):
+    """Anonymous browse of publicly listed treks (no membership data)."""
+
+    permission_classes = [permissions.AllowAny]
+    serializer_class = TrekPublicSerializer
+    lookup_field = "slug"
+    pagination_class = StandardPagination
+    filter_backends = [DjangoFilterBackend, SafeOrderingFilter, SafeSearchFilter]
+    filterset_class = PublicTrekFilter
+    search_fields = ("title", "location", "description")
+    ordering_fields = ("start_date", "created_at", "title")
+
+    def get_queryset(self):
+        return (
+            Trek.objects.filter(is_listed=True)
+            .exclude(status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED])
+            .select_related("created_by", "created_by__profile")
+            .annotate(member_count_ann=Count("members"))
+        )
+
+
+class TrekViewSet(ModelViewSet):
+    """Host manage + member detail for a single trek."""
+
+    lookup_field = "slug"
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.action in ("create", "update", "partial_update"):
+            return TrekWriteSerializer
+        return TrekDetailSerializer
+
+    def get_queryset(self):
+        # Spectacular introspects views as anonymous (in60z pattern).
+        if getattr(self, "swagger_fake_view", False):
+            return Trek.objects.all()
+        if self.action == "list":
+            return (
+                Trek.objects.filter(members__user=self.request.user, members__role=TrekMember.Role.HOST)
+                .select_related("created_by", "created_by__profile")
+                .annotate(member_count_ann=Count("members"))
+                .distinct()
+            )
+        return Trek.objects.select_related("created_by", "created_by__profile").annotate(
+            member_count_ann=Count("members")
+        )
+
+    def retrieve(self, request, *args, **kwargs):
+        trek = self.get_object()
+        is_member = trek.members.filter(user=request.user).exists()
+        if not (request.user.is_superuser or is_member):
+            # Slugs are not secret; non-members get the same answer whether
+            # the trek exists or not unless it is publicly listed.
+            raise exceptions.NotFound("Trek not found.")
+        serializer = self.get_serializer(trek)
+        return Response(serializer.data)
+
+    def update(self, request, *args, **kwargs):
+        if not is_host_view(request.user, self):
+            raise exceptions.PermissionDenied("Only trek hosts can edit this trek.")
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        if not is_host_view(request.user, self):
+            raise exceptions.PermissionDenied("Only trek hosts can edit this trek.")
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        trek = self.get_object()
+        if not (request.user.is_superuser or trek.created_by_id == request.user.pk):
+            raise exceptions.PermissionDenied("Only the trek creator can delete it.")
+        return super().destroy(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        trek = serializer.save()
+        logger.info("Trek id=%s created by user_id=%s", trek.pk, self.request.user.pk)
+
+    def create(self, request, *args, **kwargs):
+        """Create returns the *detail* payload (write serializer has no slug)."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        trek = serializer.instance
+        detail = TrekDetailSerializer(trek, context={"request": request})
+        return Response(detail.data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def join_via_code_view(request, code: str):
+    """POST /api/v1/join/{code}/ — auto-join with a shared code."""
+    trek, joined_now = join_via_code(request.user, code)
+    return Response(
+        {
+            "trek": TrekDetailSerializer(trek, context={"request": request}).data,
+            "joined": joined_now,
+            "redirect": f"/treks/{trek.slug}/",
+        },
+        status=status.HTTP_201_CREATED if joined_now else status.HTTP_200_OK,
+    )
+
+
+class MyJoinRequestView(ListCreateAPIView):
+    """GET my join requests / POST a join request for a listed trek."""
+
+    serializer_class = JoinRequestSerializer
+    throttle_classes = [DbScopedRateThrottle]
+    throttle_scope = "join"
+
+    def get_queryset(self):
+        return (
+            JoinRequest.objects.filter(user=self.request.user)
+            .select_related("trek", "user", "user__profile")
+            .order_by("-created_at")
+        )
+
+    def create(self, request, *args, **kwargs):
+        slug = (request.data.get("trek") or "").strip()
+        message = (request.data.get("message") or "").strip()
+        trek = get_object_or_404(
+            Trek.objects.filter(is_listed=True).exclude(
+                status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED]
+            ),
+            slug=slug,
+        )
+        request_obj = request_join(request.user, trek, message)
+        return Response(
+            JoinRequestSerializer(request_obj, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class HostJoinRequestViewSet(ReadOnlyModelViewSet):
+    """Host view of a trek's join requests + decide action."""
+
+    serializer_class = JoinRequestSerializer
+    permission_classes = [permissions.IsAuthenticated, IsTrekHost]
+
+    def get_queryset(self):
+        return (
+            JoinRequest.objects.filter(trek__slug=self.kwargs["trek_slug"])
+            .select_related("trek", "user", "user__profile")
+            .order_by("status", "-created_at")
+        )
+
+    @action(detail=True, methods=["post"])
+    def decide(self, request, *args, **kwargs):
+        """POST {action: "approve" | "reject", note?: str} → JoinRequest."""
+        join_request = self.get_object()
+        action = (request.data.get("action") or "").strip().lower()
+        if action not in ("approve", "reject"):
+            raise exceptions.ValidationError({"action": "Must be 'approve' or 'reject'."})
+        note = (request.data.get("note") or "").strip()
+        join_request = decide_join_request(join_request, approve=(action == "approve"), note=note)
+        return Response(JoinRequestSerializer(join_request, context={"request": request}).data)
+
+
+class TrekMemberViewSet(ReadOnlyModelViewSet):
+    """Member directory; hosts can also remove members."""
+
+    serializer_class = TrekMemberSerializer
+    permission_classes = [permissions.IsAuthenticated, IsTrekMember]
+    pagination_class = StandardPagination
+
+    def get_queryset(self):
+        return TrekMember.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
+            "user", "user__profile"
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        membership = self.get_object()
+        if not is_host_view(request.user, self):
+            raise exceptions.PermissionDenied("Only trek hosts can remove members.")
+        if membership.role == TrekMember.Role.HOST:
+            raise exceptions.ValidationError("Hosts cannot be removed from the member list.")
+        membership.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TrekLinkViewSet(ModelViewSet):
+    """Shared links: members read, hosts manage."""
+
+    serializer_class = TrekLinkSerializer
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [permissions.IsAuthenticated(), IsTrekMember()]
+        return [permissions.IsAuthenticated(), IsTrekHost()]
+
+    def get_queryset(self):
+        return TrekLink.objects.filter(trek__slug=self.kwargs["trek_slug"]).order_by("kind", "created_at")
+
+    def perform_create(self, serializer):
+        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        serializer.save(trek=trek)
+
+
+class AnnouncementViewSet(ReadOnlyModelViewSet):
+    """Announcements: members read, hosts write/remove."""
+
+    serializer_class = AnnouncementSerializer
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [permissions.IsAuthenticated(), IsTrekMember()]
+        return [permissions.IsAuthenticated(), IsTrekHost()]
+
+    def get_queryset(self):
+        return Announcement.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
+            "author", "author__profile"
+        )
+
+    def perform_create(self, serializer):
+        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        serializer.save(trek=trek)
+
+    def destroy(self, request, *args, **kwargs):
+        if not is_host_view(request.user, self):
+            raise exceptions.PermissionDenied("Only trek hosts can delete announcements.")
+        return super().destroy(request, *args, **kwargs)
+
+
+class MeTreksView(ListAPIView):
+    """GET /api/v1/me/treks/?role=host|participant&state=upcoming|past."""
+
+    serializer_class = MeTrekSerializer
+
+    def get_queryset(self):
+        from .models import JoinRequest
+
+        queryset = (
+            TrekMember.objects.filter(user=self.request.user)
+            .select_related("trek", "trek__created_by", "trek__created_by__profile")
+            .annotate(
+                member_count_ann=Count("trek__members"),
+                # Open join requests for this trek (pending + waitlisted), so
+                # hosts see a badge on their dashboards.
+                open_requests=Count(
+                    "trek__join_requests",
+                    filter=ModelsQ(trek__join_requests__status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED]),
+                ),
+            )
+            .order_by("trek__start_date")
+        )
+        role = self.request.query_params.get("role", "").strip().upper()
+        if role in ("HOST", "PARTICIPANT"):
+            queryset = queryset.filter(role=role)
+        state = self.request.query_params.get("state", "").strip().lower()
+        if state == "upcoming":
+            queryset = queryset.filter(trek__status__in=["PLANNING", "CONFIRMED", "ONGOING"])
+        elif state == "past":
+            queryset = queryset.filter(trek__status__in=["COMPLETED", "CANCELLED"])
+        return queryset

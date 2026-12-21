@@ -1,0 +1,284 @@
+/**
+ * Auth + account endpoints (the backend never leaks other users'
+ * emails/phones; Identity lives in client.ts and is re-exported here).
+ */
+
+import { api, query, tokens, type Identity, type Page } from "./client";
+
+export type { Identity };
+
+export interface Profile {
+  display_name: string;
+  bio: string;
+  phone: string;
+  emergency_contact: string;
+  blood_group: string;
+  avatar: File | null;
+  avatar_url: string | null;
+}
+
+export interface Me {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  profile: Profile;
+}
+
+export interface AuthResult extends Me {
+  access: string;
+  refresh: string;
+}
+
+export function register(payload: {
+  email: string;
+  password: string;
+  password_confirm: string;
+  first_name?: string;
+  last_name?: string;
+  display_name?: string;
+}) {
+  return api<AuthResult>("/api/v1/auth/register/", { method: "POST", body: payload, auth: false });
+}
+
+export function login(email: string, password: string) {
+  return api<{ access: string; refresh: string }>("/api/token/", {
+    method: "POST",
+    body: { email, password },
+    auth: false,
+  });
+}
+
+export function loginWithGoogle(credential: string) {
+  return api<AuthResult>("/api/v1/auth/google/", {
+    method: "POST",
+    body: { credential },
+    auth: false,
+  });
+}
+
+export function fetchMe() {
+  return api<Me>("/api/v1/users/me/");
+}
+
+export function updateMe(patch: Record<string, unknown>, formData?: FormData) {
+  if (formData) {
+    return api<Me>("/api/v1/users/me/", { method: "PATCH", formData });
+  }
+  return api<Me>("/api/v1/users/me/", { method: "PATCH", body: patch });
+}
+
+export function changePassword(payload: {
+  current_password: string;
+  new_password: string;
+  new_password_confirm: string;
+}) {
+  return api<{ message: string; access: string; refresh: string }>("/api/v1/users/me/password/", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function logout() {
+  tokens.clear();
+}
+
+/* --------------------------------- treks --------------------------------- */
+
+export interface TrekPublic {
+  slug: string;
+  title: string;
+  description: string;
+  location: string;
+  start_date: string | null;
+  end_date: string | null;
+  difficulty: "EASY" | "MODERATE" | "HARD" | "EXTREME";
+  status: "DRAFT" | "PLANNING" | "CONFIRMED" | "ONGOING" | "COMPLETED" | "CANCELLED";
+  cost_estimate: string | null;
+  currency: string;
+  cover_image_url: string | null;
+  host_id: number;
+  host_name: string;
+  host_avatar: string | null;
+  member_count: number;
+  spots_left: number | null;
+}
+
+export interface TrekLink {
+  id: number;
+  kind: "WHATSAPP" | "DRIVE" | "MAPS" | "OTHER";
+  label: string;
+  url: string;
+  created_at: string;
+}
+
+export interface TrekDetail extends TrekPublic {
+  meeting_point: string;
+  is_listed: boolean;
+  is_full: boolean;
+  links: TrekLink[];
+  join_code: string | null;
+  join_url: string | null;
+  my_role: string | null;
+  is_host: boolean;
+  counts: { days: number; general_items: number; questions: number; expenses: number };
+}
+
+export interface MyTrek {
+  role: "HOST" | "PARTICIPANT";
+  joined_at: string;
+  open_requests: number;
+  trek: TrekPublic;
+}
+
+export function listPublicTreks(params: {
+  difficulty?: string;
+  status?: string;
+  q?: string;
+  sort?: string;
+  page?: number;
+}) {
+  return api<Page<TrekPublic>>(`/api/v1/treks/public/${query(params)}`, { auth: false });
+}
+
+export function getPublicTrek(slug: string) {
+  return api<TrekPublic>(`/api/v1/treks/public/${slug}/`, { auth: false });
+}
+
+export function listMyTrekMemberships(params: { role?: string; state?: string }) {
+  return api<Page<MyTrek>>(`/api/v1/me/treks/${query(params)}`);
+}
+
+export function getTrek(slug: string) {
+  return api<TrekDetail>(`/api/v1/treks/${slug}/`);
+}
+
+export interface TrekWrite {
+  title: string;
+  description?: string;
+  location?: string;
+  meeting_point?: string;
+  start_date?: string | null;
+  end_date?: string | null;
+  difficulty?: string;
+  status?: string;
+  is_listed?: boolean;
+  max_participants?: number | null;
+  cost_estimate?: number | string | null;
+  currency?: string;
+}
+
+export function createTrek(payload: TrekWrite) {
+  return api<TrekDetail>("/api/v1/treks/", { method: "POST", body: payload });
+}
+
+export function updateTrek(slug: string, payload: Partial<TrekWrite>, coverImage?: File | null) {
+  if (coverImage) {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(payload)) {
+      formData.append(key, value === null ? "" : String(value));
+    }
+    formData.append("cover_image", coverImage);
+    return api<TrekDetail>(`/api/v1/treks/${slug}/`, { method: "PATCH", formData });
+  }
+  return api<TrekDetail>(`/api/v1/treks/${slug}/`, { method: "PATCH", body: payload });
+}
+
+export function deleteTrek(slug: string) {
+  return api<void>(`/api/v1/treks/${slug}/`, { method: "DELETE" });
+}
+
+export function joinViaCode(code: string) {
+  return api<{ trek: TrekDetail; joined: boolean; redirect: string }>(`/api/v1/join/${code}/`, {
+    method: "POST",
+  });
+}
+
+/* ------------------------------ join requests ---------------------------- */
+
+export interface JoinRequest {
+  id: number;
+  user_id: number;
+  display_name: string;
+  avatar_url: string | null;
+  message: string;
+  status: "PENDING" | "WAITLISTED" | "APPROVED" | "REJECTED";
+  decided_note: string;
+  created_at: string;
+  decided_at: string | null;
+  trek_title: string;
+  trek_slug: string;
+}
+
+export function requestJoin(slug: string, message: string) {
+  return api<JoinRequest>("/api/v1/join-requests/", { method: "POST", body: { trek: slug, message } });
+}
+
+export function listJoinRequests(slug: string) {
+  return api<Page<JoinRequest>>(`/api/v1/treks/${slug}/join-requests/`);
+}
+
+export function decideJoinRequest(
+  slug: string,
+  id: number,
+  action: "approve" | "reject",
+  note?: string,
+) {
+  return api<JoinRequest>(`/api/v1/treks/${slug}/join-requests/${id}/decide/`, {
+    method: "POST",
+    body: { action, note: note ?? "" },
+  });
+}
+
+/* --------------------------------- members -------------------------------- */
+
+export interface TrekMemberRow {
+  user_id: number;
+  display_name: string;
+  bio: string;
+  avatar_url: string | null;
+  role: "HOST" | "PARTICIPANT";
+  joined_at: string;
+}
+
+export function listMembers(slug: string, page = 1) {
+  return api<Page<TrekMemberRow>>(`/api/v1/treks/${slug}/members/${query({ page })}`);
+}
+
+export function removeMember(slug: string, userId: number) {
+  return api<void>(`/api/v1/treks/${slug}/members/${userId}/`, { method: "DELETE" });
+}
+
+/* ----------------------------- links & notices --------------------------- */
+
+export function listLinks(slug: string) {
+  return api<Page<TrekLink>>(`/api/v1/treks/${slug}/links/`);
+}
+
+export function createLink(slug: string, link: { kind: string; label: string; url: string }) {
+  return api<TrekLink>(`/api/v1/treks/${slug}/links/`, { method: "POST", body: link });
+}
+
+export function deleteLink(slug: string, id: number) {
+  return api<void>(`/api/v1/treks/${slug}/links/${id}/`, { method: "DELETE" });
+}
+
+export interface Announcement {
+  id: number;
+  author_name: string;
+  author_avatar: string | null;
+  body: string;
+  created_at: string;
+}
+
+export function listAnnouncements(slug: string, page = 1) {
+  return api<Page<Announcement>>(`/api/v1/treks/${slug}/announcements/${query({ page })}`);
+}
+
+export function createAnnouncement(slug: string, body: string) {
+  return api<Announcement>(`/api/v1/treks/${slug}/announcements/`, { method: "POST", body: { body } });
+}
+
+export function deleteAnnouncement(slug: string, id: number) {
+  return api<void>(`/api/v1/treks/${slug}/announcements/${id}/`, { method: "DELETE" });
+}

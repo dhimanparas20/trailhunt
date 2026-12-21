@@ -1,0 +1,110 @@
+"""Q&A API: members ask and reply; organizer replies become highlighted answers.
+
+Routes (nested):
+- GET/POST /treks/{slug}/questions/
+- PATCH/DELETE /treks/{slug}/questions/{pk}/          (organizer: hide/restore)
+- GET/POST /treks/{slug}/questions/{question_pk}/replies/
+- PATCH/DELETE /treks/{slug}/questions/{question_pk}/replies/{pk}/
+"""
+
+from django.shortcuts import get_object_or_404
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import exceptions, permissions
+from rest_framework.viewsets import ModelViewSet
+
+from core.filters import SafeOrderingFilter
+from core.pagination import StandardPagination
+from core.permissions import IsTrekHost, IsTrekMember
+from treks.models import Trek, TrekMember
+
+from .models import Question, Reply
+from .serializers import QuestionSerializer, ReplySerializer
+
+
+def _is_host(user, trek_slug: str) -> bool:
+    return user.is_superuser or TrekMember.objects.filter(
+        trek__slug=trek_slug, user=user, role=TrekMember.Role.HOST
+    ).exists()
+
+
+class QuestionViewSet(ModelViewSet):
+    """Questions on a trek."""
+
+    serializer_class = QuestionSerializer
+    pagination_class = StandardPagination
+    filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
+    ordering_fields = ("created_at",)
+    filterset_fields = ("is_hidden",)
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve", "create"):
+            return [permissions.IsAuthenticated(), IsTrekMember()]
+        return [permissions.IsAuthenticated(), IsTrekHost()]
+
+    def get_queryset(self):
+        queryset = Question.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
+            "trek", "author", "author__profile"
+        )
+        user = self.request.user
+        if not getattr(self, "swagger_fake_view", False) and not _is_host(user, self.kwargs["trek_slug"]):
+            queryset = queryset.filter(is_hidden=False)
+        return queryset
+
+    def perform_create(self, serializer):
+        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        serializer.save(trek=trek)
+
+    def partial_update(self, request, *args, **kwargs):
+        """Hosts hide/restore questions via ``is_hidden``."""
+        if "is_hidden" in request.data and not _is_host(
+            request.user, self.kwargs["trek_slug"]
+        ):
+            raise exceptions.PermissionDenied("Only hosts can hide questions.")
+        return super().partial_update(request, *args, **kwargs)
+
+
+class ReplyViewSet(ModelViewSet):
+    """Replies on a question; organizer replies auto-flag as answers."""
+
+    serializer_class = ReplySerializer
+    pagination_class = StandardPagination
+    filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
+    ordering_fields = ("created_at",)
+    filterset_fields = ("is_answer",)
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve", "create"):
+            return [permissions.IsAuthenticated(), IsTrekMember()]
+        # Update/delete rights are resolved inside the handlers.
+        return [permissions.IsAuthenticated(), IsTrekMember()]
+
+    def get_queryset(self):
+        return Reply.objects.filter(question__trek__slug=self.kwargs["trek_slug"]).filter(
+            question__pk=self.kwargs["question_pk"]
+        ).select_related("question", "author", "author__profile")
+
+    def perform_create(self, serializer):
+        question = get_object_or_404(
+            Question, pk=self.kwargs["question_pk"], trek__slug=self.kwargs["trek_slug"]
+        )
+        is_host = _is_host(self.request.user, self.kwargs["trek_slug"])
+        serializer.save(question=question, is_answer=is_host)
+
+    def partial_update(self, request, *args, **kwargs):
+        """Authors edit their body; hosts may toggle ``is_answer``."""
+        reply = self.get_object()
+        organizer = _is_host(request.user, self.kwargs["trek_slug"])
+        author = reply.author_id == request.user.pk
+        if not (organizer or author):
+            raise exceptions.PermissionDenied("You cannot edit this reply.")
+        if "is_answer" in request.data and not organizer:
+            raise exceptions.PermissionDenied("Only hosts can mark answers.")
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        reply = self.get_object()
+        organizer = _is_host(request.user, self.kwargs["trek_slug"])
+        author = reply.author_id == request.user.pk
+        if not (organizer or author):
+            raise exceptions.PermissionDenied("You cannot delete this reply.")
+        return super().destroy(request, *args, **kwargs)

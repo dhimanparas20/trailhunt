@@ -1,0 +1,37 @@
+"""Root URLconf: admin, JWT tokens, versioned API, OpenAPI docs, health."""
+
+from django.conf import settings
+from django.conf.urls.static import static
+from django.contrib import admin
+from django.urls import include, path
+from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView, TokenVerifyView
+
+from core import analytics
+from core.views import ping
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("ping/", ping, name="ping"),
+    # JWT
+    path("api/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
+    path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("api/token/verify/", TokenVerifyView.as_view(), name="token_verify"),
+    # Versioned API
+    path("api/v1/", include("users.urls")),
+    path("api/v1/", include("treks.urls")),
+    path("api/v1/", include("itinerary.urls")),
+    path("api/v1/", include("checklists.urls")),
+    path("api/v1/", include("qa.urls")),
+    path("api/v1/", include("expenses.urls")),
+    # OpenAPI
+    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+]
+
+# Super-admin analytics dashboard inside /admin (patches admin URLs once).
+analytics.register_analytics()
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

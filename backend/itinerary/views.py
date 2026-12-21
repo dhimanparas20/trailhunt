@@ -1,0 +1,109 @@
+"""Itinerary API: day-by-day plan + plan files.
+
+- Days/files: members read, hosts manage.
+- ``content`` streams a markdown file's text (frontend renders it); ``download``
+  streams any file (PDFs open inline/attachment). Both require membership.
+"""
+
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import permissions, status
+from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
+from rest_framework.viewsets import ModelViewSet
+
+from core.filters import SafeOrderingFilter
+from core.pagination import StandardPagination
+from core.permissions import IsTrekHost, IsTrekMember
+
+from .models import ItineraryDay, ItineraryFile
+from .serializers import ItineraryDaySerializer, ItineraryFileSerializer
+
+_CONTENT_TYPES = {"PDF": "application/pdf", "MARKDOWN": "text/markdown", "OTHER": "application/octet-stream"}
+
+
+class ItineraryDayViewSet(ModelViewSet):
+    """Day-by-day itinerary under /treks/{trek_slug}/itinerary/days/."""
+
+    serializer_class = ItineraryDaySerializer
+    pagination_class = StandardPagination
+    filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
+    ordering_fields = ("day_number", "date")
+    filterset_fields = ("date",)
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [permissions.IsAuthenticated(), IsTrekMember()]
+        return [permissions.IsAuthenticated(), IsTrekHost()]
+
+    def get_queryset(self):
+        return ItineraryDay.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related("trek")
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        from treks.models import Trek
+
+        context["trek"] = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        return context
+
+    def perform_create(self, serializer):
+        serializer.save(trek=self.get_serializer_context()["trek"])
+
+
+class ItineraryFileViewSet(ModelViewSet):
+    """Plan files under /treks/{trek_slug}/itinerary/files/."""
+
+    serializer_class = ItineraryFileSerializer
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    pagination_class = StandardPagination
+    filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
+    ordering_fields = ("uploaded_at", "title")
+    filterset_fields = ("kind",)
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve", "content", "download"):
+            return [permissions.IsAuthenticated(), IsTrekMember()]
+        return [permissions.IsAuthenticated(), IsTrekHost()]
+
+    def get_queryset(self):
+        return ItineraryFile.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related("trek")
+
+    def perform_create(self, serializer):
+        from treks.models import Trek
+
+        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        serializer.save(trek=trek, uploaded_by=self.request.user)
+
+    @action(detail=True, methods=["get"])
+    def content(self, request, **kwargs):
+        """Markdown files: return their text for client-side rendering."""
+        item = self.get_object()
+        if item.kind != ItineraryFile.Kind.MARKDOWN:
+            return Response(
+                {"message": "Only markdown files have inline content."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            with item.file.open("rb") as handle:
+                text = handle.read().decode("utf-8", errors="replace")
+        except OSError:
+            return Response(
+                {"message": "File is missing on the server."}, status=status.HTTP_404_NOT_FOUND
+            )
+        return Response({"filename": item.filename, "content": text, "title": item.title})
+
+    @action(detail=True, methods=["get"])
+    def download(self, request, **kwargs):
+        """Stream the file (auth members only; no public media URLs)."""
+        item = self.get_object()
+        try:
+            handle = item.file.open("rb")
+        except OSError:
+            return Response(
+                {"message": "File is missing on the server."}, status=status.HTTP_404_NOT_FOUND
+            )
+        response = FileResponse(handle, content_type=_CONTENT_TYPES.get(item.kind, "application/octet-stream"))
+        response["Content-Disposition"] = f'attachment; filename="{item.filename}"'
+        return response

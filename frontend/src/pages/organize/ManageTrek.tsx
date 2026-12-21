@@ -1,0 +1,726 @@
+/**
+ * Manage trek: join link, join requests, links, announcements, itinerary
+ * editor and checklist editor — the organizer's cockpit.
+ */
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  CalendarDots,
+  CheckCircle,
+  CopySimple,
+  FlagBanner,
+  HandTap,
+  Link as LinkIcon,
+  Megaphone,
+  PencilSimple,
+  Plus,
+  TrashSimple,
+  WhatsappLogo,
+  X,
+} from "@phosphor-icons/react";
+
+import * as api from "../../api/auth";
+import * as content from "../../api/content";
+import { useToast } from "../../components/Toast";
+import { ApiError } from "../../api/client";
+import { categoryLabel, formatDateRange, formatDateTime } from "../../lib/format";
+import { Markdown } from "../../components/Markdown";
+import {
+  Avatar,
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  GlassCard,
+  Input,
+  SectionTitle,
+  Select,
+  Skeleton,
+  Textarea,
+} from "../../components/ui";
+
+const GENERAL_CATEGORIES = ["GEAR", "FOOD", "FIRST_AID", "TRANSPORT", "DOCUMENTS", "OTHER"];
+const PERSONAL_CATEGORIES = [
+  "CLOTHING",
+  "FOOTWEAR",
+  "TOILETRIES",
+  "DOCUMENTS",
+  "ELECTRONICS",
+  "MEDS",
+  "FOOD",
+  "OTHER",
+];
+const LINK_KINDS = ["WHATSAPP", "DRIVE", "MAPS", "OTHER"];
+
+export function ManageTrek() {
+  const { slug = "" } = useParams();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [notes, setNotes] = useState<Record<number, string>>({});
+
+  const trek = useQuery({ queryKey: ["trek", slug], queryFn: () => api.getTrek(slug) });
+  const members = useQuery({ queryKey: ["members", slug], queryFn: () => api.listMembers(slug, 1) });
+  const requests = useQuery({ queryKey: ["join-requests", slug], queryFn: () => api.listJoinRequests(slug) });
+  const links = useQuery({ queryKey: ["links", slug], queryFn: () => api.listLinks(slug) });
+  const announcements = useQuery({
+    queryKey: ["announcements", slug],
+    queryFn: () => api.listAnnouncements(slug, 1),
+  });
+  const days = useQuery({ queryKey: ["itinerary-days", slug], queryFn: () => content.listDays(slug) });
+  const general = useQuery({
+    queryKey: ["general-items", slug],
+    queryFn: () => content.listGeneralItems(slug),
+  });
+  const personal = useQuery({
+    queryKey: ["personal-items", slug],
+    queryFn: () => content.listPersonalItems(slug),
+  });
+
+  const decide = useMutation({
+    mutationFn: ({ id, action, note }: { id: number; action: "approve" | "reject"; note?: string }) =>
+      api.decideJoinRequest(slug, id, action, note),
+    onSuccess: (result) => {
+      toast.success(result.status === "APPROVED" ? "Request approved — they're in." : "Request rejected.");
+      void queryClient.invalidateQueries({ queryKey: ["join-requests", slug] });
+      void queryClient.invalidateQueries({ queryKey: ["members", slug] });
+      void queryClient.invalidateQueries({ queryKey: ["trek", slug] });
+      void queryClient.invalidateQueries({ queryKey: ["my-treks", "upcoming"] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not decide the request."),
+  });
+
+  const removeTrek = useMutation({
+    mutationFn: () => api.deleteTrek(slug),
+    onSuccess: () => {
+      toast.success("Trek deleted.");
+      navigate("/organize", { replace: true });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not delete the trek."),
+  });
+
+  const invalidate = (keys: string[]) => keys.forEach((key) => void queryClient.invalidateQueries({ queryKey: [key, slug] }));
+
+  if (trek.isLoading) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-24" />
+        <Skeleton className="h-96" />
+      </div>
+    );
+  }
+  if (!trek.data) {
+    return <EmptyState title="Trek not found (or you're not its organizer)." />;
+  }
+
+  const data = trek.data;
+  const pending = (requests.data?.items ?? []).filter((request) => request.status === "PENDING");
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-ink">{data.title}</h1>
+          <p className="mt-1 text-sm text-muted">
+            {formatDateRange(data.start_date, data.end_date)} · {data.member_count} participants
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to={`/trek/${slug}`}>
+            <Button variant="secondary">Member view</Button>
+          </Link>
+          <Link to={`/organize/${slug}/edit`}>
+            <Button variant="secondary">
+              <PencilSimple size={15} /> Edit details
+            </Button>
+          </Link>
+        </div>
+      </header>
+
+      {/* Join link */}
+      <GlassCard className="flex flex-col gap-4">
+        <SectionTitle icon={<LinkIcon size={20} />}>
+          <span className="text-lg">Invite people</span>
+        </SectionTitle>
+        {data.join_code ? (
+          <>
+            <p className="text-sm text-ink-2">
+              Share this link in your WhatsApp group — friends who open it join instantly
+              {data.spots_left !== null ? ` (${data.spots_left} spots left)` : ""}.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <code className="flex-1 truncate rounded-xl border border-line bg-glass-2 px-4 py-3 font-mono text-sm text-accent">
+                {data.join_url}
+              </code>
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(data.join_url ?? "");
+                  toast.success("Join link copied.");
+                }}
+              >
+                <CopySimple size={15} /> Copy
+              </Button>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`Join my trek: ${data.title}\n${data.join_url}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Button variant="primary">
+                  <WhatsappLogo size={16} weight="fill" /> Share
+                </Button>
+              </a>
+            </div>
+            <p className="text-xs text-muted">
+              Join code <span className="font-mono text-ink-2">{data.join_code}</span> · a scannable QR is in the Django
+              admin trek page.
+            </p>
+          </>
+        ) : null}
+      </GlassCard>
+
+      {/* Join requests */}
+      <section>
+        <SectionTitle icon={<HandTap size={20} />}>
+          <span className="text-lg">
+            Join requests {pending.length ? `(${pending.length})` : ""}
+          </span>
+        </SectionTitle>
+        {pending.length === 0 ? (
+          <EmptyState
+            title="No open requests"
+            note="Public join requests land here; full treks get waitlisted automatically."
+          />
+        ) : (
+          <div className="flex flex-col gap-3">
+            {pending.map((request) => (
+              <GlassCard key={request.id}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Avatar name={request.display_name} url={request.avatar_url} size={42} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-semibold text-ink">{request.display_name}</p>
+                      <Badge tone={request.status === "WAITLISTED" ? "warn" : "accent"}>
+                        {request.status === "WAITLISTED" ? "Waitlisted" : "Pending"}
+                      </Badge>
+                    </div>
+                    {request.message ? (
+                      <p className="mt-0.5 truncate text-sm text-ink-2">{request.message}</p>
+                    ) : null}
+                    <p className="text-xs text-muted">{formatDateTime(request.created_at)}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="primary"
+                      className="min-h-9 px-3.5"
+                      disabled={request.status === "WAITLISTED" && data.is_full}
+                      busy={decide.isPending && decide.variables?.id === request.id}
+                      onClick={() => decide.mutate({ id: request.id, action: "approve", note: notes[request.id] })}
+                    >
+                      <CheckCircle size={15} /> Approve
+                    </Button>
+                    <Button
+                      variant="danger"
+                      className="min-h-9 px-3.5"
+                      onClick={() => decide.mutate({ id: request.id, action: "reject", note: notes[request.id] })}
+                    >
+                      <X size={15} /> Reject
+                    </Button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Optional note with your decision (they'll see it)…"
+                  value={notes[request.id] ?? ""}
+                  onChange={(event) => setNotes((current) => ({ ...current, [request.id]: event.target.value }))}
+                  className="mt-3 w-full rounded-xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
+                />
+                {request.status === "WAITLISTED" && data.is_full ? (
+                  <p className="mt-1.5 text-xs text-warn">
+                    Trek is full — free a seat (raise max participants or remove a participant) to approve.
+                  </p>
+                ) : null}
+              </GlassCard>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Links */}
+      <LinksEditor slug={slug} links={links.data?.items ?? []} onChanged={() => invalidate(["links", "trek"])} />
+
+      {/* Announcements */}
+      <AnnouncementsEditor
+        slug={slug}
+        items={announcements.data?.items ?? []}
+        onChanged={() => invalidate(["announcements"])}
+      />
+
+      {/* Itinerary */}
+      <ItineraryEditor slug={slug} days={days.data?.items ?? []} onChanged={() => invalidate(["itinerary-days", "trek"])} />
+
+      {/* Checklists */}
+      <ChecklistEditor
+        slug={slug}
+        members={members.data?.items ?? []}
+        general={general.data?.items ?? []}
+        personal={personal.data?.items ?? []}
+        onChanged={() => invalidate(["general-items", "personal-items"])}
+      />
+
+      {/* Danger zone */}
+      <GlassCard className="border-danger/30">
+        <p className="font-semibold text-danger">Delete this trek</p>
+        <p className="mt-1 text-sm text-ink-2">
+          Removes members, itineraries, checklists, Q&A and expense records. Cannot be undone.
+        </p>
+        <Button variant="danger" className="mt-3" onClick={() => setConfirmDelete(true)}>
+          <TrashSimple size={15} /> Delete trek
+        </Button>
+      </GlassCard>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete this trek permanently?"
+        note="All member data, plans and expenses go with it."
+        confirmLabel="Delete"
+        danger
+        busy={removeTrek.isPending}
+        onConfirm={() => removeTrek.mutate()}
+        onCancel={() => setConfirmDelete(false)}
+      />
+    </div>
+  );
+}
+
+/* ------------------------------ Links editor ------------------------------ */
+
+function LinksEditor({ slug, links, onChanged }: { slug: string; links: api.TrekLink[]; onChanged: () => void }) {
+  const toast = useToast();
+  const [draft, setDraft] = useState({ kind: "WHATSAPP", label: "", url: "" });
+
+  const create = useMutation({
+    mutationFn: () => api.createLink(slug, draft),
+    onSuccess: () => {
+      setDraft({ kind: "WHATSAPP", label: "", url: "" });
+      toast.success("Link added.");
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not add the link."),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteLink(slug, id),
+    onSuccess: () => {
+      toast.success("Link removed.");
+      onChanged();
+    },
+  });
+
+  return (
+    <section>
+      <SectionTitle icon={<LinkIcon size={20} />}>
+        <span className="text-lg">Group links</span>
+      </SectionTitle>
+      <div className="flex flex-col gap-3">
+        {links.map((link) => (
+          <div key={link.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+            <Badge tone="on">{link.kind}</Badge>
+            <a href={link.url} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-sm font-semibold text-ink hover:text-accent">
+              {link.label}
+            </a>
+            <Button variant="danger" className="min-h-9 px-2.5" aria-label={`Remove ${link.label}`} onClick={() => remove.mutate(link.id)}>
+              <TrashSimple size={14} />
+            </Button>
+          </div>
+        ))}
+        <div className="grid gap-2 sm:grid-cols-[auto,1fr,2fr,auto]">
+          <Select
+            value={draft.kind}
+            onChange={(event) => setDraft((current) => ({ ...current, kind: event.target.value }))}
+            className="sm:w-36"
+          >
+            {LINK_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {kind === "DRIVE" ? "Drive album" : kind === "MAPS" ? "Map" : kind === "WHATSAPP" ? "WhatsApp" : "Other"}
+              </option>
+            ))}
+          </Select>
+          <Input placeholder="Label (Kedarkantha group)" value={draft.label} onChange={(event) => setDraft((current) => ({ ...current, label: event.target.value }))} />
+          <Input placeholder="https://chat.whatsapp.com/…" value={draft.url} onChange={(event) => setDraft((current) => ({ ...current, url: event.target.value }))} />
+          <Button variant="primary" disabled={!draft.label || !draft.url} busy={create.isPending} onClick={() => create.mutate()}>
+            <Plus size={15} />
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* --------------------------- Announcements editor ------------------------- */
+
+function AnnouncementsEditor({ slug, items, onChanged }: { slug: string; items: api.Announcement[]; onChanged: () => void }) {
+  const toast = useToast();
+  const [body, setBody] = useState("");
+
+  const create = useMutation({
+    mutationFn: () => api.createAnnouncement(slug, body.trim()),
+    onSuccess: () => {
+      setBody("");
+      toast.success("Announcement posted.");
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not post."),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteAnnouncement(slug, id),
+    onSuccess: () => {
+      toast.success("Announcement removed.");
+      onChanged();
+    },
+  });
+
+  return (
+    <section>
+      <SectionTitle icon={<Megaphone size={20} />}>
+        <span className="text-lg">Announcements</span>
+      </SectionTitle>
+      <div className="flex flex-col gap-3">
+        {items.length === 0 ? (
+          <p className="text-sm text-muted">No announcements yet. Members see these in the trek overview.</p>
+        ) : (
+          items.map((item) => (
+            <div key={item.id} className="flex items-start gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+              <Avatar name={item.author_name} url={item.author_avatar} size={28} />
+              <p className="flex-1 text-sm text-ink-2">{item.body}</p>
+              <Button variant="danger" className="min-h-8 px-2" aria-label="Remove announcement" onClick={() => remove.mutate(item.id)}>
+                <TrashSimple size={13} />
+              </Button>
+            </div>
+          ))
+        )}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            placeholder="Bus leaves 6 AM sharp from the station…"
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            className="flex-1"
+          />
+          <Button variant="primary" disabled={!body.trim()} busy={create.isPending} onClick={() => create.mutate()}>
+            Post
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------------------- Itinerary editor ---------------------------- */
+
+interface DayDraft {
+  day_number: string;
+  title: string;
+  description: string;
+  stay: string;
+  altitude_m: string;
+  distance_km: string;
+}
+
+function ItineraryEditor({ slug, days, onChanged }: { slug: string; days: content.ItineraryDay[]; onChanged: () => void }) {
+  const toast = useToast();
+  const [draft, setDraft] = useState<DayDraft>({
+    day_number: String(days.length + 1),
+    title: "",
+    description: "",
+    stay: "",
+    altitude_m: "",
+    distance_km: "",
+  });
+  const [editing, setEditing] = useState<number | null>(null);
+  const [editBody, setEditBody] = useState("");
+
+  const create = useMutation({
+    mutationFn: () =>
+      content.createDay(slug, {
+        day_number: Number(draft.day_number),
+        title: draft.title.trim(),
+        description: draft.description.trim(),
+        stay: draft.stay.trim(),
+        altitude_m: draft.altitude_m ? Number(draft.altitude_m) : null,
+        distance_km: draft.distance_km || null,
+        date: null,
+        notes: "",
+      }),
+    onSuccess: () => {
+      toast.success("Day added.");
+      setDraft({ day_number: String(days.length + 2), title: "", description: "", stay: "", altitude_m: "", distance_km: "" });
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not add the day."),
+  });
+
+  const update = useMutation({
+    mutationFn: (id: number) => content.updateDay(slug, id, { description: editBody }),
+    onSuccess: () => {
+      setEditing(null);
+      toast.success("Day updated.");
+      onChanged();
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => content.deleteDay(slug, id),
+    onSuccess: () => {
+      toast.success("Day removed.");
+      onChanged();
+    },
+  });
+
+  return (
+    <section>
+      <SectionTitle icon={<CalendarDots size={20} />}>
+        <span className="text-lg">Itinerary</span>
+      </SectionTitle>
+      <div className="flex flex-col gap-3">
+        {days.length === 0 ? (
+          <p className="text-sm text-muted">No days yet — add the first one below.</p>
+        ) : (
+          days.map((day) => (
+            <div key={day.id} className="rounded-xl border border-line bg-glass-2 p-4">
+              <div className="flex items-center gap-3">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-accent/15 font-mono text-xs font-semibold text-accent">
+                  {day.day_number}
+                </span>
+                <p className="flex-1 font-semibold text-ink">{day.title}</p>
+                <Button variant="secondary" className="min-h-8 px-2.5" aria-label="Edit description" onClick={() => { setEditing(day.id); setEditBody(day.description); }}>
+                  <PencilSimple size={14} />
+                </Button>
+                <Button variant="danger" className="min-h-8 px-2.5" aria-label="Delete day" onClick={() => remove.mutate(day.id)}>
+                  <TrashSimple size={14} />
+                </Button>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] text-muted">
+                {day.altitude_m ? <span>⛰ {day.altitude_m.toLocaleString("en-IN")} m</span> : null}
+                {day.distance_km ? <span>→ {day.distance_km} km</span> : null}
+                {day.stay ? <span>🛏 {day.stay}</span> : null}
+              </div>
+              {editing === day.id ? (
+                <div className="mt-3 flex flex-col gap-2">
+                  <Textarea rows={4} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
+                  <div className="flex justify-end gap-2">
+                    <Button className="min-h-9" onClick={() => setEditing(null)}>Cancel</Button>
+                    <Button variant="primary" className="min-h-9" busy={update.isPending} onClick={() => update.mutate(day.id)}>Save</Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-2">
+                  {day.description ? <Markdown>{day.description}</Markdown> : <p className="text-sm text-muted">No description.</p>}
+                </div>
+              )}
+            </div>
+          ))
+        )}
+
+        <div className="grid gap-2 rounded-xl border border-dashed border-line p-4 sm:grid-cols-2">
+          <Input label="Day #" type="number" min="1" value={draft.day_number} onChange={(event) => setDraft((current) => ({ ...current, day_number: event.target.value }))} />
+          <Input label="Title" placeholder="Sankri → Juda ka Talab" value={draft.title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} />
+          <Textarea label="Description (markdown)" rows={3} className="sm:col-span-2" value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} />
+          <Input label="Stay" placeholder="Camp / homestay" value={draft.stay} onChange={(event) => setDraft((current) => ({ ...current, stay: event.target.value }))} />
+          <div className="grid grid-cols-2 gap-2">
+            <Input label="Altitude (m)" type="number" value={draft.altitude_m} onChange={(event) => setDraft((current) => ({ ...current, altitude_m: event.target.value }))} />
+            <Input label="Distance (km)" type="number" step="0.1" value={draft.distance_km} onChange={(event) => setDraft((current) => ({ ...current, distance_km: event.target.value }))} />
+          </div>
+          <div className="sm:col-span-2 sm:justify-self-end">
+            <Button variant="primary" busy={create.isPending} disabled={!draft.title.trim()} onClick={() => create.mutate()}>
+              <Plus size={15} /> Add day
+            </Button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ----------------------------- Checklist editor --------------------------- */
+
+function ChecklistEditor({
+  slug,
+  members,
+  general,
+  personal,
+  onChanged,
+}: {
+  slug: string;
+  members: api.TrekMemberRow[];
+  general: content.GeneralItem[];
+  personal: content.PersonalItem[];
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const [generalDraft, setGeneralDraft] = useState({ name: "", category: "GEAR", quantity: "", assigned_to: "" });
+  const [personalDraft, setPersonalDraft] = useState({ name: "", category: "CLOTHING", member: "" });
+
+  const addGeneral = useMutation({
+    mutationFn: () =>
+      content.createGeneralItem(slug, {
+        name: generalDraft.name.trim(),
+        category: generalDraft.category,
+        quantity: generalDraft.quantity.trim(),
+        assigned_to: generalDraft.assigned_to ? Number(generalDraft.assigned_to) : null,
+      }),
+    onSuccess: () => {
+      setGeneralDraft({ name: "", category: "GEAR", quantity: "", assigned_to: "" });
+      toast.success("Shared item added.");
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not add."),
+  });
+
+  const removeGeneral = useMutation({
+    mutationFn: (id: number) => content.deleteGeneralItem(slug, id),
+    onSuccess: () => {
+      toast.success("Item removed.");
+      onChanged();
+    },
+  });
+
+  const toggleGeneral = useMutation({
+    mutationFn: ({ id, done }: { id: number; done: boolean }) => content.updateGeneralItem(slug, id, { done }),
+    onSuccess: () => onChanged(),
+  });
+
+  const addPersonal = useMutation({
+    mutationFn: () =>
+      content.createPersonalItem(slug, {
+        name: personalDraft.name.trim(),
+        category: personalDraft.category,
+        applies_to_all: !personalDraft.member,
+        member: personalDraft.member ? Number(personalDraft.member) : null,
+      }),
+    onSuccess: () => {
+      setPersonalDraft({ name: "", category: "CLOTHING", member: "" });
+      toast.success("Packing item added.");
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not add."),
+  });
+
+  const removePersonal = useMutation({
+    mutationFn: (id: number) => content.deletePersonalItem(slug, id),
+    onSuccess: () => {
+      toast.success("Item removed.");
+      onChanged();
+    },
+  });
+
+  return (
+    <section className="flex flex-col gap-6">
+      <div>
+        <SectionTitle icon={<FlagBanner size={20} />}>
+          <span className="text-lg">Shared items (who carries what)</span>
+        </SectionTitle>
+        <div className="flex flex-col gap-2">
+          {general.length === 0 ? (
+            <p className="text-sm text-muted">Tents, stoves, first-aid kits — add the group gear here.</p>
+          ) : (
+            general.map((item) => (
+              <div key={item.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+                <button
+                  type="button"
+                  aria-pressed={item.done}
+                  onClick={() => toggleGeneral.mutate({ id: item.id, done: !item.done })}
+                  className={`press flex size-6 shrink-0 items-center justify-center rounded-full border ${item.done ? "border-on bg-on/20 text-on" : "border-line-strong text-muted"}`}
+                >
+                  <CheckCircle size={14} weight={item.done ? "fill" : undefined} />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className={`truncate text-sm font-semibold ${item.done ? "text-muted line-through" : "text-ink"}`}>
+                    {item.name} {item.quantity ? <span className="font-normal text-muted">({item.quantity})</span> : null}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {item.assigned_to_name ? `→ ${item.assigned_to_name} carries this` : "unassigned"} · {categoryLabel(item.category)}
+                  </p>
+                </div>
+                <Button variant="danger" className="min-h-8 px-2" aria-label="Remove" onClick={() => removeGeneral.mutate(item.id)}>
+                  <TrashSimple size={13} />
+                </Button>
+              </div>
+            ))
+          )}
+          <div className="grid gap-2 sm:grid-cols-[2fr,auto,1fr,1fr,auto]">
+            <Input placeholder="Dome tent x2" value={generalDraft.name} onChange={(event) => setGeneralDraft((current) => ({ ...current, name: event.target.value }))} />
+            <Select value={generalDraft.category} onChange={(event) => setGeneralDraft((current) => ({ ...current, category: event.target.value }))} className="sm:w-32">
+              {GENERAL_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {categoryLabel(category)}
+                </option>
+              ))}
+            </Select>
+            <Input placeholder="Qty (2 tents)" value={generalDraft.quantity} onChange={(event) => setGeneralDraft((current) => ({ ...current, quantity: event.target.value }))} />
+            <Select value={generalDraft.assigned_to} onChange={(event) => setGeneralDraft((current) => ({ ...current, assigned_to: event.target.value }))}>
+              <option value="">Unassigned</option>
+              {members.map((member) => (
+                <option key={member.user_id} value={member.user_id}>
+                  {member.display_name}
+                </option>
+              ))}
+            </Select>
+            <Button variant="primary" disabled={!generalDraft.name.trim()} busy={addGeneral.isPending} onClick={() => addGeneral.mutate()}>
+              <Plus size={15} />
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <SectionTitle icon={<FlagBanner size={20} />}>
+          <span className="text-lg">Personal packing items</span>
+        </SectionTitle>
+        <div className="flex flex-col gap-2">
+          {personal.length === 0 ? (
+            <p className="text-sm text-muted">The per-person list every participant ticks off. Add common items or one for a specific member.</p>
+          ) : (
+            personal.map((item) => (
+              <div key={item.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">{item.name}</p>
+                  <p className="text-xs text-muted">
+                    {item.applies_to_all ? "everyone" : `only ${item.member_name}`} · {categoryLabel(item.category)}
+                  </p>
+                </div>
+                <Button variant="danger" className="min-h-8 px-2" aria-label="Remove" onClick={() => removePersonal.mutate(item.id)}>
+                  <TrashSimple size={13} />
+                </Button>
+              </div>
+            ))
+          )}
+          <div className="grid gap-2 sm:grid-cols-[2fr,auto,1fr,auto]">
+            <Input placeholder="Thermal inners (top + bottom)" value={personalDraft.name} onChange={(event) => setPersonalDraft((current) => ({ ...current, name: event.target.value }))} />
+            <Select value={personalDraft.category} onChange={(event) => setPersonalDraft((current) => ({ ...current, category: event.target.value }))} className="sm:w-32">
+              {PERSONAL_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {categoryLabel(category)}
+                </option>
+              ))}
+            </Select>
+            <Select value={personalDraft.member} onChange={(event) => setPersonalDraft((current) => ({ ...current, member: event.target.value }))}>
+              <option value="">For everyone</option>
+              {members.map((member) => (
+                <option key={member.user_id} value={member.user_id}>
+                  Only {member.display_name}
+                </option>
+              ))}
+            </Select>
+            <Button variant="primary" disabled={!personalDraft.name.trim()} busy={addPersonal.isPending} onClick={() => addPersonal.mutate()}>
+              <Plus size={15} />
+            </Button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,128 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block title %}Platform analytics | MST Treks{% endblock %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+  :root { color-scheme: dark; }
+  .analytics-wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px 40px; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin: 18px 0; }
+  .stat-tile { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09);
+    border-radius: 14px; padding: 16px 18px; }
+  .stat-tile .label { color: #9aa0bd; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .stat-tile .value { font-size: 26px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .panel { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09);
+    border-radius: 14px; padding: 18px 20px; margin-bottom: 22px; }
+  .panel h2 { font-size: 15px; font-weight: 700; margin: 0 0 12px; }
+  .chart { display: flex; align-items: flex-end; gap: 6px; height: 140px; }
+  .chart .bar-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+  .chart .bar { width: 100%; max-width: 34px; border-radius: 6px 6px 2px 2px;
+    background: linear-gradient(180deg, #2dd4bf, #0d9488); min-height: 2px; }
+  .chart .day { font-size: 10px; color: #9aa0bd; white-space: nowrap; }
+  .chart .count { font-size: 10px; color: #eef1f7; font-variant-numeric: tabular-nums; }
+  table.analytics { width: 100%; border-collapse: collapse; }
+  table.analytics th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+    color: #9aa0bd; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.12); }
+  table.analytics td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .badge.pending { background: rgba(251,191,36,.15); color: #fbbf24; }
+  .badge.live { background: rgba(52,211,153,.15); color: #34d399; }
+  .badge.done { background: rgba(56,189,248,.15); color: #38bdf8; }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Platform analytics</div>
+{% endblock %}
+
+{% block content %}
+<div class="analytics-wrap">
+  <h1>Platform analytics</h1>
+
+  <div class="stat-grid">
+    {% for stat in stats %}
+    <div class="stat-tile">
+      <div class="label">{{ stat.label }}</div>
+      <div class="value">{{ stat.value }}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="panel">
+    <h2>New users — last 14 days</h2>
+    <div class="chart">
+      {% for row in chart_rows %}
+      <div class="bar-wrap">
+        <span class="count">{{ row.count }}</span>
+        <div class="bar" style="height: {% widthratio row.count chart_max 100 %}%;"></div>
+        <span class="day">{{ row.day|date:"d M" }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Treks by status</h2>
+    <div class="pill-row">
+      {% for row in status_rows %}
+      <span class="badge {% if row.value == 'PLANNING' or row.value == 'CONFIRMED' or row.value == 'ONGOING' %}live{% elif row.value == 'COMPLETED' %}done{% else %}pending{% endif %}">
+        {{ row.label }}: {{ row.count }}
+      </span>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Largest treks by members</h2>
+    <table class="analytics">
+      <tr><th>Trek</th><th>Status</th><th>Members</th><th>Starts</th></tr>
+      {% for trek in largest_treks %}
+      <tr>
+        <td><a href="{% url 'admin:treks_trek_change' trek.pk %}">{{ trek.title }}</a></td>
+        <td>{{ trek.get_status_display }}</td>
+        <td>{{ trek.member_total }}</td>
+        <td>{{ trek.start_date|default:"—" }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="4">No treks yet.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>Pending join requests</h2>
+    <table class="analytics">
+      <tr><th>User</th><th>Trek</th><th>Requested</th><th>Message</th></tr>
+      {% for join_request in pending_requests %}
+      <tr>
+        <td>{{ join_request.user.display_name }}</td>
+        <td>{{ join_request.trek.title }}</td>
+        <td>{{ join_request.created_at|date:"d M Y, H:i" }}</td>
+        <td>{{ join_request.message|default:"—"|truncatechars:60 }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="4">Nothing waiting for approval.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>Recent users {% if not show_emails %}(emails visible to superusers only){% endif %}</h2>
+    <table class="analytics">
+      <tr><th>Display name</th>{% if show_emails %}<th>Email</th>{% endif %}<th>Joined</th></tr>
+      {% for user in recent_users %}
+      <tr>
+        <td><a href="{% url 'admin:users_user_change' user.pk %}">{{ user.display_name }}</a></td>
+        {% if show_emails %}<td>{{ user.email }}</td>{% endif %}
+        <td>{{ user.date_joined|date:"d M Y, H:i" }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="3">No users yet.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}

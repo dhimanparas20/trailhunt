@@ -1,0 +1,195 @@
+"""Custom User (email login, encrypted at rest) + UserProfile.
+
+Security notes:
+- ``email`` is an ``EncryptedTextField``: plaintext in Python, Fernet
+  ciphertext in the database. Uniqueness and lookups use ``email_hash``
+  (keyed HMAC-SHA256 of the normalized email — case-insensitive).
+- ``UserProfile`` carries the participant-facing identity (display name, bio,
+  avatar) and admin-only safety data (phone, emergency contact), also
+  encrypted. Member-facing serializers never expose these fields.
+"""
+
+from django.contrib.auth.models import AbstractUser
+from django.core.validators import validate_email
+from django.db import models
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+
+from core.crypto import lookup_hash
+from core.fields import EncryptedTextField
+
+from .managers import UserManager
+
+
+class User(AbstractUser):
+    """Email-authenticated user; no username."""
+
+    username = None
+    # Plaintext in Python (decrypted on load), Fernet-encrypted in the DB.
+    # ``unique=True`` is required by Django's USERNAME_FIELD check (auth.E003);
+    # it is a no-op on the encrypted column (every encryption is distinct) —
+    # real uniqueness is enforced by ``email_hash`` below.
+    email = EncryptedTextField(blank=False, unique=True)
+    # Keyed hash of the normalized email: unique + lookup column.
+    email_hash = models.CharField(max_length=64, unique=True, editable=False, db_index=True)
+
+    USERNAME_FIELD = "email"
+    REQUIRED_FIELDS = []
+
+    objects = UserManager()
+
+    class Meta:
+        verbose_name = "user"
+        verbose_name_plural = "users"
+
+    def clean(self):
+        super().clean()
+        if self.email:
+            self.email = self.email.strip().lower()
+            validate_email(self.email)
+
+    def save(self, *args, **kwargs):
+        if self.email:
+            self.email = self.email.strip().lower()
+            self.email_hash = lookup_hash(self.email)
+        super().save(*args, **kwargs)
+
+    @property
+    def display_name(self) -> str:
+        """Profile display name, falling back to full name, then email local part."""
+        profile = getattr(self, "profile", None)
+        if profile and profile.display_name:
+            return profile.display_name
+        if self.get_full_name():
+            return self.get_full_name()
+        return (self.email or "participant").split("@")[0]
+
+
+class UserProfile(models.Model):
+    """Trekker profile: public identity + encrypted safety fields."""
+
+    class BloodGroup(models.TextChoices):
+        A_POSITIVE = "A+", "A+"
+        A_NEGATIVE = "A-", "A-"
+        B_POSITIVE = "B+", "B+"
+        B_NEGATIVE = "B-", "B-"
+        AB_POSITIVE = "AB+", "AB+"
+        AB_NEGATIVE = "AB-", "AB-"
+        O_POSITIVE = "O+", "O+"
+        O_NEGATIVE = "O-", "O-"
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
+    display_name = models.CharField(max_length=120, blank=True, db_index=True)
+    bio = models.TextField(blank=True)
+    # Admin-only (encrypted at rest, never in member-facing serializers).
+    phone = EncryptedTextField(blank=True, default="")
+    emergency_contact = EncryptedTextField(blank=True, default="")
+    blood_group = models.CharField(max_length=4, blank=True, choices=BloodGroup.choices)
+    avatar = models.ImageField(upload_to="avatars/", blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "user profile"
+        verbose_name_plural = "user profiles"
+
+    def __str__(self) -> str:
+        return f"Profile of {self.user.display_name}"
+
+    @property
+    def avatar_url(self) -> str | None:
+        if self.avatar and self.avatar.name:
+            return self.avatar.url
+        return None
+
+
+class ProfileLink(models.Model):
+    """A public link on a host's profile (website, insta, YouTube, phone…).
+
+    Values like phone numbers are still encrypted at rest — publishing them is
+    a deliberate choice by the owner, shown via the host profile endpoints.
+    """
+
+    class Kind(models.TextChoices):
+        WEBSITE = "WEBSITE", "Website"
+        INSTAGRAM = "INSTAGRAM", "Instagram"
+        YOUTUBE = "YOUTUBE", "YouTube"
+        X = "X", "X"
+        WHATSAPP = "WHATSAPP", "WhatsApp"
+        EMAIL = "EMAIL", "Email"
+        PHONE = "PHONE", "Phone"
+        OTHER = "OTHER", "Other"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="public_links")
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.OTHER)
+    label = models.CharField(max_length=60, blank=True)
+    # Public-by-intent, but still encrypted at rest (phones/emails).
+    value = EncryptedTextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("kind", "created_at")
+        verbose_name = "profile link"
+        verbose_name_plural = "profile links"
+
+    def __str__(self) -> str:
+        return f"{self.kind}: {self.label or self.value} ({self.user.display_name})"
+
+
+class HostReview(models.Model):
+    """A participant's star review of a host, with an optional host reply."""
+
+    host = models.ForeignKey(User, on_delete=models.CASCADE, related_name="host_reviews_received")
+    author = models.ForeignKey(User, on_delete=models.CASCADE, related_name="host_reviews_written")
+    trek = models.ForeignKey(
+        "treks.Trek", on_delete=models.SET_NULL, null=True, blank=True, related_name="host_reviews"
+    )
+    rating = models.PositiveSmallIntegerField()
+    comment = models.TextField(blank=True)
+    is_anonymous = models.BooleanField(default=False)
+    host_reply = models.CharField(max_length=600, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(fields=("host", "author"), name="one_review_per_host_per_author"),
+            models.CheckConstraint(
+                condition=models.Q(rating__gte=1) & models.Q(rating__lte=5),
+                name="review_rating_between_1_and_5",
+            ),
+        ]
+        verbose_name = "host review"
+        verbose_name_plural = "host reviews"
+
+    def __str__(self) -> str:
+        return f"{self.rating}★ for {self.host.display_name} by {self.author.display_name}"
+
+
+class HostReviewImage(models.Model):
+    """One photo attached to a review.
+
+    Images live under the media storage (S3 when ``DJANGO_USE_S3=true``) and
+    are served through short-lived signed URLs — plain object URLs are never
+    exposed (read-time presign, in60z §3.0.1 pattern).
+    """
+
+    review = models.ForeignKey(HostReview, on_delete=models.CASCADE, related_name="images")
+    image = models.ImageField(upload_to="reviews/")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at",)
+        verbose_name = "host review image"
+        verbose_name_plural = "host review images"
+
+    def __str__(self) -> str:
+        return f"Image on review #{self.review_id}"
+
+
+@receiver(post_save, sender=User)
+def ensure_user_profile(sender, instance: User, created: bool, **kwargs) -> None:
+    """Every user gets a profile row automatically."""
+    if not hasattr(instance, "profile"):
+        UserProfile.objects.create(user=instance)

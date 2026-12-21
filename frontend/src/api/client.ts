@@ -1,0 +1,148 @@
+/**
+ * API client: JWT in Authorization headers, single-flight refresh on 401,
+ * consistent error shape ({message, errors}) from the backend envelope.
+ */
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+
+const ACCESS_KEY = "mst_access";
+const REFRESH_KEY = "mst_refresh";
+
+export class ApiError extends Error {
+  status: number;
+  errors: Record<string, unknown>;
+
+  constructor(status: number, message: string, errors: Record<string, unknown> = {}) {
+    super(message);
+    this.status = status;
+    this.errors = errors;
+  }
+}
+
+export const tokens = {
+  get access() {
+    return localStorage.getItem(ACCESS_KEY);
+  },
+  get refresh() {
+    return localStorage.getItem(REFRESH_KEY);
+  },
+  set(access: string, refresh: string) {
+    localStorage.setItem(ACCESS_KEY, access);
+    localStorage.setItem(REFRESH_KEY, refresh);
+  },
+  clear() {
+    localStorage.removeItem(ACCESS_KEY);
+    localStorage.removeItem(REFRESH_KEY);
+  },
+};
+
+let onAuthFailure: (() => void) | null = null;
+/** AuthContext registers itself here so a dead refresh token logs the user out. */
+export function setAuthFailureHandler(handler: (() => void) | null) {
+  onAuthFailure = handler;
+}
+
+async function refreshAccessToken(): Promise<boolean> {
+  const refresh = tokens.refresh;
+  if (!refresh) return false;
+  try {
+    const response = await fetch(`${API_BASE}/api/token/refresh/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh }),
+    });
+    if (!response.ok) return false;
+    const data = await response.json();
+    if (!data?.access) return false;
+    localStorage.setItem(ACCESS_KEY, data.access);
+    if (data.refresh) localStorage.setItem(REFRESH_KEY, data.refresh);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  body?: unknown;
+  /** FormData bodies are passed through untouched. */
+  formData?: FormData;
+  auth?: boolean;
+}
+
+export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = "GET", body, formData, auth = true } = options;
+
+  const doFetch = () =>
+    fetch(`${API_BASE}${path}`, {
+      method,
+      headers: {
+        ...(auth && tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {}),
+        ...(!formData && body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: formData ?? (body !== undefined ? JSON.stringify(body) : undefined),
+    });
+
+  let response = await doFetch();
+
+  // One refresh + retry when the access token expired.
+  if (response.status === 401 && auth && tokens.refresh) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      response = await doFetch();
+    } else {
+      tokens.clear();
+      onAuthFailure?.();
+    }
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (await response.json()) as Record<string, unknown>;
+  } catch {
+    /* empty body (CSV downloads etc.) */
+  }
+
+  if (!response.ok) {
+    const message =
+      typeof payload.message === "string" && payload.message
+        ? payload.message
+        : `Request failed (${response.status})`;
+    throw new ApiError(response.status, message, (payload.errors as Record<string, unknown>) ?? {});
+  }
+
+  return payload as T;
+}
+
+/** Envelope returned by every list endpoint (core.pagination). */
+export interface Page<T> {
+  items: T[];
+  page: number;
+  page_size: number;
+  total: number;
+  pages: number;
+  next: string | null;
+  previous: string | null;
+}
+
+/** Public identity of a user (display fields only — never email/phone). */
+export interface Identity {
+  user_id: number;
+  display_name: string;
+  avatar_url: string | null;
+}
+
+export function query(params: Record<string, string | number | undefined | null>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && `${value}`.length > 0) {
+      search.set(key, `${value}`);
+    }
+  }
+  const encoded = search.toString();
+  return encoded ? `?${encoded}` : "";
+}

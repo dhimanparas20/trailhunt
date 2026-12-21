@@ -1,0 +1,123 @@
+/** Dashboard: my treks — organized and joined, upcoming and past. */
+
+import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
+import { Compass, Plus } from "@phosphor-icons/react";
+import { Link } from "react-router-dom";
+
+import * as api from "../api/auth";
+import { formatDateRange } from "../lib/format";
+import { Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton } from "../components/ui";
+
+function MembershipCard({ row }: { row: api.MyTrek }) {
+  const { trek, role } = row;
+  return (
+    <Link to={role === "HOST" ? `/organize/${trek.slug}` : `/trek/${trek.slug}`} className="group block">
+      <GlassCard className="press h-full group-hover:border-line-strong">
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="truncate text-lg font-bold tracking-tight text-ink">{trek.title}</h3>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {role === "HOST" && row.open_requests > 0 ? (
+              <Badge tone="warn">{row.open_requests} waiting</Badge>
+            ) : null}
+            <Badge tone={role === "HOST" ? "accent" : "muted"}>{role === "HOST" ? "Host" : "Participant"}</Badge>
+          </div>
+        </div>
+        <p className="mt-1 text-sm text-ink-2">{trek.location || "Location TBD"}</p>
+        <div className="mt-4 flex items-center justify-between border-t border-line/60 pt-3 text-xs text-muted">
+          <span>{formatDateRange(trek.start_date, trek.end_date)}</span>
+          <span>{trek.member_count} participants</span>
+        </div>
+      </GlassCard>
+    </Link>
+  );
+}
+
+export function Dashboard() {
+  const [params] = useSearchParams();
+  const state = params.get("state") ?? "upcoming";
+
+  const upcoming = useQuery({
+    queryKey: ["my-treks", "upcoming"],
+    queryFn: () => api.listMyTrekMemberships({ state: "upcoming" }),
+  });
+  const past = useQuery({
+    queryKey: ["my-treks", "past"],
+    queryFn: () => api.listMyTrekMemberships({ state: "past" }),
+    enabled: state === "past",
+  });
+
+  const active = state === "past" ? past : upcoming;
+  const rows = active.data?.items ?? [];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">My treks</h1>
+          <p className="mt-1 text-sm text-ink-2">Everything you organize or joined, in one place.</p>
+        </div>
+        <Link to="/organize/new">
+          <Button variant="primary">
+            <Plus size={16} /> Start a trek
+          </Button>
+        </Link>
+      </header>
+
+      <div className="flex gap-2">
+        {[
+          { key: "upcoming", label: "Upcoming" },
+          { key: "past", label: "Past" },
+        ].map((tab) => (
+          <Link
+            key={tab.key}
+            to={`/dashboard${tab.key === "past" ? "?state=past" : ""}`}
+            className={`press rounded-full border px-4 py-2 text-[13px] font-semibold ${
+              state === tab.key
+                ? "border-accent/40 bg-accent/15 text-accent"
+                : "border-line bg-glass-2 text-ink-2 hover:text-ink"
+            }`}
+          >
+            {tab.label}
+          </Link>
+        ))}
+      </div>
+
+      {active.isLoading ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2].map((key) => (
+            <Skeleton key={key} className="h-40" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon={<Compass size={28} />}
+          title={state === "past" ? "No past treks yet" : "No upcoming treks"}
+          note={
+            state === "past"
+              ? "Completed and cancelled treks will show up here."
+              : "Join one from the browse page, use a join link, or organize your own."
+          }
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {rows.map((row) => (
+            <MembershipCard key={`${row.trek.slug}-${row.role}`} row={row} />
+          ))}
+        </div>
+      )}
+
+      <SectionTitle icon={<Plus size={20} />}>
+        <span className="text-lg">Start organizing</span>
+      </SectionTitle>
+      <Link to="/organize/new" className="block">
+        <GlassCard className="press border-dashed hover:border-line-strong">
+          <p className="font-semibold text-ink">Create a new trek</p>
+          <p className="mt-1 text-sm text-ink-2">
+            Itinerary, packing lists, join links, Q&A and expenses — set it all up in minutes.
+          </p>
+        </GlassCard>
+      </Link>
+    </div>
+  );
+}

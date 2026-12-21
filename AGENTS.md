@@ -1,0 +1,129 @@
+# AGENTS.md — mst-treks
+
+> **Audience:** any LLM / coding agent working in this repo.
+> **Rulebook sources:** the house docs `BACKEND.md` / `THEME.md` (automation folder) and the
+> in60z repo conventions — follow them for anything new.
+> **Standing order:** after meaningful work, ask *"would a future agent be wrong without
+> knowing what I just changed?"* — if yes, update this file in the same session.
+
+## What this is
+
+A general trekking portal. Three terms, used everywhere (UI copy, models, API values):
+
+| Term | Meaning |
+|---|---|
+| **super admin** | platform owner (Django superuser, analytics at /admin/analytics/) |
+| **host** | the user who created/hosts a trek (`TrekMember.Role.HOST`, `"HOST"`) |
+| **participant** | joined user (`TrekMember.Role.PARTICIPANT`, `"PARTICIPANT"`) |
+
+Stack: Django 6 + DRF + SimpleJWT (BE), React 19 + Vite + Tailwind v4 (FE), Postgres,
+Docker Compose. **No caching by design** (no Redis); rate limiting lives in Postgres
+(`core.throttling`, fixed-window counters).
+
+## Repo map
+
+```
+mst-treks/
+├── compose.yml          # services: be, fe, postgres (names matter — BE/FE lingo)
+├── backend/              # Django; uv-managed; .env + .env.sample + Dockerfile
+│   ├── core/             # settings, throttling, crypto, s3_urls, analytics, permissions
+│   ├── users/            # custom email User (encrypted PII), profiles, links, host reviews
+│   ├── treks/            # treks, members, join requests (waitlist), links, announcements
+│   ├── itinerary/        # day-by-day plan + .md/.pdf files
+│   ├── checklists/       # shared items (carry assignment) + personal items + ticks
+│   ├── qa/               # questions + threaded replies
+│   └── expenses/         # Splitwise-lite: equal/weights/exact, balances, simplify, CSV
+└── frontend/             # React SPA; .env + .env.sample
+    └── src/{api,auth,components,pages/{workspace,organize},lib}
+```
+
+## Conventions
+
+- **API envelope** (every list): `{items, page, page_size, total, pages, next, previous}`.
+  Query language: `?q=` search, `?sort=-created_at,title`, django-filter fields,
+  `?page=&page_size=` (max 100). Custom: `?group_by=category` on the checklist endpoint.
+- **Errors**: `{message, errors}` (core.exceptions.api_exception_handler).
+- **Encryption at rest**: `core.fields.EncryptedTextField` (Fernet) for emails, phone,
+  emergency contact, public link values. Lookups/uniqueness use `email_hash`
+  (keyed HMAC-SHA256, `core.crypto.lookup_hash`, purpose-bound). Never filter on
+  encrypted columns.
+- **Join flow**: join code = auto-join (capacity checked); public listed treks →
+  `JoinRequest` PENDING, or **WAITLISTED when full**; hosts approve/reject with an
+  optional `note` (decide endpoint).
+- **Reviews**: only participants of a host's treks; one per author/host; host replies
+  once; images via media storage → served through read-time **presigned URLs** when
+  `DJANGO_USE_S3=true` (`core.s3_urls` — in60z §3.0.1 pattern).
+- **Rate limiting**: `core.throttling.DbThrottle` — Postgres fixed-window counters,
+  identifiers hashed into keys (no PII), fails open on DB errors. Scoped via
+  `throttle_scope` (register 10/h, auth 30/min, join 10/h, write 30/min).
+- **PROD_ENV=true** — production mode: required secrets, secure cookies/HSTS, manifest
+  statics, JSON logs. Entrypoint always runs `migrate --noinput` on boot.
+- **S3/CloudFront**: `DJANGO_USE_S3=true` flips static+media storages; set
+  `AWS_S3_CUSTOM_DOMAIN` (no scheme) once CloudFront is live (querystring auth auto-off).
+- **IPython shell**: `.ipython/profile_default` (persistent history + ghost suggestions),
+  startup loads rich + autoreload, helpers `cls()`, `drop_treks(yes=True)`,
+  `wipe_trek(slug, yes=True)`, `drop_users(yes=True)`.
+- **/ping/ access-log noise**: successful pings are filtered out
+  (`core.logging_filters.SkipPingAccessFilter` wired in `core/gunicorn.conf.py`).
+
+## Commands (always WSL)
+
+```bash
+cd /mnt/d/0Coding/mst-treks
+docker compose up -d --build            # or: up -d be fe postgres
+docker compose exec be python manage.py shell          # IPython
+docker compose exec be python manage.py seed_treks --clear
+docker compose exec fe npm run build
+docker compose logs -f be
+
+# Host-side tests (env var, NOT --settings; Django test forces DEBUG anyway and
+# settings_test needs DJANGO_SETTINGS_MODULE to apply consistently):
+cd backend && DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test
+uv run ruff check .
+```
+
+## Env files
+
+`backend/.env`, `frontend/.env` (gitignored; `.env.sample` documents every variable).
+Dev fallbacks: empty `DATA_ENCRYPTION_KEY`/`EMAIL_HASH_KEY` derive deterministic dev keys
+in DEBUG (loud warning); production refuses to start without them.
+
+## Learned pitfalls (numbered — read before debugging)
+
+1. **Fernet wants the encoded key**: pass the base64 string bytes to `Fernet()`, not the
+   decoded 32 bytes. `crypto._fernet_key` pads and validates.
+2. **Django 6.1**: `CheckConstraint` uses `condition=`, not `check=`.
+3. **django-import-export**: `class X(ModelAdmin, ExportActionModelAdmin)` breaks MRO —
+   either use `ExportActionModelAdmin` alone, or `ExportActionMixin` with a custom admin.
+4. **DRF 3.16**: `DjangoFilterBackend` imports from `django_filters.rest_framework`, not
+   `rest_framework.filters`.
+5. **`blank=""` is not `blank=True`** — a falsy blank makes CharFields required.
+6. **drvfs (bind mount) rejects chmod**: collectstatic into a container-local dir in dev
+   (`DJANGO_STATIC_ROOT=/tmp/staticfiles` in compose). Keep `sed -i` off /mnt/d too —
+   its atomic rename fails ("Permission denied") — use small python rewrites.
+7. **Ports**: host 5432 and 8000 are taken by other stacks — compose maps postgres →
+   **5433** and be → **8001** (`VITE_API_BASE_URL=http://localhost:8001`).
+8. **`app` user needs `--shell /bin/sh`** in the Dockerfile or LazyDocker/exec says
+   "This account is currently not available"; also set `HOME=/tmp` (system users have no
+   home → gunicorn reloader errors on /nonexistent).
+9. **inotify doesn't cross the /mnt/d bind mount**: the fe dev server won't hot-reload
+   file edits from Windows — `docker compose restart fe` after edits, or run vite on the
+   WSL host.
+10. **Django's test runner forces `DEBUG=False`** and `--settings` can land mid-parse:
+    tests need explicit keys (settings_test sets them) and the
+    `DJANGO_SETTINGS_MODULE` env-var form.
+11. **Nested routers**: register custom paths (balances/export) BEFORE `router.urls` —
+    the router's `{pk}` route swallows "balances"/"export" as an id.
+12. **Equal-split remainders**: floor the per-head share (`ROUND_DOWN`) and hand
+    remainder cents to the first members; store the computed share in `exact_amount` so
+    `share_amount` is authoritative.
+13. **`GET /api/v1/me/treks/`** is paginated like every list — consume `.items`.
+14. **in60z-style healthcheck spam**: filter successful `/ping/` from gunicorn access
+    logs (see conventions) — failures still surface.
+
+## Roadmap / later
+
+- FE: code-splitting (chunk > 500 KB), PWA offline checklist.
+- BE: network-restricted API (only the FE can call non-admin endpoints), email
+  verification + password reset flows, notifications, map-based trek search,
+  follow hosts, trek-level reviews (hosts reviewed today).

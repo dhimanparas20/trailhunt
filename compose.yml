@@ -1,0 +1,87 @@
+# MST Treks local stack: postgres + Django BE + React (Vite) FE.
+# Run everything through WSL docker (never Docker Desktop):
+#   wsl -e sh -c "cd /mnt/d/0Coding/mst-treks && docker compose up -d"
+# Services use short BE/FE names across the repo. App secrets live in
+# backend/.env (postgres reads the same POSTGRES_* values).
+
+name: mst-treks
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      TZ: Asia/Kolkata
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # Host access on 5433 (5432 is usually taken by other local stacks);
+      # the BE reaches postgres by service name regardless.
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  be:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      # Container-internal overrides: reach postgres by service name, hot reload.
+      DJANGO_USE_EXTERNAL_DB: "true"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      GUNICORN_RELOAD: "true"
+      # collectstatic target inside the container (the /mnt/d bind mount
+      # rejects chmod; /tmp is app-writable and refreshed at every boot).
+      DJANGO_STATIC_ROOT: /tmp/staticfiles
+      # IPython shell profile (history + rich/autoreload startup).
+      IPYTHONDIR: /workspace/.ipython
+      TZ: Asia/Kolkata
+    volumes:
+      - ./backend:/workspace
+    ports:
+      # 8001 on the host (8000 is taken by another local stack);
+      # inside the network the BE is always be:8000.
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ping/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  fe:
+    image: node:22-alpine
+    restart: unless-stopped
+    working_dir: /app
+    env_file: ./frontend/.env
+    command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 3000"
+    volumes:
+      - ./frontend:/app
+      # node_modules lives on the Linux FS (fast), never on /mnt/d.
+      - fe_node_modules:/app/node_modules
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - be
+    healthcheck:
+      # node:22-alpine has no curl/wget; node's fetch does the job.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(r.status!==200)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+    environment:
+      TZ: Asia/Kolkata
+
+volumes:
+  pgdata:
+  fe_node_modules:

@@ -1,0 +1,140 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/* MST Treks design tokens — dark glass UI (THEME.md 4.1 language, teal brand).
+   Accent per THEME.md 4.5: teal (alpine lake) so emerald stays reserved for
+   success states. */
+
+@theme {
+  --color-bg: #07090e;
+  --color-panel: #0d1017;
+  --color-glass: rgb(20 24 33 / 0.72);
+  --color-glass-2: rgb(255 255 255 / 0.055);
+  --color-glass-3: rgb(255 255 255 / 0.10);
+  --color-line: rgb(255 255 255 / 0.10);
+  --color-line-strong: rgb(255 255 255 / 0.20);
+  --color-ink: #eef1f7;
+  --color-ink-2: #b6bdcd;
+  --color-muted: #7f879b;
+  --color-accent: #2dd4bf;
+  --color-accent-strong: #0d9488;
+  --color-on: #34d399;
+  --color-danger: #f87171;
+  --color-danger-strong: #ef4444;
+  --color-warn: #fbbf24;
+  --color-info: #38bdf8;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* Mountain aurora: fixed radial glows over the deep base, no image assets. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(900px 520px at 12% -8%, rgb(13 148 136 / 0.16), transparent 60%),
+      radial-gradient(760px 420px at 88% -4%, rgb(56 189 248 / 0.08), transparent 60%),
+      radial-gradient(1000px 600px at 55% 110%, rgb(52 211 153 / 0.07), transparent 60%);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+@layer utilities {
+  .glass {
+    background: var(--color-glass);
+    backdrop-filter: blur(12px) saturate(1.2);
+    -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  }
+
+  .glass-solid {
+    background: var(--color-panel);
+  }
+
+  .rise {
+    animation: rise 350ms var(--ease-soft) both;
+  }
+
+  .press {
+    transition:
+      transform 120ms var(--ease-soft),
+      filter 200ms var(--ease-soft),
+      background 200ms var(--ease-soft),
+      border-color 200ms var(--ease-soft);
+  }
+
+  .press:active {
+    transform: scale(0.98);
+  }
+
+  .btn-primary-glow {
+    box-shadow: 0 8px 22px rgb(13 148 136 / 0.3);
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

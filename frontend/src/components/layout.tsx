@@ -1,0 +1,103 @@
+/**
+ * App shell: sticky glass top bar (brand, links, user) and the outer layout
+ * used by all pages.
+ */
+
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Compass, MagnifyingGlass, Mountains, Plus, SignIn, UserCircle } from "@phosphor-icons/react";
+
+import { useAuth } from "../auth/AuthContext";
+import { Avatar, Button } from "./ui";
+
+const NAV_LINKS = [
+  { to: "/treks", label: "Browse treks", icon: <MagnifyingGlass size={17} /> },
+  { to: "/dashboard", label: "My treks", icon: <Compass size={17} /> },
+  { to: "/organize", label: "Organize", icon: <Plus size={17} /> },
+];
+
+export function TopNav() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-line bg-[rgb(7_9_14/0.72)] backdrop-blur-xl">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
+        <Link to="/" className="flex items-center gap-2.5" aria-label="MST Treks home">
+          <span className="flex size-9 items-center justify-center rounded-xl bg-linear-to-b from-accent to-accent-strong text-[#04120f]">
+            <Mountains size={20} weight="fill" />
+          </span>
+          <span className="hidden text-[15px] font-bold tracking-tight text-ink sm:block">MST Treks</span>
+        </Link>
+
+        <nav className="ml-2 flex flex-1 items-center gap-1 overflow-x-auto no-scrollbar" aria-label="Main">
+          {NAV_LINKS.map((link) => (
+            <NavLink
+              key={link.to}
+              to={link.to}
+              className={({ isActive }) =>
+                `press flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold ${
+                  isActive ? "bg-accent/15 text-accent" : "text-ink-2 hover:bg-glass-2 hover:text-ink"
+                }`
+              }
+            >
+              {link.icon}
+              <span className="hidden sm:block">{link.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        {user ? (
+          <div className="flex items-center gap-2">
+            <Link
+              to="/profile"
+              className="press flex items-center gap-2 rounded-full border border-line bg-glass-2 py-1 pr-3.5 pl-1"
+              aria-label="Your profile"
+            >
+              <Avatar name={user.profile.display_name || user.email} url={user.profile.avatar_url} size={28} />
+              <span className="hidden max-w-32 truncate text-[13px] font-semibold text-ink sm:block">
+                {user.profile.display_name || user.email}
+              </span>
+            </Link>
+            <Button variant="secondary" onClick={() => { logout(); navigate("/"); }} className="min-h-9 px-3">
+              <SignIn size={15} className="rotate-180" />
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={() => navigate("/login")} className="min-h-9 px-3.5">
+              Sign in
+            </Button>
+            <Button variant="primary" onClick={() => navigate("/register")} className="hidden min-h-9 px-4 sm:inline-flex">
+              Join
+            </Button>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}
+
+export function Shell({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className="flex min-h-[100dvh] flex-col">
+      <TopNav />
+      <main className={`mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-24 ${className}`}>{children}</main>
+      <footer className="border-t border-line/60 py-6 text-center text-xs text-muted">
+        MST Treks — plan together, pack smart, split fair.
+      </footer>
+    </div>
+  );
+}
+
+export function AnonymousHint() {
+  const { user } = useAuth();
+  if (user) return null;
+  return (
+    <Link
+      to="/login"
+      className="press flex items-center gap-2 rounded-full border border-line bg-glass-2 px-4 py-2 text-[13px] font-semibold text-ink-2 hover:text-ink"
+    >
+      <UserCircle size={16} /> Sign in to join treks
+    </Link>
+  );
+}

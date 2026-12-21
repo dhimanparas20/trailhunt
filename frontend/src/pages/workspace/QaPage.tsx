@@ -1,0 +1,194 @@
+/** Q&A: ask the organizers, thread replies, organizer answers highlighted. */
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ChatCircleDots, Chats, CheckCircle, SealCheck } from "@phosphor-icons/react";
+
+import * as content from "../../api/content";
+import { useToast } from "../../components/Toast";
+import { ApiError } from "../../api/client";
+import { formatDateTime } from "../../lib/format";
+import { useWorkspace } from "./TrekWorkspace";
+import { Avatar, Button, EmptyState, GlassCard, Skeleton, Textarea } from "../../components/ui";
+
+function ReplyRow({ slug, questionId, reply }: { slug: string; questionId: number; reply: content.Reply }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [body, setBody] = useState("");
+  const [replying, setReplying] = useState(false);
+
+  const send = useMutation({
+    mutationFn: () => content.createReply(slug, questionId, body.trim()),
+    onSuccess: () => {
+      setBody("");
+      setReplying(false);
+      void queryClient.invalidateQueries({ queryKey: ["questions", slug] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not post the reply."),
+  });
+
+  return (
+    <div className="flex flex-col gap-3">
+      <li className={`flex gap-3 rounded-xl border p-4 ${reply.is_answer ? "border-on/30 bg-on/10" : "border-line bg-glass-2"}`}>
+        <Avatar name={reply.author.display_name} url={reply.author.avatar_url} size={34} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-ink">{reply.author.display_name}</span>
+            {reply.is_answer ? (
+              <span className="flex items-center gap-1 text-[11px] font-semibold text-on">
+                <SealCheck size={13} weight="fill" /> Organizer answer
+              </span>
+            ) : null}
+            <span className="text-[11px] text-muted">{formatDateTime(reply.created_at)}</span>
+          </div>
+          <p className="mt-1 text-sm leading-relaxed text-ink-2">{reply.body}</p>
+        </div>
+      </li>
+
+      <div className="pl-4">
+          {replying ? (
+            <div className="flex flex-col gap-2">
+              <Textarea
+                rows={2}
+                placeholder="Write a reply…"
+                value={body}
+                onChange={(event) => setBody(event.target.value)}
+              />
+              <div className="flex gap-2">
+                <Button variant="primary" className="min-h-9" busy={send.isPending} onClick={() => send.mutate()}>
+                  Reply
+                </Button>
+                <Button className="min-h-9" onClick={() => setReplying(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setReplying(true)}
+              className="press text-[13px] font-semibold text-accent hover:underline"
+            >
+              Reply
+            </button>
+          )}
+        </div>
+    </div>
+  );
+}
+
+export function QaPage() {
+  const { trek, slug } = useWorkspace();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [question, setQuestion] = useState("");
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["questions", slug],
+    queryFn: () => content.listQuestions(slug),
+  });
+
+  const ask = useMutation({
+    mutationFn: () => content.createQuestion(slug, question.trim()),
+    onSuccess: () => {
+      setQuestion("");
+      toast.success("Question posted.");
+      void queryClient.invalidateQueries({ queryKey: ["questions", slug] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not post the question."),
+  });
+
+  return (
+    <div className="flex flex-col gap-6">
+      <GlassCard>
+        <h2 className="mb-3 flex items-center gap-2.5 font-bold text-ink">
+          <ChatCircleDots size={20} className="text-accent" /> Ask anything
+        </h2>
+        <Textarea
+          rows={3}
+          placeholder="Gear doubts, travel plans, network questions — the organizers will answer here."
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+        />
+        <div className="mt-3 flex justify-end">
+          <Button variant="primary" busy={ask.isPending} disabled={!question.trim()} onClick={() => ask.mutate()}>
+            Post question
+          </Button>
+        </div>
+      </GlassCard>
+
+      {isLoading ? (
+        <div className="flex flex-col gap-4">
+          {[0, 1].map((key) => (
+            <Skeleton key={key} className="h-32" />
+          ))}
+        </div>
+      ) : (data?.items.length ?? 0) === 0 ? (
+        <EmptyState icon={<Chats size={28} />} title="No questions yet" note="Be the first to ask something." />
+      ) : (
+        <div className="flex flex-col gap-4">
+          {data!.items.map((item) => (
+            <GlassCard key={item.id}>
+              <div className="flex gap-3">
+                <Avatar name={item.author.display_name} url={item.author.avatar_url} size={38} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-ink">{item.author.display_name}</span>
+                    <span className="text-[11px] text-muted">{formatDateTime(item.created_at)}</span>
+                  </div>
+                  <p className="mt-1.5 text-[15px] leading-relaxed text-ink">{item.body}</p>
+                </div>
+              </div>
+
+              {item.replies.length > 0 ? (
+                <ul className="mt-4 flex flex-col gap-3 border-t border-line/60 pl-2 pt-4">
+                  {item.replies.map((reply) => (
+                    <ReplyRow key={reply.id} slug={slug} questionId={item.id} reply={reply} />
+                  ))}
+                </ul>
+              ) : trek.is_host ? (
+                <OrganizerQuickReply slug={slug} questionId={item.id} />
+              ) : (
+                <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
+                  <CheckCircle size={13} /> Waiting for an organizer to answer.
+                </p>
+              )}
+            </GlassCard>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OrganizerQuickReply({ slug, questionId }: { slug: string; questionId: number }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [body, setBody] = useState("");
+
+  const send = useMutation({
+    mutationFn: () => content.createReply(slug, questionId, body.trim()),
+    onSuccess: () => {
+      setBody("");
+      toast.success("Answer posted.");
+      void queryClient.invalidateQueries({ queryKey: ["questions", slug] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not post the answer."),
+  });
+
+  return (
+    <div className="mt-4 border-t border-line/60 pt-4">
+      <Textarea
+        rows={2}
+        placeholder="Answer as the organizer…"
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+      />
+      <div className="mt-2 flex justify-end">
+        <Button variant="primary" className="min-h-9" busy={send.isPending} disabled={!body.trim()} onClick={() => send.mutate()}>
+          Answer
+        </Button>
+      </div>
+    </div>
+  );
+}

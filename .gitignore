@@ -1,0 +1,35 @@
+# --- Secrets / env (never commit) ---
+.env
+.env.*
+!.env.sample
+
+# --- Python / Django ---
+backend/.venv/
+backend/venv/
+__pycache__/
+*.py[cod]
+*.sqlite3
+backend/staticfiles/
+backend/media/
+backend/logs/
+# IPython persistent history (survives via the bind mount, never committed).
+backend/.ipython/profile_default/history.sqlite
+backend/.ipython/profile_default/db/
+
+# --- Node / Vite ---
+node_modules/
+frontend/dist/
+*.local
+
+# --- Tooling / editors ---
+.ruff_cache/
+.pytest_cache/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- Build artifacts ---
+*.tsbuildinfo
+frontend/dist/
