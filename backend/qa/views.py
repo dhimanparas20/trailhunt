@@ -38,7 +38,7 @@ class QuestionViewSet(ModelViewSet):
     filterset_fields = ("is_hidden",)
 
     def get_permissions(self):
-        if self.action in ("list", "retrieve", "create"):
+        if self.action in ("list", "retrieve", "create", "partial_update", "update", "destroy"):
             return [permissions.IsAuthenticated(), IsTrekMember()]
         return [permissions.IsAuthenticated(), IsTrekHost()]
 
@@ -68,12 +68,26 @@ class QuestionViewSet(ModelViewSet):
         )
 
     def partial_update(self, request, *args, **kwargs):
-        """Hosts hide/restore questions via ``is_hidden``."""
-        if "is_hidden" in request.data and not _is_host(
-            request.user, self.kwargs["trek_slug"]
-        ):
-            raise exceptions.PermissionDenied("Only hosts can hide questions.")
+        """Authors edit their body; hosts may toggle hide + reply_policy."""
+        question = self.get_object()
+        is_host = _is_host(request.user, self.kwargs["trek_slug"])
+        is_author = question.author_id == request.user.pk
+        if not (is_host or is_author):
+            raise exceptions.PermissionDenied("You cannot edit this question.")
+        # Hosts can also change management fields; authors only the body.
+        restricted = {"is_hidden", "reply_policy"}
+        if any(key in request.data for key in restricted) and not is_host:
+            raise exceptions.PermissionDenied("Only hosts can change those settings.")
         return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        """Authors (or hosts) delete their own question."""
+        question = self.get_object()
+        is_host = _is_host(request.user, self.kwargs["trek_slug"])
+        if not (is_host or question.author_id == request.user.pk):
+            raise exceptions.PermissionDenied("You cannot delete this question.")
+        question.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ReplyViewSet(ModelViewSet):

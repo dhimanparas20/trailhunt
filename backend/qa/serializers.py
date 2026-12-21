@@ -23,11 +23,16 @@ class AuthorField(serializers.Field):
 class ReplySerializer(serializers.ModelSerializer):
     author = AuthorField(read_only=True)
     reactions = serializers.SerializerMethodField()
+    edited = serializers.SerializerMethodField()
 
     class Meta:
         model = Reply
-        fields = ("id", "author", "body", "is_answer", "reactions", "created_at")
-        read_only_fields = ("id", "author", "is_answer", "reactions", "created_at")
+        fields = ("id", "author", "body", "is_answer", "reactions", "edited", "created_at", "updated_at")
+        read_only_fields = ("id", "author", "is_answer", "reactions", "edited", "created_at", "updated_at")
+
+    def get_edited(self, obj) -> bool:
+        # "Edited" when the body was touched meaningfully after creation.
+        return obj.updated_at and (obj.updated_at - obj.created_at).total_seconds() > 60
 
     def get_reactions(self, obj) -> list[dict]:
         request = self.context.get("request")
@@ -55,6 +60,7 @@ class QuestionSerializer(serializers.ModelSerializer):
     author = AuthorField(read_only=True)
     replies = serializers.SerializerMethodField()
     reply_count = serializers.SerializerMethodField()
+    edited = serializers.SerializerMethodField()
 
     class Meta:
         model = Question
@@ -66,9 +72,14 @@ class QuestionSerializer(serializers.ModelSerializer):
             "reply_policy",
             "replies",
             "reply_count",
+            "edited",
             "created_at",
+            "updated_at",
         )
-        read_only_fields = ("id", "author", "is_hidden", "created_at")
+        read_only_fields = ("id", "author", "is_hidden", "replies", "reply_count", "edited", "created_at", "updated_at")
+
+    def get_edited(self, obj) -> bool:
+        return obj.updated_at and (obj.updated_at - obj.created_at).total_seconds() > 60
 
     def get_replies(self, obj) -> list:
         return ReplySerializer(obj.replies.all(), many=True).data

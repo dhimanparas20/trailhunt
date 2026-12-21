@@ -181,6 +181,10 @@ export function ManageTrek() {
   const pending = (requests.data?.items ?? []).filter(
     (request) => request.status === "PENDING" || request.status === "WAITLISTED",
   );
+  const decided = (requests.data?.items ?? []).filter(
+    (request) => request.status !== "PENDING" && request.status !== "WAITLISTED",
+  );
+  const [showHistory, setShowHistory] = useState(false);
 
   const setTab = (key: TabKey) => {
     const next = new URLSearchParams(searchParams);
@@ -381,7 +385,7 @@ export function ManageTrek() {
               Join requests {pending.length ? `(${pending.length})` : ""}
             </span>
           </SectionTitle>
-          {pending.length === 0 ? (
+          {pending.length === 0 && !showHistory ? (
             <EmptyState
               title="No open requests"
               note="Public join requests land here; full treks get waitlisted automatically."
@@ -442,6 +446,50 @@ export function ManageTrek() {
               ))}
             </div>
           )}
+
+          {/* Decided request history: everything the host ever approved/rejected. */}
+          {decided.length > 0 ? (
+            <div className="mt-6">
+              <button
+                type="button"
+                aria-pressed={showHistory}
+                onClick={() => setShowHistory((open) => !open)}
+                className={`press flex items-center gap-2 rounded-full border px-4 py-2 text-[13px] font-semibold ${
+                  showHistory
+                    ? "border-accent/40 bg-accent/15 text-accent"
+                    : "border-line bg-glass-2 text-ink-2 hover:text-ink"
+                }`}
+              >
+                History ({decided.length}) {showHistory ? "↑" : "↓"}
+              </button>
+              {showHistory ? (
+                <div className="mt-3 flex flex-col gap-2">
+                  {decided.map((request) => (
+                    <div
+                      key={request.id}
+                      className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm"
+                    >
+                      <Avatar name={request.display_name} url={request.avatar_url} size={34} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold text-ink">{request.display_name}</p>
+                        {request.message ? (
+                          <p className="truncate text-xs text-ink-2">{request.message}</p>
+                        ) : null}
+                      </div>
+                      <Badge
+                        tone={request.status === "APPROVED" ? "on" : request.status === "WITHDRAWN" ? "muted" : "danger"}
+                      >
+                        {request.status === "APPROVED" ? "Approved" : request.status === "WITHDRAWN" ? "Withdrew" : "Rejected"}
+                      </Badge>
+                      {request.decided_note ? (
+                        <span className="text-xs text-muted">"{request.decided_note}"</span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </section>
       ) : null}
 

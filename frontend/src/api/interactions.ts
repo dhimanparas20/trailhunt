@@ -84,6 +84,7 @@ export interface DirectMessage {
   id: number;
   sender: { user_id: number; display_name: string; avatar_url: string | null };
   body: string;
+  deleted: boolean;
   reply_preview: { id: number; sender: string; body: string } | null;
   reactions: { emoji: string; count: number; mine: boolean }[];
   created_at: string;
@@ -113,6 +114,13 @@ export function sendMessage(slug: string, userPk: number, body: string, replyTo?
   return api<DirectMessage>(`/api/v1/treks/${slug}/chat/${userPk}/`, {
     method: "POST",
     body: payload,
+  });
+}
+
+export function unsendMessage(slug: string, messageId: number) {
+  return api<DirectMessage>(`/api/v1/treks/${slug}/chat/0/`, {
+    method: "POST",
+    body: { unsend: true, id: messageId },
   });
 }
 

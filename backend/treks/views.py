@@ -277,6 +277,17 @@ class MyJoinRequestView(ListCreateAPIView):
         )
 
     def create(self, request, *args, **kwargs):
+        # Withdraw: cancel my own PENDING/WAITLISTED request.
+        if "withdraw" in request.data:
+            pk = int(request.data.get("withdraw", 0))
+            request_obj = get_object_or_404(
+                JoinRequest, pk=pk, user=request.user,
+                status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED],
+            )
+            request_obj.status = JoinRequest.Status.WITHDRAWN
+            request_obj.save(update_fields=["status", "decided_at"])
+            return Response(JoinRequestSerializer(request_obj, context={"request": request}).data)
+
         slug = (request.data.get("trek") or "").strip()
         message = (request.data.get("message") or "").strip()
         share_health_info = bool(request.data.get("share_health_info", False))
@@ -383,6 +394,47 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
         membership.role = TrekMember.Role.PARTICIPANT
         membership.save(update_fields=["role"])
         return Response(TrekMemberSerializer(membership).data)
+
+    @action(detail=True, methods=["get"], permission_classes=[permissions.IsAuthenticated, IsTrekMember])
+    def health(self, request, **kwargs):
+        """GET /treks/{slug}/members/{user_pk}/health/ — hosts only.
+
+        Returns a participant's fitness + medical details IF they consented
+        at join time (JoinRequest.share_health_info=True). No consent → 403
+        with a clear message; no partial data leaks.
+        """
+        membership = self.get_object()
+        trek = membership.trek
+        if not (
+            request.user.is_superuser
+            or trek.members.filter(user=request.user, role=TrekMember.Role.HOST).exists()
+        ):
+            raise exceptions.PermissionDenied("Only hosts can view safety details.")
+        consent = trek.join_requests.filter(
+            user=membership.user, share_health_info=True, status=JoinRequest.Status.APPROVED
+        ).exists()
+        if not consent:
+            raise exceptions.PermissionDenied(
+                "This participant did not opt in to sharing their fitness & medical details."
+            )
+        profile = membership.user.profile
+        return Response(
+            {
+                "user_id": membership.user_id,
+                "display_name": membership.user.display_name,
+                "consented": True,
+                "trekking_experience": profile.trekking_experience,
+                "fitness_ratings": profile.fitness_ratings,
+                "height_cm": profile.height_cm,
+                "weight_kg": profile.weight_kg,
+                "blood_group": profile.blood_group,
+                "allergies": profile.allergies,
+                "medications": profile.medications,
+                "medical_notes": profile.medical_notes,
+                "phone": profile.phone,
+                "emergency_contact": profile.emergency_contact,
+            }
+        )
 
     @action(detail=True, methods=["post"])
     def hold(self, request, **kwargs):

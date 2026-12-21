@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarDots, MapPin, Star, Users, Warning } from "@phosphor-icons/react";
+import { ArrowLeft, CalendarDots, MapPin, ShareNetwork, Star, Users, Warning } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
 import * as reviewsApi from "../api/reviews";
@@ -52,12 +52,34 @@ export function TrekPreview() {
     queryFn: () => api.getPublicTrek(slug),
   });
 
+  // My open join request on this trek (drives the Withdraw button).
+  const myRequests = useQuery({
+    queryKey: ["my-join-requests", slug],
+    queryFn: () => api.listMyJoinRequests(),
+    enabled: Boolean(user),
+    staleTime: 10_000,
+  });
+  const openRequest = (myRequests.data?.items ?? []).find(
+    (item) =>
+      item.trek_slug === slug && (item.status === "PENDING" || item.status === "WAITLISTED"),
+  );
+
+  const withdraw = useMutation({
+    mutationFn: () => api.withdrawJoinRequest(openRequest!.id),
+    onSuccess: () => {
+      toast.success("Request withdrawn.");
+      void myRequests.refetch();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not withdraw."),
+  });
+
   const joinRequest = useMutation({
     mutationFn: () => api.requestJoin(slug, message.trim(), shareHealth),
     onSuccess: () => {
       toast.success("Join request sent — the organizers will review it.");
       setConfirmJoin(false);
       setShareHealth(false);
+      void myRequests.refetch();
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not send the request."),
   });
@@ -99,6 +121,53 @@ export function TrekPreview() {
           {trek.spots_left !== null ? <Badge tone="info">{trek.spots_left} spots left</Badge> : null}
         </div>
         <h1 className="mt-3 text-3xl font-bold tracking-tight text-ink">{trek.title}</h1>
+
+        {/* Share this public listing — copy link, WhatsApp, native share */}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const url = window.location.origin + `/treks/${slug}`;
+              try {
+                await navigator.clipboard.writeText(url);
+                toast.success("Public link copied — share it anywhere.");
+              } catch {
+                toast.error("Clipboard blocked — copy from the address bar.");
+              }
+            }}
+            className="press flex items-center gap-1.5 rounded-full border border-line bg-glass-2 px-4 py-1.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
+          >
+            <ShareNetwork size={14} /> Share trip
+          </button>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(`${trek.title} — plan, packing list, crew chat on TrailHunt: ${window.location.origin}/treks/${slug}`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => {
+              void fetch(`${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/api/v1/treks/public/${slug}/share/`, { method: "POST" }).catch(() => null);
+            }}
+            className="press flex items-center gap-1.5 rounded-full border border-on/30 bg-on/10 px-4 py-1.5 text-[13px] font-semibold text-on hover:bg-on/20"
+          >
+            WhatsApp
+          </a>
+          {typeof navigator.share === "function" ? (
+            <button
+              type="button"
+              onClick={() => {
+                void navigator
+                  .share({
+                    title: trek.title,
+                    text: trek.description?.slice(0, 120) ?? "Join this trip on TrailHunt.",
+                    url: window.location.origin + `/treks/${slug}`,
+                  })
+                  .catch(() => null);
+              }}
+              className="press flex items-center gap-1.5 rounded-full border border-line bg-glass-2 px-4 py-1.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
+            >
+              More…
+            </button>
+          ) : null}
+        </div>
         <p className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-ink-2">
           <span className="flex items-center gap-1.5">
             <MapPin size={15} className="text-muted" /> {trek.location || "Location TBD"}
@@ -302,15 +371,31 @@ export function TrekPreview() {
                 value={message}
                 onChange={(event) => setMessage(event.target.value)}
               />
-              <Button
-                variant="primary"
-                full
-                busy={joinRequest.isPending}
-                onClick={() => setConfirmJoin(true)}
-                className="mt-3"
-              >
-                Request to join
-              </Button>
+              {openRequest ? (
+                <div className="mt-3">
+                  <p className="mb-2 text-xs font-semibold text-accent">
+                    Request {openRequest.status === "WAITLISTED" ? "waitlisted" : "pending"} — the host is reviewing it
+                  </p>
+                  <Button
+                    variant="danger"
+                    full
+                    busy={withdraw.isPending}
+                    onClick={() => withdraw.mutate()}
+                  >
+                    Withdraw request
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="primary"
+                  full
+                  busy={joinRequest.isPending}
+                  onClick={() => setConfirmJoin(true)}
+                  className="mt-3"
+                >
+                  Request to join
+                </Button>
+              )}
             </GlassCard>
           ) : (
             <GlassCard>

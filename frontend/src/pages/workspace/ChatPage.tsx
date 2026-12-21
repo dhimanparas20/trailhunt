@@ -120,6 +120,15 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
     messagesEndRef.current?.scrollIntoView({ block: "end" });
   }, [thread.data?.items.length]);
 
+  const unsend = useMutation({
+    mutationFn: (messageId: number) => interactions.unsendMessage(slug, messageId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["thread", slug, partnerId] });
+    },
+    onError: (error) =>
+      toast.error(error instanceof ApiError ? error.message : "Could not unsend."),
+  });
+
   const send = useMutation({
     mutationFn: () =>
       interactions.sendMessage(slug, partnerId, draft.trim(), replyTo?.id ?? undefined),
@@ -163,27 +172,52 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
               <div key={message.id} className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
                 <div
                   className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-[14.5px] leading-relaxed ${
-                    mine ? "bg-accent/15 text-ink" : "border border-line bg-glass-2 text-ink-2"
+                    message.deleted
+                      ? "border border-dashed border-line bg-glass-2 text-muted"
+                      : mine
+                        ? "bg-accent/15 text-ink"
+                        : "border border-line bg-glass-2 text-ink-2"
                   }`}
                 >
-                  {mine ? null : <p className="mb-0.5 text-[11px] font-semibold text-accent">{message.sender.display_name}</p>}
-                  {message.reply_preview ? (
-                    <p className="mb-1.5 rounded-lg border-l-2 border-accent/50 bg-black/10 px-2.5 py-1 text-[12px] text-muted">
-                      ↩ {message.reply_preview.sender}: {message.reply_preview.body}
-                    </p>
-                  ) : null}
-                  <p className="whitespace-pre-line">{message.body}</p>
+                  {message.deleted ? (
+                    <p className="flex items-center gap-1.5 italic">🚫 This message was deleted</p>
+                  ) : (
+                    <>
+                      {mine ? null : <p className="mb-0.5 text-[11px] font-semibold text-accent">{message.sender.display_name}</p>}
+                      {message.reply_preview ? (
+                        <p className="mb-1.5 rounded-lg border-l-2 border-accent/50 bg-black/10 px-2.5 py-1 text-[12px] text-muted">
+                          ↩ {message.reply_preview.sender}: {message.reply_preview.body}
+                        </p>
+                      ) : null}
+                      <p className="whitespace-pre-line">{message.body}</p>
+                    </>
+                  )}
                   <p className="mt-1 text-right text-[10.5px] text-muted">{formatDateTime(message.created_at)}</p>
                 </div>
                 <div className="mt-1 flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label="Reply to this message"
-                    onClick={() => setReplyTo(message)}
-                    className="press rounded-full border border-line bg-glass-2 px-2.5 py-0.5 text-[11px] font-semibold text-muted hover:text-ink"
-                  >
-                    ↩ Reply
-                  </button>
+                  {message.deleted ? null : (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Reply to this message"
+                        onClick={() => setReplyTo(message)}
+                        className="press rounded-full border border-line bg-glass-2 px-2.5 py-0.5 text-[11px] font-semibold text-muted hover:text-ink"
+                      >
+                        ↩ Reply
+                      </button>
+                      {mine ? (
+                        <button
+                          type="button"
+                          aria-label="Unsend this message"
+                          disabled={unsend.isPending && unsend.variables === message.id}
+                          onClick={() => unsend.mutate(message.id)}
+                          className="press rounded-full border border-danger/30 bg-danger/10 px-2.5 py-0.5 text-[11px] font-semibold text-danger hover:bg-danger/20"
+                        >
+                          Unsend
+                        </button>
+                      ) : null}
+                    </>
+                  )}
                   <EmojiRow
                     slug={slug}
                     messageId={message.id}

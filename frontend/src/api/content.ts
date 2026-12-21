@@ -202,7 +202,9 @@ export interface Reply {
   body: string;
   is_answer: boolean;
   reactions: { emoji: string; count: number; mine: boolean }[];
+  edited: boolean;
   created_at: string;
+  updated_at: string;
 }
 
 export interface Question {
@@ -213,13 +215,41 @@ export interface Question {
   reply_policy: "MEMBERS" | "HOSTS_ONLY";
   replies: Reply[];
   reply_count: number;
+  edited: boolean;
   created_at: string;
+  updated_at: string;
 }
 
 export function setReplyPolicy(slug: string, questionId: number, policy: "MEMBERS" | "HOSTS_ONLY") {
   return api<Question>(`/api/v1/treks/${slug}/questions/${questionId}/`, {
     method: "PATCH",
     body: { reply_policy: policy },
+  });
+}
+
+export function updateReply(slug: string, questionId: number, replyId: number, body: string) {
+  return api<Reply>(`/api/v1/treks/${slug}/questions/${questionId}/replies/${replyId}/`, {
+    method: "PATCH",
+    body: { body },
+  });
+}
+
+export function deleteReply(slug: string, questionId: number, replyId: number) {
+  return api<void>(`/api/v1/treks/${slug}/questions/${questionId}/replies/${replyId}/`, {
+    method: "DELETE",
+  });
+}
+
+export function updateQuestion(slug: string, questionId: number, body: string) {
+  return api<Question>(`/api/v1/treks/${slug}/questions/${questionId}/`, {
+    method: "PATCH",
+    body: { body },
+  });
+}
+
+export function deleteQuestion(slug: string, questionId: number) {
+  return api<void>(`/api/v1/treks/${slug}/questions/${questionId}/`, {
+    method: "DELETE",
   });
 }
 

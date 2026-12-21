@@ -3,15 +3,15 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ArrowsClockwise, Crown, PauseCircle, PlayCircle, Prohibit, Users, XCircle } from "@phosphor-icons/react";
+import { ArrowsClockwise, Crown, Heartbeat, PauseCircle, PlayCircle, Prohibit, ShieldCheck, Users, XCircle } from "@phosphor-icons/react";
 
 import * as api from "../../api/auth";
 import { ApiError } from "../../api/client";
-import { formatDate } from "../../lib/format";
+import { EXPERIENCE_LABELS, formatDate } from "../../lib/format";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { useWorkspace } from "./TrekWorkspace";
-import { Avatar, Badge, ConfirmDialog, EmptyState, GlassCard, Skeleton } from "../../components/ui";
+import { Avatar, Badge, Button, ConfirmDialog, EmptyState, GlassCard, Skeleton } from "../../components/ui";
 import { Link } from "react-router-dom";
 
 export function MembersPage() {
@@ -20,6 +20,7 @@ export function MembersPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [removeId, setRemoveId] = useState<number | null>(null);
+  const [healthUserId, setHealthUserId] = useState<number | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["members", slug],
@@ -164,10 +165,26 @@ export function MembersPage() {
                   />
                 </div>
               ) : null}
+
+              {/* Safety card: hosts open a participant's consented health details. */}
+              {canManage && member.user_id !== me?.id && member.role !== "HELD" ? (
+                <div className="mt-1">
+                  <ActionButton
+                    icon={<Heartbeat size={13} />}
+                    label="Safety & fitness details"
+                    busy={busy}
+                    tone="accent"
+                    onClick={() => setHealthUserId(member.user_id)}
+                  />
+                </div>
+              ) : null}
             </GlassCard>
           ))}
         </div>
       )}
+
+      {/* Host-only safety card: opens the consented member's details. */}
+      {healthUserId !== null ? <SafetyCard slug={slug} userId={healthUserId} onClose={() => setHealthUserId(null)} /> : null}
 
       <ConfirmDialog
         open={removeId !== null}
@@ -213,5 +230,96 @@ function ActionButton({
     >
       {icon} {label}
     </button>
+  );
+}
+
+/** Host-only dialog: the consented safety & fitness details of one member. */
+function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; onClose: () => void }) {
+  const health = useQuery({
+    queryKey: ["member-health", slug, userId],
+    queryFn: () => api.getMemberHealth(slug, userId),
+    retry: false,
+  });
+
+  const denied = health.isError;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Safety and fitness details"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <GlassCard className="rise w-full max-w-md">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="flex items-center gap-2 text-lg font-bold text-ink">
+              <ShieldCheck size={20} className="text-accent" /> Safety & fitness
+            </p>
+            <p className="mt-0.5 text-sm text-muted">
+              {health.data?.display_name ?? "…"} · shared with you at join time
+            </p>
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} className="press rounded-lg p-1.5 text-muted hover:text-ink">
+            <XCircle size={16} />
+          </button>
+        </div>
+
+        {health.isLoading ? (
+          <div className="mt-5"><Skeleton className="h-40" /></div>
+        ) : denied ? (
+          <div className="mt-5 rounded-xl border border-line bg-glass-2 p-4 text-center">
+            <p className="text-sm font-semibold text-ink-2">This member chose not to share their details</p>
+            <p className="mt-1 text-xs text-muted">
+              Only participants who tick the consent box when requesting to join appear here.
+            </p>
+          </div>
+        ) : health.data ? (
+          <div className="mt-5 flex flex-col gap-3">
+            {health.data.trekking_experience ? (
+              <DetailRow label="Experience" value={EXPERIENCE_LABELS[health.data.trekking_experience] ?? health.data.trekking_experience} />
+            ) : null}
+            {Object.keys(health.data.fitness_ratings ?? {}).length > 0 ? (
+              <div className="rounded-xl border border-line bg-glass-2 px-4 py-3">
+                <p className="text-xs font-semibold tracking-wide text-muted uppercase">Self-rated fitness (1-10)</p>
+                <div className="mt-2 flex flex-wrap gap-4">
+                  {Object.entries(health.data.fitness_ratings).map(([key, value]) => (
+                    <div key={key} className="text-center">
+                      <p className="tabular text-lg font-bold text-accent">{value}</p>
+                      <p className="text-[10.5px] text-muted capitalize">{key}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {health.data.blood_group ? <DetailRow label="Blood group" value={health.data.blood_group} /> : null}
+            {health.data.allergies ? <DetailRow label="Allergies" value={health.data.allergies} /> : null}
+            {health.data.medications ? <DetailRow label="Medications" value={health.data.medications} /> : null}
+            {health.data.medical_notes ? <DetailRow label="Medical notes" value={health.data.medical_notes} /> : null}
+            {health.data.phone ? <DetailRow label="Phone" value={health.data.phone} /> : null}
+            {health.data.emergency_contact ? <DetailRow label="Emergency contact" value={health.data.emergency_contact} /> : null}
+            {(health.data.height_cm && health.data.weight_kg) ? (
+              <DetailRow label="Build" value={`${health.data.height_cm} cm · ${health.data.weight_kg} kg`} />
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="mt-5 flex justify-end">
+          <Button onClick={onClose}>Close</Button>
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+      <p className="shrink-0 text-xs font-semibold tracking-wide text-muted uppercase">{label}</p>
+      <p className="min-w-0 flex-1 text-right text-sm font-semibold text-ink">{value}</p>
+    </div>
   );
 }

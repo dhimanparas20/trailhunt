@@ -104,7 +104,9 @@ test("expense with new category + optional notes, and settlement can be cleared"
 
 test("join request opens the money-safety confirmation modal", async ({ page, request }) => {
   const slug = await hostedTrekSlug(request, "meera@trailhunt.in", "Rishikesh");
-  await login(page, "kavya@trailhunt.in"); // not a member of this trip
+  // isha has a pending request on kedarkantha (from the seed) but NOT on
+  // rishikesh, so the "Request to join" button is always available here.
+  await login(page, "isha@trailhunt.in");
   await page.goto(`/treks/${slug}`);
   await page.getByRole("button", { name: "Request to join" }).click();
   await expect(page.getByText("Before you request to join")).toBeVisible();

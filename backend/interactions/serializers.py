@@ -114,12 +114,22 @@ class VoteSerializer(serializers.Serializer):
 class DirectMessageSerializer(serializers.ModelSerializer):
     sender = serializers.SerializerMethodField()
     reply_preview = serializers.SerializerMethodField()
+    deleted = serializers.SerializerMethodField()
     reactions = serializers.SerializerMethodField()
 
     class Meta:
         model = DirectMessage
-        fields = ("id", "sender", "body", "reply_preview", "reactions", "created_at")
+        fields = ("id", "sender", "body", "deleted", "reply_preview", "reactions", "created_at")
         read_only_fields = fields
+
+    def to_representation(self, instance) -> dict:
+        data = super().to_representation(instance)
+        if instance.deleted_at:
+            data["body"] = ""
+        return data
+
+    def get_deleted(self, obj) -> bool:
+        return obj.deleted_at is not None
 
     def get_sender(self, obj) -> dict:
         return _identity(obj.sender)

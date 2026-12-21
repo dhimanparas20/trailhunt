@@ -79,6 +79,15 @@ export function categoryLabel(key: string): string {
   return CATEGORY_LABELS[key] ?? key;
 }
 
+/** Experience labels shared by Profile and the host safety view. */
+export const EXPERIENCE_LABELS: Record<string, string> = {
+  FIRST_TIMER: "First-timer",
+  BEGINNER: "Beginner (< 5 trips)",
+  INTERMEDIATE: "Intermediate (5-15 trips)",
+  ADVANCED: "Advanced (15+ trips)",
+  EXPERT: "Expert / guide-level",
+};
+
 /* Trip kinds + trip types (treks keep the difficulty badge instead). */
 
 export const KIND_LABELS: Record<string, string> = {

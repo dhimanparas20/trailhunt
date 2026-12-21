@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ChatCircleDots, Chats, CheckCircle, SealCheck, ShieldStar } from "@phosphor-icons/react";
 
 import * as content from "../../api/content";
+import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
 import { formatDateTime } from "../../lib/format";
@@ -13,20 +14,43 @@ import { useWorkspace } from "./TrekWorkspace";
 import { EmojiBar } from "../../components/Reactions";
 import { Avatar, Button, EmptyState, GlassCard, Skeleton, Textarea } from "../../components/ui";
 
-function ReplyRow({ slug, questionId, reply }: { slug: string; questionId: number; reply: content.Reply }) {
+function ReplyRow({ slug, questionId, reply, mine }: { slug: string; questionId: number; reply: content.Reply; mine: boolean }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [body, setBody] = useState("");
   const [replying, setReplying] = useState(false);
+  const [editing, setEditing] = useState(false);
+
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["questions", slug] });
 
   const send = useMutation({
     mutationFn: () => content.createReply(slug, questionId, body.trim()),
     onSuccess: () => {
       setBody("");
       setReplying(false);
-      void queryClient.invalidateQueries({ queryKey: ["questions", slug] });
+      refresh();
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not post the reply."),
+  });
+
+  const editReply = useMutation({
+    mutationFn: () => content.updateReply(slug, questionId, reply.id, body.trim()),
+    onSuccess: () => {
+      toast.success("Reply updated.");
+      setEditing(false);
+      setBody("");
+      refresh();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update."),
+  });
+
+  const removeReply = useMutation({
+    mutationFn: () => content.deleteReply(slug, questionId, reply.id),
+    onSuccess: () => {
+      toast.success("Reply deleted.");
+      refresh();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not delete."),
   });
 
   return (
@@ -41,9 +65,48 @@ function ReplyRow({ slug, questionId, reply }: { slug: string; questionId: numbe
                 <SealCheck size={13} weight="fill" /> Organizer answer
               </span>
             ) : null}
+            {reply.edited ? <span className="text-[10.5px] text-muted italic">(edited)</span> : null}
             <span className="text-[11px] text-muted">{formatDateTime(reply.created_at)}</span>
+            {mine && !editing ? (
+              <span className="ml-auto flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => { setEditing(true); setBody(reply.body); }}
+                  className="press text-[11.5px] font-semibold text-muted hover:text-ink"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeReply.mutate()}
+                  className="press text-[11.5px] font-semibold text-muted hover:text-danger"
+                >
+                  Delete
+                </button>
+              </span>
+            ) : null}
           </div>
-          <p className="mt-1 text-sm leading-relaxed text-ink-2">{reply.body}</p>
+          {editing ? (
+            <div className="mt-1 flex flex-col gap-2">
+              <Textarea
+                rows={2}
+                label=""
+                aria-label="Edit reply"
+                value={body}
+                onChange={(event) => setBody(event.target.value)}
+              />
+              <div className="flex gap-2">
+                <Button variant="primary" className="min-h-9" busy={editReply.isPending} disabled={!body.trim()} onClick={() => editReply.mutate()}>
+                  Save edit
+                </Button>
+                <Button className="min-h-9" onClick={() => { setEditing(false); setBody(""); }}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="mt-1 text-sm leading-relaxed text-ink-2">{reply.body}</p>
+          )}
           <div className="mt-2">
             <EmojiBar slug={slug} target="reply" id={reply.id} reactions={reply.reactions} />
           </div>
@@ -86,6 +149,7 @@ function ReplyRow({ slug, questionId, reply }: { slug: string; questionId: numbe
 
 export function QaPage() {
   const { trek, slug } = useWorkspace();
+  const { user } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState("");
@@ -157,6 +221,18 @@ export function QaPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-ink">{item.author.display_name}</span>
                     <span className="text-[11px] text-muted">{formatDateTime(item.created_at)}</span>
+                    {item.edited ? <span className="text-[10.5px] text-muted italic">(edited)</span> : null}
+                    {item.author.user_id === user?.id ? (
+                      <span className="ml-auto flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toast.error("Editing questions is coming soon — you can edit your replies.")}
+                          className="press text-[11.5px] font-semibold text-muted hover:text-ink"
+                        >
+                          Edit
+                        </button>
+                      </span>
+                    ) : null}
                     {item.reply_policy === "HOSTS_ONLY" ? (
                       <span className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[10.5px] font-semibold text-muted">
                         <ShieldStar size={11} /> hosts-only replies
@@ -184,7 +260,7 @@ export function QaPage() {
               {item.replies.length > 0 ? (
                 <ul className="mt-4 flex flex-col gap-3 border-t border-line/60 pl-2 pt-4">
                   {item.replies.map((reply) => (
-                    <ReplyRow key={reply.id} slug={slug} questionId={item.id} reply={reply} />
+                    <ReplyRow key={reply.id} slug={slug} questionId={item.id} reply={reply} mine={reply.author.user_id === user?.id} />
                   ))}
                 </ul>
               ) : trek.is_host ? (

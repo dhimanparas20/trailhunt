@@ -80,6 +80,8 @@ class DirectMessage(models.Model):
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="dm_sent")
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="dm_received")
     body = models.TextField(max_length=1000)
+    # Soft delete: unsend keeps the bubble but blanks the content.
+    deleted_at = models.DateTimeField(null=True, blank=True)
     # Optional quoted message this one replies to.
     reply_to = models.ForeignKey(
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="replies"

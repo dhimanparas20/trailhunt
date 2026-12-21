@@ -313,7 +313,7 @@ export interface JoinRequest {
   avatar_url: string | null;
   message: string;
   share_health_info: boolean;
-  status: "PENDING" | "WAITLISTED" | "APPROVED" | "REJECTED";
+  status: "PENDING" | "WAITLISTED" | "APPROVED" | "REJECTED" | "WITHDRAWN";
   decided_note: string;
   created_at: string;
   decided_at: string | null;
@@ -326,6 +326,17 @@ export function requestJoin(slug: string, message: string, shareHealthInfo = fal
     method: "POST",
     body: { trek: slug, message, share_health_info: shareHealthInfo },
   });
+}
+
+export function withdrawJoinRequest(requestId: number) {
+  return api<JoinRequest>("/api/v1/join-requests/", {
+    method: "POST",
+    body: { withdraw: requestId },
+  });
+}
+
+export function listMyJoinRequests() {
+  return api<Page<JoinRequest>>("/api/v1/join-requests/");
 }
 
 export function listJoinRequests(slug: string) {
@@ -369,6 +380,26 @@ export function promoteMember(slug: string, userId: number) {
 
 export function demoteMember(slug: string, userId: number) {
   return api<TrekMemberRow>(`/api/v1/treks/${slug}/members/${userId}/demote/`, { method: "POST" });
+}
+
+export function getMemberHealth(slug: string, userId: number) {
+  return api<MemberHealth>(`/api/v1/treks/${slug}/members/${userId}/health/`);
+}
+
+export interface MemberHealth {
+  user_id: number;
+  display_name: string;
+  consented: boolean;
+  trekking_experience: string;
+  fitness_ratings: Record<string, number>;
+  height_cm: number | null;
+  weight_kg: number | null;
+  blood_group: string;
+  allergies: string;
+  medications: string;
+  medical_notes: string;
+  phone: string;
+  emergency_contact: string;
 }
 
 export function holdMember(slug: string, userId: number) {

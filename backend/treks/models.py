@@ -208,6 +208,7 @@ class JoinRequest(models.Model):
         WAITLISTED = "WAITLISTED", "Waitlisted"
         APPROVED = "APPROVED", "Approved"
         REJECTED = "REJECTED", "Rejected"
+        WITHDRAWN = "WITHDRAWN", "Withdrawn"
 
     trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="join_requests")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="join_requests")
