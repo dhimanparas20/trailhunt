@@ -224,6 +224,7 @@ export interface ExpenseRow {
   amount: string;
   category: string;
   description: string;
+  notes: string;
   split_type: "EQUAL" | "WEIGHTS" | "EXACT";
   expense_date: string;
   shares: ExpenseShareRow[];
@@ -279,6 +280,10 @@ export function listSettlements(slug: string, page = 1) {
 
 export function createSettlement(slug: string, settlement: { to_user: number; amount: string; note?: string }) {
   return api<SettlementRow>(`/api/v1/treks/${slug}/settlements/`, { method: "POST", body: settlement });
+}
+
+export function deleteSettlement(slug: string, id: number) {
+  return api<void>(`/api/v1/treks/${slug}/settlements/${id}/`, { method: "DELETE" });
 }
 
 export function expenseExportUrl(slug: string) {

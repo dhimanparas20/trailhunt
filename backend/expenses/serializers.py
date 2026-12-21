@@ -48,6 +48,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
             "amount",
             "category",
             "description",
+            "notes",
             "split_type",
             "expense_date",
             "shares",
@@ -65,6 +66,7 @@ class ExpenseCreateSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
     category = serializers.ChoiceField(choices=Expense.Category.choices, default=Expense.Category.OTHER)
     description = serializers.CharField(max_length=240, required=False, allow_blank=True, default="")
+    notes = serializers.CharField(max_length=700, required=False, allow_blank=True, default="")
     split_type = serializers.ChoiceField(choices=Expense.SplitType.choices, default=Expense.SplitType.EQUAL)
     expense_date = serializers.DateField(required=False)
     paid_by = serializers.IntegerField(required=False)

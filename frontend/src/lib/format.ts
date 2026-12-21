@@ -67,7 +67,11 @@ export const CATEGORY_LABELS: Record<string, string> = {
   OTHER: "Other",
   TRAVEL: "Travel",
   STAY: "Stay",
-  FEES: "Fees / permits",
+  FEES: "Fees / tickets",
+  PRETRIP: "Pre-trip purchases",
+  RENTAL: "Rentals",
+  GUIDE: "Guide / instructor",
+  PERMIT: "Permits / entry",
 };
 
 export function categoryLabel(key: string): string {

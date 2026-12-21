@@ -13,6 +13,7 @@ import {
 
 import * as content from "../../api/content";
 import * as api from "../../api/auth";
+import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
 import { categoryLabel, formatDate, formatMoney } from "../../lib/format";
@@ -26,6 +27,10 @@ function splitHint(amount: string, people: number): string {
   return (value / people).toFixed(2);
 }
 
+const EXPENSE_CATEGORIES = [
+  "TRAVEL", "FOOD", "PRETRIP", "RENTAL", "GEAR", "GUIDE", "PERMIT", "STAY", "FEES", "OTHER",
+];
+
 function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemberRow[] }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -36,6 +41,7 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
     category: "FOOD",
     split_type: "EQUAL",
     paid_by: "",
+    notes: "",
   });
   const [shares, setShares] = useState<{ user_id: number; value: string }[]>([]);
   // null = split across everyone; otherwise the selected member ids only.
@@ -59,6 +65,7 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
         category: form.category,
         split_type: subsetEqual ? "EXACT" : form.split_type,
       };
+      if (form.notes.trim()) payload.notes = form.notes.trim();
       if (form.paid_by) payload.paid_by = Number(form.paid_by);
       if (subsetEqual) {
         // Equal split over a subset: compute exact cents client-side so the
@@ -84,7 +91,7 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
     onSuccess: () => {
       toast.success(subsetEqual ? "Expense logged (split across the selected crew)." : "Expense logged.");
       setOpen(false);
-      setForm({ description: "", amount: "", category: "FOOD", split_type: "EQUAL", paid_by: "" });
+      setForm({ description: "", amount: "", category: "FOOD", split_type: "EQUAL", paid_by: "", notes: "" });
       setShares([]);
       setIncluded(null);
       void queryClient.invalidateQueries({ queryKey: ["expenses", slug] });
@@ -129,7 +136,7 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
           value={form.category}
           onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}
         >
-          {["TRAVEL", "FOOD", "STAY", "FEES", "GEAR", "OTHER"].map((category) => (
+          {EXPENSE_CATEGORIES.map((category) => (
             <option key={category} value={category}>
               {categoryLabel(category)}
             </option>
@@ -248,6 +255,19 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
         </div>
       ) : null}
 
+      <div className="mt-4">
+        <Textarea
+          label="Notes (optional)"
+          rows={2}
+          placeholder="Anything worth remembering — who ordered what, why this was split this way…"
+          value={form.notes}
+          onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))}
+        />
+        {form.notes.trim().split(/\s+/).length > 100 ? (
+          <p className="mt-1 text-xs text-danger">Keep it under 100 words.</p>
+        ) : null}
+      </div>
+
       <div className="mt-5 flex justify-end gap-2">
         <Button onClick={() => setOpen(false)}>Cancel</Button>
         <Button
@@ -265,12 +285,14 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
 
 export function ExpensesPage() {
   const { trek, slug } = useWorkspace();
+  const { user: me } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [settleTo, setSettleTo] = useState<number | null>(null);
   const [settleAmount, setSettleAmount] = useState("");
   const [settleNote, setSettleNote] = useState("");
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [deleteSettlementId, setDeleteSettlementId] = useState<number | null>(null);
 
   const expenses = useQuery({ queryKey: ["expenses", slug], queryFn: () => content.listExpenses(slug) });
   const balances = useQuery({ queryKey: ["balances", slug], queryFn: () => content.getBalances(slug) });
@@ -299,6 +321,17 @@ export function ExpensesPage() {
       void queryClient.invalidateQueries({ queryKey: ["balances", slug] });
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not delete the expense."),
+  });
+
+  const clearSettlement = useMutation({
+    mutationFn: (id: number) => content.deleteSettlement(slug, id),
+    onSuccess: () => {
+      toast.success("Settlement cleared.");
+      setDeleteSettlementId(null);
+      void queryClient.invalidateQueries({ queryKey: ["balances", slug] });
+      void queryClient.invalidateQueries({ queryKey: ["settlements", slug] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not clear the settlement."),
   });
 
   const copySummary = async () => {
@@ -424,6 +457,9 @@ export function ExpensesPage() {
                     {expense.paid_by.display_name} paid · {formatDate(expense.expense_date)} ·{" "}
                     {expense.split_type === "EQUAL" ? "split equally" : expense.split_type === "WEIGHTS" ? "weighted split" : "exact split"}
                   </p>
+                  {expense.notes ? (
+                    <p className="mt-1 line-clamp-2 text-xs italic text-muted">{expense.notes}</p>
+                  ) : null}
                   {expense.shares.length > 0 ? (
                     <p className="mt-1 truncate text-[11px] text-muted">
                       {expense.shares.map((share) => `${share.member.display_name}: ${formatMoney(share.amount, trek.currency)}`).join(" · ")}
@@ -458,16 +494,34 @@ export function ExpensesPage() {
             <span className="text-lg">Settlements</span>
           </SectionTitle>
           <div className="flex flex-col gap-2">
-            {settlements.data.items.map((settlement) => (
-              <div key={settlement.id} className="flex items-center gap-2 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm">
-                <span className="font-semibold text-ink">{settlement.from_user.display_name}</span>
-                <ArrowRight size={14} className="text-accent" />
-                <span className="font-semibold text-ink">{settlement.to_user.display_name}</span>
-                <span className="tabular ml-auto font-semibold text-on">
-                  {formatMoney(settlement.amount, trek.currency)}
-                </span>
-              </div>
-            ))}
+            {settlements.data.items.map((settlement) => {
+              const canClear =
+                trek.is_host || trek.is_platform_admin || (me && settlement.from_user.user_id === me.id);
+              return (
+                <div
+                  key={settlement.id}
+                  className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm"
+                >
+                  <span className="font-semibold text-ink">{settlement.from_user.display_name}</span>
+                  <ArrowRight size={14} className="text-accent" />
+                  <span className="font-semibold text-ink">{settlement.to_user.display_name}</span>
+                  <span className="tabular ml-auto font-semibold text-on">
+                    {formatMoney(settlement.amount, trek.currency)}
+                  </span>
+                  {settlement.note ? <span className="text-xs text-muted">· {settlement.note}</span> : null}
+                  {canClear ? (
+                    <Button
+                      variant="danger"
+                      className="min-h-8 px-2"
+                      aria-label="Clear settlement"
+                      onClick={() => setDeleteSettlementId(settlement.id)}
+                    >
+                      <TrashSimple size={14} />
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         </section>
       ) : null}
@@ -481,6 +535,17 @@ export function ExpensesPage() {
         busy={remove.isPending}
         onConfirm={() => deleteId && remove.mutate(deleteId)}
         onCancel={() => setDeleteId(null)}
+      />
+
+      <ConfirmDialog
+        open={deleteSettlementId !== null}
+        title="Clear this settlement?"
+        note="It will be removed from the ledger and balances recalculated immediately."
+        confirmLabel="Clear"
+        danger
+        busy={clearSettlement.isPending}
+        onConfirm={() => deleteSettlementId && clearSettlement.mutate(deleteSettlementId)}
+        onCancel={() => setDeleteSettlementId(null)}
       />
 
       {/* Settle-up dialog */}

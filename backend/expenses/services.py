@@ -99,6 +99,7 @@ def create_expense(trek, user, validated: dict) -> Expense:
         amount=validated["amount"],
         category=validated.get("category", Expense.Category.OTHER),
         description=validated.get("description", ""),
+        notes=validated.get("notes", ""),
         split_type=split_type,
         expense_date=validated.get("expense_date") or timezone.localdate(),
         created_by=user,

@@ -114,9 +114,22 @@ class SettlementViewSet(ModelViewSet):
     ordering_fields = ("created_at", "amount")
 
     def get_permissions(self):
-        if self.action in ("list", "retrieve", "create"):
+        # destroy is open to members; the destroy() method itself enforces
+        # "host or the person who recorded it".
+        if self.action in ("list", "retrieve", "create", "destroy"):
             return [permissions.IsAuthenticated(), IsTrekMember()]
         return [permissions.IsAuthenticated(), IsTrekHost()]
+
+    def destroy(self, request, *args, **kwargs):
+        """DELETE — hosts, superusers, or the member who recorded it can clear a settlement."""
+        settlement = self.get_object()
+        is_organizer = request.user.is_superuser or TrekMember.objects.filter(
+            trek=settlement.trek, user=request.user, role=TrekMember.Role.HOST
+        ).exists()
+        if not is_organizer and settlement.created_by_id != request.user.pk:
+            raise exceptions.PermissionDenied("Only hosts or the person who recorded it can clear this.")
+        settlement.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def get_queryset(self):
         return Settlement.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
@@ -157,7 +170,7 @@ def export_expenses(request, trek_slug: str):
     response["Content-Disposition"] = f'attachment; filename="{trek.slug}-expenses.csv"'
 
     writer = csv.writer(response)
-    writer.writerow(["date", "paid_by", f"amount ({trek.currency})", "category", "description", "split_type", "split"])
+    writer.writerow(["date", "paid_by", f"amount ({trek.currency})", "category", "description", "notes", "split_type", "split"])
     rows = (
         Expense.objects.filter(trek=trek)
         .select_related("paid_by", "paid_by__profile")
@@ -177,11 +190,12 @@ def export_expenses(request, trek_slug: str):
                 str(expense.amount),
                 expense.category,
                 expense.description,
+                expense.notes,
                 expense.split_type,
                 shares_text,
             ]
         )
         total += expense.amount
     writer.writerow([])
-    writer.writerow(["", "TOTAL", str(total), "", "", "", ""])
+    writer.writerow(["", "TOTAL", str(total), "", "", "", "", ""])
     return response

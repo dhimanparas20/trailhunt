@@ -18,9 +18,13 @@ class Expense(models.Model):
     class Category(models.TextChoices):
         TRAVEL = "TRAVEL", "Travel"
         FOOD = "FOOD", "Food"
+        PRETRIP = "PRETRIP", "Pre-trip purchases"
+        RENTAL = "RENTAL", "Rentals"
+        GEAR = "GEAR", "Gear"
+        GUIDE = "GUIDE", "Guide / instructor"
+        PERMIT = "PERMIT", "Permits / entry"
         STAY = "STAY", "Stay"
-        FEES = "FEES", "Fees / permits"
-        GEAR = "GEAR", "Gear rental"
+        FEES = "FEES", "Fees / tickets"
         OTHER = "OTHER", "Other"
 
     class SplitType(models.TextChoices):
@@ -33,6 +37,7 @@ class Expense(models.Model):
     amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
     category = models.CharField(max_length=12, choices=Category.choices, default=Category.OTHER)
     description = models.CharField(max_length=240, blank=True)
+    notes = models.TextField(max_length=700, blank=True)
     split_type = models.CharField(max_length=12, choices=SplitType.choices, default=SplitType.EQUAL)
     expense_date = models.DateField(default=timezone.localdate)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
