@@ -81,7 +81,7 @@ export function TrekForm() {
       };
       if (form.max_participants) payload.max_participants = Number(form.max_participants);
       else if (isEdit) payload.max_participants = null;
-      if (!isEdit) return api.createTrek(payload as unknown as api.TrekWrite);
+      if (!isEdit) return api.createTrek(payload as unknown as api.TrekWrite, coverImage);
       return api.updateTrek(slug!, payload as Partial<api.TrekWrite>, coverImage ?? undefined);
     },
     onSuccess: (trek) => {
@@ -164,18 +164,23 @@ export function TrekForm() {
             <option value="EUR">EUR €</option>
             <option value="NPR">NPR ₨</option>
           </Select>
-          {isEdit ? (
-            <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
-              <span className="flex-1 text-sm text-ink-2">Cover image</span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(event) => setCoverImage(event.target.files?.[0] ?? null)}
-              />
-              <span className="text-xs font-semibold text-accent">{coverImage?.name ?? "Choose"}</span>
-            </label>
-          ) : null}
+          <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+            <span className="flex-1 text-sm text-ink-2">Cover image (optional, max 5 MB)</span>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                if (file && file.size > 5 * 1024 * 1024) {
+                  alert("Cover image must be under 5 MB.");
+                  return;
+                }
+                setCoverImage(file);
+              }}
+            />
+            <span className="text-xs font-semibold text-accent">{coverImage?.name ?? "Choose"}</span>
+          </label>
         </div>
 
         <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">

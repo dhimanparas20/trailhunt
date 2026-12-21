@@ -216,7 +216,15 @@ export interface TrekWrite {
   currency?: string;
 }
 
-export function createTrek(payload: TrekWrite) {
+export function createTrek(payload: TrekWrite, coverImage?: File | null) {
+  if (coverImage) {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(payload)) {
+      formData.append(key, value === null ? "" : String(value));
+    }
+    formData.append("cover_image", coverImage);
+    return api<TrekDetail>("/api/v1/treks/", { method: "POST", formData });
+  }
   return api<TrekDetail>("/api/v1/treks/", { method: "POST", body: payload });
 }
 
