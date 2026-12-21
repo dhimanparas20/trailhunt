@@ -29,6 +29,8 @@ import { ChatPage } from "./pages/workspace/ChatPage";
 import { PollsPage } from "./pages/workspace/PollsPage";
 import { ExpensesPage } from "./pages/workspace/ExpensesPage";
 
+import { MyRequests } from "./pages/MyRequests";
+
 import { OrganizeList } from "./pages/organize/OrganizeList";
 import { TrekForm } from "./pages/organize/TrekForm";
 import { ManageTrek } from "./pages/organize/ManageTrek";
@@ -61,6 +63,7 @@ export function App() {
       <Route path="/join/:code" element={<Shell><JoinLanding /></Shell>} />
 
       <Route path="/dashboard" element={<RequireAuth><Shell><Dashboard /></Shell></RequireAuth>} />
+      <Route path="/requests" element={<RequireAuth><Shell><MyRequests /></Shell></RequireAuth>} />
       <Route path="/profile" element={<RequireAuth><Shell><Profile /></Shell></RequireAuth>} />
       <Route path="/organize" element={<RequireAuth><Shell><OrganizeList /></Shell></RequireAuth>} />
       <Route path="/organize/new" element={<RequireAuth><Shell><TrekForm /></Shell></RequireAuth>} />

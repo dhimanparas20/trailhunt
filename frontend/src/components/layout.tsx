@@ -4,7 +4,7 @@
  */
 
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Compass, MagnifyingGlass, Mountains, Plus, SignIn, UserCircle, Warning } from "@phosphor-icons/react";
+import { Compass, MagnifyingGlass, Mountains, Plus, SignIn, UserCircle, Warning, Clock } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
 import { MONEY_SAFETY_NOTICE } from "../lib/format";
@@ -13,6 +13,7 @@ import { Avatar, Button } from "./ui";
 const NAV_LINKS = [
   { to: "/treks", label: "Browse trips", icon: <MagnifyingGlass size={17} /> },
   { to: "/dashboard", label: "My trips", icon: <Compass size={17} /> },
+  { to: "/requests", label: "Requests", icon: <Clock size={17} /> },
   { to: "/organize", label: "Organize", icon: <Plus size={17} /> },
 ];
 

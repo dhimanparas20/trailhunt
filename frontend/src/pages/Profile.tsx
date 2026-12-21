@@ -3,7 +3,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Link } from "react-router-dom";
 import {
   BellRinging,
   Desktop,
@@ -66,8 +65,7 @@ const INDIAN_STATES = [
 
 const TABS = [
   { key: "identity", label: "Identity", icon: <UserCircle size={16} /> },
-  { key: "fitness", label: "Fitness", icon: <Star size={16} /> },
-  { key: "safety", label: "Safety", icon: <FirstAid size={16} /> },
+  { key: "fitness", label: "Fitness & Safety", icon: <Heartbeat size={16} /> },
   { key: "links", label: "Links", icon: <LinkSimple size={16} /> },
   { key: "notifications", label: "Notifications", icon: <BellRinging size={16} /> },
   { key: "settings", label: "Appearance", icon: <Desktop size={16} /> },
@@ -277,9 +275,9 @@ export function Profile() {
       ) : null}
 
       {tab === "fitness" ? (
-        <div className="rise">
+        <div className="rise flex flex-col gap-6">
           <GlassCard>
-            <SectionTitle icon={<Star size={20} />}>Fitness & experience</SectionTitle>
+            <SectionTitle icon={<Heartbeat size={20} />}>Fitness & experience</SectionTitle>
             <div className="grid gap-4 sm:grid-cols-3">
               <Input label="Height (cm)" type="number" min="100" max="250" value={form.height_cm} onChange={set("height_cm")} />
               <Input label="Weight (kg)" type="number" min="30" max="200" value={form.weight_kg} onChange={set("weight_kg")} />
@@ -315,11 +313,7 @@ export function Profile() {
               </div>
             </div>
           </GlassCard>
-        </div>
-      ) : null}
 
-      {tab === "safety" ? (
-        <div className="rise">
           <GlassCard>
             <SectionTitle icon={<FirstAid size={20} />}>Safety & medical (hosts only)</SectionTitle>
             <p className="-mt-2 mb-4 text-xs text-muted">
@@ -533,9 +527,6 @@ export function Profile() {
         </div>
       ) : null}
 
-      {/* My join request history: every request ever sent, any status. */}
-      {user ? <MyRequestsCard /> : null}
-
       {/* Save button (always at the bottom) */}
       <div className="flex justify-end">
         <Button variant="primary" busy={save.isPending} onClick={() => save.mutate()}>
@@ -543,68 +534,5 @@ export function Profile() {
         </Button>
       </div>
     </div>
-  );
-}
-
-/** Request history: every join request the user ever sent, any status. */
-function MyRequestsCard() {
-  const requests = useQuery({
-    queryKey: ["my-join-requests", "profile"],
-    queryFn: () => api.listMyJoinRequests(),
-  });
-
-  const statusTones: Record<string, string> = {
-    PENDING: "bg-accent/15 text-accent",
-    WAITLISTED: "bg-warn/15 text-warn",
-    APPROVED: "bg-on/15 text-on",
-    REJECTED: "bg-danger/15 text-danger",
-    WITHDRAWN: "bg-glass-2 text-muted",
-  };
-
-  const statusLabels: Record<string, string> = {
-    APPROVED: "Joined",
-    REJECTED: "Rejected",
-    WITHDRAWN: "Withdrawn",
-    WAITLISTED: "Waitlisted",
-    PENDING: "Pending",
-  };
-
-  const rows = requests.data?.items ?? [];
-  if (requests.isLoading) return null;
-
-  return (
-    <GlassCard className="flex flex-col gap-4">
-      <SectionTitle>
-        <span className="text-lg">My join requests ({rows.length})</span>
-      </SectionTitle>
-      <p className="-mt-2 text-xs text-muted">
-        Every request you have ever sent — accepted, rejected, waitlisted or withdrawn. Click to open the trip.
-      </p>
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted">No requests yet — find a trip on the browse page and ask to join.</p>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {rows.map((row) => (
-            <Link
-              key={row.id}
-              to={`/treks/${row.trek_slug}`}
-              className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 hover:border-line-strong"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-ink">{row.trek_title}</p>
-                <p className="text-xs text-muted">{row.message ? row.message.slice(0, 60) : "No message"}</p>
-              </div>
-              <span
-                className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${
-                  statusTones[row.status] ?? "bg-glass-2 text-muted"
-                }`}
-              >
-                {statusLabels[row.status] ?? row.status}
-              </span>
-            </Link>
-          ))}
-        </div>
-      )}
-    </GlassCard>
   );
 }
