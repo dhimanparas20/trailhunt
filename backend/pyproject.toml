@@ -27,6 +27,7 @@ dependencies = [
     "boto3>=1.45.5",
     "ipython>=9.19.1",
     "rich>=15.0.0",
+    "requests>=2.34.2",
 ]
 
 [dependency-groups]
