@@ -26,7 +26,11 @@ class PollOptionSerializer(serializers.ModelSerializer):
         me = getattr(getattr(request, "user", None), "pk", None)
         rows = []
         for vote in obj.votes.select_related("user", "user__profile"):
-            rows.append({"user": _identity(vote.user), "mine": vote.user_id == me})
+            if obj.poll.is_anonymous:
+                # Anonymous polls reveal only whether *I* voted, never who did.
+                rows.append({"user": None, "mine": vote.user_id == me})
+            else:
+                rows.append({"user": _identity(vote.user), "mine": vote.user_id == me})
         return rows
 
 
@@ -34,6 +38,8 @@ class PollSerializer(serializers.ModelSerializer):
     created_by = serializers.SerializerMethodField()
     options = PollOptionSerializer(many=True, read_only=True)
     my_votes = serializers.SerializerMethodField()
+    closed = serializers.SerializerMethodField()
+    is_mine = serializers.SerializerMethodField()
 
     class Meta:
         model = Poll
@@ -41,7 +47,10 @@ class PollSerializer(serializers.ModelSerializer):
             "id",
             "question",
             "allow_multiple",
+            "is_anonymous",
             "closed",
+            "closes_at",
+            "is_mine",
             "created_by",
             "options",
             "my_votes",
@@ -61,12 +70,23 @@ class PollSerializer(serializers.ModelSerializer):
             obj.votes.filter(user=user).values_list("option_id", flat=True)
         )
 
+    def get_closed(self, obj) -> bool:
+        # Auto-close: past the deadline counts as closed.
+        return obj.is_effectively_closed
+
+    def get_is_mine(self, obj) -> bool:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return bool(user and user.is_authenticated and obj.created_by_id == user.pk)
+
 
 class PollCreateSerializer(serializers.Serializer):
     """Create input: question + 2..10 option texts."""
 
     question = serializers.CharField(max_length=240)
     allow_multiple = serializers.BooleanField(required=False, default=False)
+    is_anonymous = serializers.BooleanField(required=False, default=False)
+    closes_at = serializers.DateTimeField(required=False, allow_null=True, default=None)
     options = serializers.ListField(
         child=serializers.CharField(max_length=120), min_length=2, max_length=10
     )
@@ -77,6 +97,13 @@ class PollCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError("Options cannot be empty.")
         return cleaned
 
+    def validate_closes_at(self, value):
+        from django.utils import timezone
+
+        if value is not None and value <= timezone.now():
+            raise serializers.ValidationError("Pick a closing time in the future.")
+        return value
+
 
 class VoteSerializer(serializers.Serializer):
     option_ids = serializers.ListField(
@@ -86,15 +113,26 @@ class VoteSerializer(serializers.Serializer):
 
 class DirectMessageSerializer(serializers.ModelSerializer):
     sender = serializers.SerializerMethodField()
+    reply_preview = serializers.SerializerMethodField()
     reactions = serializers.SerializerMethodField()
 
     class Meta:
         model = DirectMessage
-        fields = ("id", "sender", "body", "reactions", "created_at")
+        fields = ("id", "sender", "body", "reply_preview", "reactions", "created_at")
         read_only_fields = fields
 
     def get_sender(self, obj) -> dict:
         return _identity(obj.sender)
+
+    def get_reply_preview(self, obj) -> dict | None:
+        if not obj.reply_to_id:
+            return None
+        quoted = obj.reply_to
+        return {
+            "id": quoted.id,
+            "sender": quoted.sender.display_name,
+            "body": quoted.body[:120],
+        }
 
     def get_reactions(self, obj) -> list[dict]:
         from django.contrib.contenttypes.models import ContentType
@@ -121,6 +159,7 @@ class ConversationSerializer(serializers.Serializer):
     user = serializers.SerializerMethodField()
     unread = serializers.IntegerField()
     last_message = serializers.CharField(allow_blank=True)
+    last_message_from = serializers.CharField(allow_blank=True)
     last_message_at = serializers.DateTimeField(allow_null=True)
 
     def get_user(self, obj) -> dict:

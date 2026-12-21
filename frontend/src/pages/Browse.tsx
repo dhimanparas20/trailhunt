@@ -7,6 +7,7 @@ import { MagnifyingGlass, SlidersHorizontal, X } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
 import { TrekCard } from "./Landing";
+import { TRIP_TYPES } from "../lib/format";
 import { EmptyState, Input, Pagination, Select, Skeleton } from "../components/ui";
 
 const DEFAULT_SORT = "start_date";
@@ -34,7 +35,9 @@ export function Browse() {
   const [params, setParams] = useSearchParams();
 
   const q = params.get("q") ?? "";
-  const difficulty = params.get("difficulty") ?? "";
+  const kind = params.get("kind") ?? "";
+  const difficulty = kind === "TREK" ? params.get("difficulty") ?? "" : "";
+  const tripType = kind === "TRIP" ? params.get("trip_type") ?? "" : "";
   const status = params.get("status") ?? "";
   const state = params.get("state") ?? "";
   const budget = params.get("budget") ?? "";
@@ -61,11 +64,13 @@ export function Browse() {
   }, [searchInput, params, q, setParams]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["public-treks", q, difficulty, status, state, budget, sort, page, showCompleted],
+    queryKey: ["public-treks", q, kind, difficulty, tripType, status, state, budget, sort, page, showCompleted],
     queryFn: () =>
       api.listPublicTreks({
         q,
+        kind,
         difficulty,
+        trip_type: tripType,
         status,
         state,
         min_cost: budgetPreset?.min,
@@ -124,17 +129,45 @@ export function Browse() {
           className="col-span-2 sm:flex-1"
         />
         <Select
-          label="Difficulty"
-          value={difficulty}
-          onChange={(event) => update({ difficulty: event.target.value })}
+          label="Type"
+          value={kind}
+          onChange={(event) =>
+            update({ kind: event.target.value, difficulty: "", trip_type: "" })
+          }
           className="sm:w-36"
         >
-          <option value="">Any</option>
-          <option value="EASY">Easy</option>
-          <option value="MODERATE">Moderate</option>
-          <option value="HARD">Hard</option>
-          <option value="EXTREME">Extreme</option>
+          <option value="">Treks + Trips</option>
+          <option value="TREK">Trek</option>
+          <option value="TRIP">Trip</option>
         </Select>
+        {kind === "TREK" ? (
+          <Select
+            label="Difficulty"
+            value={difficulty}
+            onChange={(event) => update({ difficulty: event.target.value })}
+            className="sm:w-36"
+          >
+            <option value="">Any</option>
+            <option value="EASY">Easy</option>
+            <option value="MODERATE">Moderate</option>
+            <option value="HARD">Hard</option>
+            <option value="EXTREME">Extreme</option>
+          </Select>
+        ) : kind === "TRIP" ? (
+          <Select
+            label="Trip type"
+            value={tripType}
+            onChange={(event) => update({ trip_type: event.target.value })}
+            className="sm:w-44"
+          >
+            <option value="">Any</option>
+            {TRIP_TYPES.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label}
+              </option>
+            ))}
+          </Select>
+        ) : null}
         <Select
           label="Status"
           value={status}

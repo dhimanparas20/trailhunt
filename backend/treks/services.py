@@ -77,7 +77,7 @@ def join_via_code(user, code: str) -> tuple[Trek, bool]:
     return trek, True
 
 
-def request_join(user, trek: Trek, message: str) -> JoinRequest:
+def request_join(user, trek: Trek, message: str, share_health_info: bool = False) -> JoinRequest:
     """Ask to join a listed trek — pending, or waitlisted when the trek is full."""
     if TrekMember.objects.filter(trek=trek, user=user).exists():
         raise exceptions.ValidationError("You are already a participant of this trek.")
@@ -88,7 +88,13 @@ def request_join(user, trek: Trek, message: str) -> JoinRequest:
     ).exists():
         raise exceptions.ValidationError("Your join request is already open with this host.")
     status = JoinRequest.Status.WAITLISTED if trek.is_full else JoinRequest.Status.PENDING
-    request_obj = JoinRequest.objects.create(trek=trek, user=user, message=message.strip(), status=status)
+    request_obj = JoinRequest.objects.create(
+        trek=trek,
+        user=user,
+        message=message.strip(),
+        status=status,
+        share_health_info=share_health_info,
+    )
     logger.info(
         "Join request created id=%s trek_id=%s user_id=%s status=%s",
         request_obj.pk,

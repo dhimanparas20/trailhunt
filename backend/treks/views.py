@@ -189,9 +189,11 @@ class TrekViewSet(ModelViewSet):
         unread = DirectMessage.objects.filter(
             trek=trek, recipient=request.user, read_at__isnull=True
         ).count()
+        newest_poll = Poll.objects.filter(trek=trek, closed=False).order_by("-created_at").first()
         data = {
             "unread_messages": unread,
             "open_polls": Poll.objects.filter(trek=trek, closed=False).count(),
+            "newest_poll_at": newest_poll.created_at if newest_poll else None,
         }
         if is_host_view(request.user, self):
             data["pending_requests"] = trek.join_requests.filter(
@@ -244,13 +246,14 @@ class MyJoinRequestView(ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         slug = (request.data.get("trek") or "").strip()
         message = (request.data.get("message") or "").strip()
+        share_health_info = bool(request.data.get("share_health_info", False))
         trek = get_object_or_404(
             Trek.objects.filter(is_listed=True).exclude(
                 status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED]
             ),
             slug=slug,
         )
-        request_obj = request_join(request.user, trek, message)
+        request_obj = request_join(request.user, trek, message, share_health_info=share_health_info)
         return Response(
             JoinRequestSerializer(request_obj, context={"request": request}).data,
             status=status.HTTP_201_CREATED,

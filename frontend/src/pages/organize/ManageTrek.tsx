@@ -353,6 +353,9 @@ export function ManageTrek() {
                       {request.message ? (
                         <p className="mt-0.5 truncate text-sm text-ink-2">{request.message}</p>
                       ) : null}
+                      {request.share_health_info ? (
+                        <p className="mt-0.5 text-xs font-semibold text-on">✔ Willing to share fitness & medical details</p>
+                      ) : null}
                       <p className="text-xs text-muted">{formatDateTime(request.created_at)}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -835,6 +838,42 @@ function ChecklistEditor({
   const toast = useToast();
   const [generalDraft, setGeneralDraft] = useState({ name: "", category: "GEAR", quantity: "", assigned_to: "" });
   const [personalDraft, setPersonalDraft] = useState({ name: "", category: "CLOTHING", member: "" });
+  // Inline edit state (host can rename/re-assign existing items).
+  const [editGeneral, setEditGeneral] = useState<content.GeneralItem | null>(null);
+  const [editGeneralDraft, setEditGeneralDraft] = useState({ name: "", quantity: "", assigned_to: "" });
+  const [editPersonal, setEditPersonal] = useState<content.PersonalItem | null>(null);
+  const [editPersonalDraft, setEditPersonalDraft] = useState({ name: "", category: "OTHER", member: "" });
+
+  const saveGeneralEdit = useMutation({
+    mutationFn: () =>
+      content.updateGeneralItem(slug, editGeneral!.id, {
+        name: editGeneralDraft.name.trim(),
+        quantity: editGeneralDraft.quantity.trim(),
+        assigned_to: editGeneralDraft.assigned_to ? Number(editGeneralDraft.assigned_to) : null,
+      }),
+    onSuccess: () => {
+      toast.success("Shared item updated.");
+      setEditGeneral(null);
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update."),
+  });
+
+  const savePersonalEdit = useMutation({
+    mutationFn: () =>
+      content.updatePersonalItem(slug, editPersonal!.id, {
+        name: editPersonalDraft.name.trim(),
+        category: editPersonalDraft.category,
+        applies_to_all: !editPersonalDraft.member,
+        member: editPersonalDraft.member ? Number(editPersonalDraft.member) : null,
+      }),
+    onSuccess: () => {
+      toast.success("Packing item updated.");
+      setEditPersonal(null);
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update."),
+  });
 
   const addGeneral = useMutation({
     mutationFn: () =>
@@ -899,7 +938,48 @@ function ChecklistEditor({
           {general.length === 0 ? (
             <p className="text-sm text-muted">Tents, stoves, first-aid kits — add the group gear here.</p>
           ) : (
-            general.map((item) => (
+            general.map((item) =>
+              editGeneral?.id === item.id ? (
+                <div key={item.id} className="grid gap-2 rounded-xl border border-accent/40 bg-accent/5 p-3 sm:grid-cols-[2fr,1fr,1fr,auto,auto]">
+                  <Input
+                    label=""
+                    aria-label="Item name"
+                    value={editGeneralDraft.name}
+                    onChange={(event) => setEditGeneralDraft((current) => ({ ...current, name: event.target.value }))}
+                  />
+                  <Input
+                    label=""
+                    aria-label="Quantity"
+                    value={editGeneralDraft.quantity}
+                    onChange={(event) => setEditGeneralDraft((current) => ({ ...current, quantity: event.target.value }))}
+                  />
+                  <Select
+                    label=""
+                    aria-label="Assigned to"
+                    value={editGeneralDraft.assigned_to}
+                    onChange={(event) => setEditGeneralDraft((current) => ({ ...current, assigned_to: event.target.value }))}
+                  >
+                    <option value="">Unassigned</option>
+                    {members.map((member) => (
+                      <option key={member.user_id} value={member.user_id}>
+                        {member.display_name}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button
+                    variant="primary"
+                    className="min-h-10 px-3"
+                    busy={saveGeneralEdit.isPending}
+                    disabled={!editGeneralDraft.name.trim()}
+                    onClick={() => saveGeneralEdit.mutate()}
+                  >
+                    Save
+                  </Button>
+                  <Button className="min-h-10 px-3" onClick={() => setEditGeneral(null)}>
+                    <X size={14} />
+                  </Button>
+                </div>
+              ) : (
               <div key={item.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
                 <button
                   type="button"
@@ -917,11 +997,27 @@ function ChecklistEditor({
                     {item.assigned_to_name ? `→ ${item.assigned_to_name} carries this` : "unassigned"} · {categoryLabel(item.category)}
                   </p>
                 </div>
+                <Button
+                  variant="secondary"
+                  className="min-h-8 px-2"
+                  aria-label="Edit item"
+                  onClick={() => {
+                    setEditGeneral(item);
+                    setEditGeneralDraft({
+                      name: item.name,
+                      quantity: item.quantity,
+                      assigned_to: item.assigned_to_user_id ? String(item.assigned_to_user_id) : "",
+                    });
+                  }}
+                >
+                  <PencilSimple size={13} />
+                </Button>
                 <Button variant="danger" className="min-h-8 px-2" aria-label="Remove" onClick={() => removeGeneral.mutate(item.id)}>
                   <TrashSimple size={13} />
                 </Button>
               </div>
-            ))
+              ),
+            )
           )}
           <div className="grid gap-2 sm:grid-cols-[2fr,auto,1fr,1fr,auto]">
             <Input placeholder="Dome tent x2" value={generalDraft.name} onChange={(event) => setGeneralDraft((current) => ({ ...current, name: event.target.value }))} />
@@ -956,7 +1052,55 @@ function ChecklistEditor({
           {personal.length === 0 ? (
             <p className="text-sm text-muted">The per-person list every participant ticks off. Add common items or one for a specific member.</p>
           ) : (
-            personal.map((item) => (
+            personal.map((item) =>
+              editPersonal?.id === item.id ? (
+                <div key={item.id} className="grid gap-2 rounded-xl border border-accent/40 bg-accent/5 p-3 sm:grid-cols-[2fr,auto,1fr,auto,auto]">
+                  <Input
+                    label=""
+                    aria-label="Item name"
+                    value={editPersonalDraft.name}
+                    onChange={(event) => setEditPersonalDraft((current) => ({ ...current, name: event.target.value }))}
+                  />
+                  <Select
+                    label=""
+                    aria-label="Category"
+                    value={editPersonalDraft.category}
+                    onChange={(event) => setEditPersonalDraft((current) => ({ ...current, category: event.target.value }))}
+                    className="sm:w-32"
+                  >
+                    {PERSONAL_CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {categoryLabel(category)}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    label=""
+                    aria-label="Applies to"
+                    value={editPersonalDraft.member}
+                    onChange={(event) => setEditPersonalDraft((current) => ({ ...current, member: event.target.value }))}
+                  >
+                    <option value="">Everyone</option>
+                    {members.map((member) => (
+                      <option key={member.user_id} value={member.user_id}>
+                        {member.display_name}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button
+                    variant="primary"
+                    className="min-h-10 px-3"
+                    busy={savePersonalEdit.isPending}
+                    disabled={!editPersonalDraft.name.trim()}
+                    onClick={() => savePersonalEdit.mutate()}
+                  >
+                    Save
+                  </Button>
+                  <Button className="min-h-10 px-3" onClick={() => setEditPersonal(null)}>
+                    <X size={14} />
+                  </Button>
+                </div>
+              ) : (
               <div key={item.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-ink">{item.name}</p>
@@ -964,11 +1108,27 @@ function ChecklistEditor({
                     {item.applies_to_all ? "everyone" : `only ${item.member_name}`} · {categoryLabel(item.category)}
                   </p>
                 </div>
+                <Button
+                  variant="secondary"
+                  className="min-h-8 px-2"
+                  aria-label="Edit item"
+                  onClick={() => {
+                    setEditPersonal(item);
+                    setEditPersonalDraft({
+                      name: item.name,
+                      category: item.category,
+                      member: item.member ? String(item.member) : "",
+                    });
+                  }}
+                >
+                  <PencilSimple size={13} />
+                </Button>
                 <Button variant="danger" className="min-h-8 px-2" aria-label="Remove" onClick={() => removePersonal.mutate(item.id)}>
                   <TrashSimple size={13} />
                 </Button>
               </div>
-            ))
+              ),
+            )
           )}
           <div className="grid gap-2 sm:grid-cols-[2fr,auto,1fr,auto]">
             <Input placeholder="Thermal inners (top + bottom)" value={personalDraft.name} onChange={(event) => setPersonalDraft((current) => ({ ...current, name: event.target.value }))} />
@@ -1070,7 +1230,7 @@ function HighlightsEditor({
           <span className="text-lg">Trip highlights</span>
         </SectionTitle>
         <p className="-mt-2 text-xs text-muted">
-          Up to 5 showcase images ({items.length}/5 used). Members see them in the workspace carousel and can download
+          Up to 7 showcase images ({items.length}/7 used). Members see them in the workspace carousel and can download
           them; the toggle below decides whether the public preview shows them too. Max 50 MB per image.
         </p>
       </div>
@@ -1111,10 +1271,10 @@ function HighlightsEditor({
         />
         <Button
           variant="primary"
-          disabled={uploading || items.length >= 5}
+          disabled={uploading || items.length >= 7}
           onClick={() => inputRef.current?.click()}
         >
-          <Plus size={15} /> {uploading ? "Uploading…" : items.length >= 5 ? "Limit reached (5)" : "Add highlight image"}
+          <Plus size={15} /> {uploading ? "Uploading…" : items.length >= 7 ? "Limit reached (7)" : "Add highlight image"}
         </Button>
       </GlassCard>
 

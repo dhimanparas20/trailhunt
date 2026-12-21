@@ -8,6 +8,7 @@ from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.db import models
+from django.utils import timezone
 
 
 class Poll(models.Model):
@@ -17,13 +18,23 @@ class Poll(models.Model):
     question = models.CharField(max_length=240)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="polls_created")
     allow_multiple = models.BooleanField(default=False)
+    # Anonymous polls show counts only — never who voted.
+    is_anonymous = models.BooleanField(default=False)
     closed = models.BooleanField(default=False)
+    # Optional auto-close deadline; polls past this moment read as closed.
+    closes_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ("-created_at",)
         verbose_name = "poll"
         verbose_name_plural = "polls"
+
+    @property
+    def is_effectively_closed(self) -> bool:
+        if self.closed:
+            return True
+        return bool(self.closes_at and timezone.now() >= self.closes_at)
 
     def __str__(self):
         return f"Poll on {self.trek.title}: {self.question[:40]}"
@@ -69,6 +80,10 @@ class DirectMessage(models.Model):
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="dm_sent")
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="dm_received")
     body = models.TextField(max_length=1000)
+    # Optional quoted message this one replies to.
+    reply_to = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="replies"
+    )
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

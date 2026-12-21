@@ -32,7 +32,10 @@ export interface Poll {
   id: number;
   question: string;
   allow_multiple: boolean;
+  is_anonymous: boolean;
   closed: boolean;
+  closes_at: string | null;
+  is_mine: boolean;
   created_by: { user_id: number; display_name: string; avatar_url: string | null };
   options: PollOption[];
   my_votes: number[];
@@ -45,7 +48,13 @@ export function listPolls(slug: string) {
 
 export function createPoll(
   slug: string,
-  payload: { question: string; options: string[]; allow_multiple: boolean },
+  payload: {
+    question: string;
+    options: string[];
+    allow_multiple: boolean;
+    is_anonymous?: boolean;
+    closes_at?: string | null;
+  },
 ) {
   return api<Poll>(`/api/v1/treks/${slug}/polls/`, { method: "POST", body: payload });
 }
@@ -61,6 +70,10 @@ export function closePoll(slug: string, pollId: number) {
   return api<Poll>(`/api/v1/treks/${slug}/polls/${pollId}/close/`, { method: "POST" });
 }
 
+export function reopenPoll(slug: string, pollId: number) {
+  return api<Poll>(`/api/v1/treks/${slug}/polls/${pollId}/reopen/`, { method: "POST" });
+}
+
 export function deletePoll(slug: string, pollId: number) {
   return api<void>(`/api/v1/treks/${slug}/polls/${pollId}/`, { method: "DELETE" });
 }
@@ -71,6 +84,7 @@ export interface DirectMessage {
   id: number;
   sender: { user_id: number; display_name: string; avatar_url: string | null };
   body: string;
+  reply_preview: { id: number; sender: string; body: string } | null;
   reactions: { emoji: string; count: number; mine: boolean }[];
   created_at: string;
 }
@@ -79,6 +93,7 @@ export interface Conversation {
   user: { user_id: number; display_name: string; avatar_url: string | null };
   unread: number;
   last_message: string;
+  last_message_from: string;
   last_message_at: string | null;
 }
 
@@ -92,10 +107,12 @@ export function getThread(slug: string, userPk: number) {
   );
 }
 
-export function sendMessage(slug: string, userPk: number, body: string) {
+export function sendMessage(slug: string, userPk: number, body: string, replyTo?: number) {
+  const payload: Record<string, unknown> = { body };
+  if (replyTo) payload.reply_to = replyTo;
   return api<DirectMessage>(`/api/v1/treks/${slug}/chat/${userPk}/`, {
     method: "POST",
-    body: { body },
+    body: payload,
   });
 }
 

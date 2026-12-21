@@ -13,24 +13,28 @@ import {
   ChatCircleDots,
   Chats,
   ChartPie,
+  CheckSquare,
   Compass,
   CurrencyInr,
+  DownloadSimple,
   FlagBanner,
   HardDrive,
   House,
   Images,
   MapPin,
   MapTrifold,
+  Megaphone,
   Users,
   WhatsappLogo,
+  X,
 } from "@phosphor-icons/react";
 import { Link as LinkIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 
 import * as api from "../../api/auth";
-import { formatDateRange, formatMoney, KIND_LABELS, LINK_LABELS } from "../../lib/format";
+import { formatDateRange, formatDateTime, formatMoney, KIND_LABELS, LINK_LABELS } from "../../lib/format";
 import { Shell } from "../../components/layout";
-import { Badge, GlassCard, SectionTitle, Skeleton, STATUS_TONES } from "../../components/ui";
+import { Avatar, Badge, GlassCard, SectionTitle, Skeleton, STATUS_TONES } from "../../components/ui";
 
 export interface WorkspaceContext {
   trek: api.TrekDetail;
@@ -116,7 +120,19 @@ export function TrekWorkspace() {
 
   const hostBadges = summary.data?.pending_requests ?? 0;
   const unreadMessages = summary.data?.unread_messages ?? 0;
-  const openPolls = summary.data?.open_polls ?? 0;
+  // Poll badge counts only polls created AFTER my last visit to the tab.
+  const pollsSeenAt = (() => {
+    try {
+      return localStorage.getItem(`trailhunt.pollsSeen.${slug}`);
+    } catch {
+      return null;
+    }
+  })();
+  const newestPollAt = summary.data?.newest_poll_at ?? null;
+  const hasNewPolls = Boolean(
+    newestPollAt && (!pollsSeenAt || new Date(newestPollAt) > new Date(pollsSeenAt)),
+  );
+  const openPolls = hasNewPolls ? summary.data?.open_polls ?? 0 : 0;
 
   return (
     <Shell className="flex flex-col gap-6">
@@ -273,22 +289,27 @@ function HighlightsCarousel({ highlights }: { highlights: api.TripHighlight[] })
 }
 
 export function TrekOverview() {
-  const { trek } = useWorkspace();
+  const { trek, slug } = useWorkspace();
+
+  const announcements = useQuery({
+    queryKey: ["announcements", slug],
+    queryFn: () => api.listAnnouncements(slug, 1),
+  });
 
   return (
     <div className="flex flex-col gap-6">
       {trek.highlights.length > 0 ? <HighlightsCarousel highlights={trek.highlights} /> : null}
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4">
         {[
           { label: "Itinerary days", value: trek.counts.days },
           { label: "Shared items", value: trek.counts.general_items },
           { label: "Questions", value: trek.counts.questions },
           { label: "Expenses", value: trek.counts.expenses },
         ].map((stat) => (
-          <GlassCard key={stat.label} className="text-center">
-            <p className="tabular text-2xl font-bold text-ink">{stat.value}</p>
-            <p className="mt-1 text-[11px] font-semibold tracking-wide text-muted uppercase">{stat.label}</p>
+          <GlassCard key={stat.label} className="px-2 py-3 text-center sm:px-4 sm:py-4">
+            <p className="tabular text-xl font-bold text-ink sm:text-2xl">{stat.value}</p>
+            <p className="mt-1 text-[10px] font-semibold tracking-wide text-muted uppercase sm:text-[11px]">{stat.label}</p>
           </GlassCard>
         ))}
       </div>
@@ -297,6 +318,26 @@ export function TrekOverview() {
         <GlassCard>
           <SectionTitle icon={<Compass size={20} />}>About</SectionTitle>
           <p className="whitespace-pre-line text-[15px] leading-relaxed text-ink-2">{trek.description}</p>
+        </GlassCard>
+      ) : null}
+
+      {(announcements.data?.items.length ?? 0) > 0 ? (
+        <GlassCard>
+          <SectionTitle icon={<Megaphone size={20} />}>
+            <span className="text-lg">Announcements</span>
+          </SectionTitle>
+          <ul className="flex flex-col gap-3">
+            {announcements.data!.items.map((item) => (
+              <li key={item.id} className="flex items-start gap-3">
+                <Avatar name={item.author_name} url={item.author_avatar} size={30} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-ink">{item.author_name}</p>
+                  <p className="text-[15px] leading-relaxed text-ink-2">{item.body}</p>
+                  <p className="mt-0.5 text-xs text-muted">{formatDateTime(item.created_at)}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </GlassCard>
       ) : null}
 
@@ -350,33 +391,14 @@ export function TrekOverview() {
       </div>
 
       <GlassCard>
-        <SectionTitle icon={<Images size={20} />}>Trip highlights</SectionTitle>
+        <SectionTitle icon={<Images size={20} />}>
+          <span className="text-lg">Trip highlights</span>
+        </SectionTitle>
         {trek.highlights.length === 0 ? (
           <p className="text-sm text-muted">The host hasn't added highlight photos yet.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {trek.highlights.map((highlight) => (
-              <a
-                key={highlight.id}
-                href={highlight.image_url}
-                download
-                className="press group relative overflow-hidden rounded-xl border border-line"
-              >
-                <img
-                  src={highlight.image_url}
-                  alt={highlight.caption || "Trip highlight"}
-                  className="h-24 w-full object-cover transition-transform group-hover:scale-105"
-                />
-                {highlight.caption ? (
-                  <p className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-2 py-1 text-[10.5px] font-semibold text-white">
-                    {highlight.caption}
-                  </p>
-                ) : null}
-              </a>
-            ))}
-          </div>
+          <HighlightsGallery highlights={trek.highlights} />
         )}
-        <p className="mt-2 text-xs text-muted">Tap any image to download it.</p>
       </GlassCard>
 
       <GlassCard>
@@ -388,5 +410,139 @@ export function TrekOverview() {
         </p>
       </GlassCard>
     </div>
+  );
+}
+
+/** Highlights grid with a full-screen viewer (X to close, single download)
+ *  and a select mode for bulk downloads. */
+function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) {
+  const [viewing, setViewing] = useState<api.TripHighlight | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<number[]>([]);
+
+  const toggleSelected = (id: number) => {
+    setSelected((current) =>
+      current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
+    );
+  };
+
+  const downloadSelected = () => {
+    for (const id of selected) {
+      const highlight = highlights.find((entry) => entry.id === id);
+      if (!highlight) continue;
+      const anchor = document.createElement("a");
+      anchor.href = highlight.image_url;
+      anchor.download = highlight.caption || `highlight-${highlight.id}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    }
+  };
+
+  return (
+    <>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted">
+          {selectMode ? `${selected.length} selected — tap images to toggle` : "Tap an image to view it full-size."}
+        </p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectMode((mode) => !mode);
+              setSelected([]);
+            }}
+            className={`press rounded-full border px-3.5 py-1.5 text-[12.5px] font-semibold ${
+              selectMode ? "border-accent/40 bg-accent/15 text-accent" : "border-line bg-glass-2 text-ink-2 hover:text-ink"
+            }`}
+          >
+            {selectMode ? <X size={13} className="inline" /> : <CheckSquare size={13} className="inline" />}
+            {selectMode ? "Cancel selection" : "Select to download"}
+          </button>
+          {selectMode ? (
+            <button
+              type="button"
+              disabled={selected.length === 0}
+              onClick={downloadSelected}
+              className="press rounded-full border border-accent/40 bg-accent/15 px-3.5 py-1.5 text-[12.5px] font-semibold text-accent disabled:opacity-50"
+            >
+              <DownloadSimple size={13} className="inline" /> Download {selected.length ? `(${selected.length})` : "selected"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {highlights.map((highlight) => (
+          <button
+            key={highlight.id}
+            type="button"
+            onClick={() => (selectMode ? toggleSelected(highlight.id) : setViewing(highlight))}
+            className={`press relative overflow-hidden rounded-xl border ${
+              selected.includes(highlight.id) ? "border-accent ring-2 ring-accent/40" : "border-line"
+            }`}
+          >
+            <img
+              src={highlight.image_url}
+              alt={highlight.caption || "Trip highlight"}
+              className="h-28 w-full object-cover sm:h-32"
+            />
+            {highlight.caption ? (
+              <p className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-2 py-1 text-left text-[10.5px] font-semibold text-white">
+                {highlight.caption}
+              </p>
+            ) : null}
+            {selectMode && selected.includes(highlight.id) ? (
+              <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-black">
+                ✓
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+
+      {/* Full-screen viewer */}
+      {viewing ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Highlight viewer"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setViewing(null);
+          }}
+        >
+          <div className="relative max-h-full w-full max-w-3xl">
+            <img
+              src={viewing.image_url}
+              alt={viewing.caption || "Trip highlight"}
+              className="max-h-[80vh] w-full rounded-2xl object-contain"
+            />
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <p className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
+                {viewing.caption || "Trip highlight"}
+              </p>
+              <div className="flex shrink-0 gap-2">
+                <a
+                  href={viewing.image_url}
+                  download={viewing.caption || `highlight-${viewing.id}`}
+                  className="press flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-4 py-2 text-[13px] font-semibold text-white hover:bg-white/20"
+                >
+                  <DownloadSimple size={15} /> Download
+                </a>
+                <button
+                  type="button"
+                  aria-label="Close viewer"
+                  onClick={() => setViewing(null)}
+                  className="press flex size-10 items-center justify-center rounded-full border border-white/30 bg-white/10 text-white hover:bg-white/20"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }

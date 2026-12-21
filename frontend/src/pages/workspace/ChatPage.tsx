@@ -12,7 +12,7 @@ import { formatDate, formatDateTime } from "../../lib/format";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { useWorkspace } from "./TrekWorkspace";
-import { Avatar, Badge, Button, EmptyState, GlassCard, Input, Skeleton } from "../../components/ui";
+import { Avatar, Button, EmptyState, GlassCard, Input, Skeleton } from "../../components/ui";
 
 export function ChatPage() {
   const { trek, slug } = useWorkspace();
@@ -69,14 +69,26 @@ export function ChatPage() {
               onClick={() => setOpenWith(row.user.user_id)}
               className="press text-left"
             >
-              <GlassCard className="flex items-center gap-3">
+              <GlassCard
+                className={`flex items-center gap-3 ${row.unread > 0 ? "border-accent/40 ring-1 ring-accent/25" : ""}`}
+              >
                 <Avatar name={row.user.display_name} url={row.user.avatar_url} size={44} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <p className="truncate font-semibold text-ink">{row.user.display_name}</p>
-                    {row.unread > 0 ? <Badge tone="danger">+{row.unread}</Badge> : null}
+                    {row.unread > 0 ? (
+                      <span className="tabular rounded-full bg-danger/20 px-2 py-0.5 text-[10.5px] font-bold text-danger">
+                        +{row.unread} new
+                      </span>
+                    ) : null}
                   </div>
-                  <p className="truncate text-sm text-ink-2">{row.last_message || "Say hello 👋"}</p>
+                  <p className={`truncate text-sm ${row.unread > 0 ? "font-semibold text-ink" : "text-ink-2"}`}>
+                    {row.unread > 0 && row.last_message_from
+                      ? `New from ${row.last_message_from}: ${row.last_message}`
+                      : row.last_message
+                        ? `${row.last_message_from ? `${row.last_message_from}: ` : ""}${row.last_message}`
+                        : "Say hello 👋"}
+                  </p>
                   {row.last_message_at ? (
                     <p className="text-xs text-muted">{formatDate(row.last_message_at)}</p>
                   ) : null}
@@ -95,6 +107,7 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
   const toast = useToast();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState("");
+  const [replyTo, setReplyTo] = useState<interactions.DirectMessage | null>(null);
 
   const thread = useQuery({
     queryKey: ["thread", slug, partnerId],
@@ -108,9 +121,11 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
   }, [thread.data?.items.length]);
 
   const send = useMutation({
-    mutationFn: () => interactions.sendMessage(slug, partnerId, draft.trim()),
+    mutationFn: () =>
+      interactions.sendMessage(slug, partnerId, draft.trim(), replyTo?.id ?? undefined),
     onSuccess: () => {
       setDraft("");
+      setReplyTo(null);
       void queryClient.invalidateQueries({ queryKey: ["thread", slug, partnerId] });
       void queryClient.invalidateQueries({ queryKey: ["conversations", slug] });
     },
@@ -152,10 +167,23 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
                   }`}
                 >
                   {mine ? null : <p className="mb-0.5 text-[11px] font-semibold text-accent">{message.sender.display_name}</p>}
+                  {message.reply_preview ? (
+                    <p className="mb-1.5 rounded-lg border-l-2 border-accent/50 bg-black/10 px-2.5 py-1 text-[12px] text-muted">
+                      ↩ {message.reply_preview.sender}: {message.reply_preview.body}
+                    </p>
+                  ) : null}
                   <p className="whitespace-pre-line">{message.body}</p>
                   <p className="mt-1 text-right text-[10.5px] text-muted">{formatDateTime(message.created_at)}</p>
                 </div>
-                <div className="mt-1">
+                <div className="mt-1 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Reply to this message"
+                    onClick={() => setReplyTo(message)}
+                    className="press rounded-full border border-line bg-glass-2 px-2.5 py-0.5 text-[11px] font-semibold text-muted hover:text-ink"
+                  >
+                    ↩ Reply
+                  </button>
                   <EmojiRow
                     slug={slug}
                     messageId={message.id}
@@ -170,17 +198,36 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
         <div ref={messagesEndRef} />
       </div>
 
+      {replyTo ? (
+        <div className="flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-[12px]">
+          <span className="min-w-0 flex-1 truncate text-ink-2">
+            ↩ Replying to <span className="font-semibold text-ink">{replyTo.sender.display_name}:</span>{" "}
+            {replyTo.body.slice(0, 80)}
+          </span>
+          <button
+            type="button"
+            aria-label="Cancel reply"
+            onClick={() => setReplyTo(null)}
+            className="press shrink-0 font-semibold text-muted hover:text-ink"
+          >
+            cancel
+          </button>
+        </div>
+      ) : null}
+
       <div className="flex items-end gap-2 border-t border-line pt-3">
         <Input
           label=""
           aria-label="Message"
-          placeholder="Write a private message…"
+          placeholder={`Write a private message… (Enter for a new line${replyTo ? " · replying" : ""})`}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && draft.trim()) {
+            // Enter always inserts a newline — sending is the Send button's job
+            // (works the same way on mobile keyboards).
+            if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
               event.preventDefault();
-              send.mutate();
+              setDraft((current) => `${current}\n`);
             }
           }}
           className="flex-1"

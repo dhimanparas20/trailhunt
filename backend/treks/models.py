@@ -212,6 +212,8 @@ class JoinRequest(models.Model):
     trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="join_requests")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="join_requests")
     message = models.TextField(blank=True, help_text="Note from the participant to the host")
+    # Optional participant consent: share profile fitness/medical details with hosts.
+    share_health_info = models.BooleanField(default=False)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
     decided_note = models.CharField(
         max_length=240, blank=True, help_text="Optional note from the host when deciding"
@@ -286,7 +288,7 @@ class TripHighlight(models.Model):
     on the public preview page.
     """
 
-    MAX_COUNT = 5
+    MAX_COUNT = 7
     MAX_IMAGE_BYTES = 50 * 1024 * 1024  # 50 MB
 
     trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="highlights")

@@ -192,6 +192,8 @@ export function listPublicTreks(params: {
   difficulty?: string;
   status?: string;
   state?: string;
+  kind?: string;
+  trip_type?: string;
   min_cost?: string;
   max_cost?: string;
   hide_completed?: boolean;
@@ -270,6 +272,7 @@ export function getTrekSummary(slug: string) {
   return api<{
     unread_messages: number;
     open_polls: number;
+    newest_poll_at: string | null;
     pending_requests?: number;
   }>(`/api/v1/treks/${slug}/summary/`);
 }
@@ -309,6 +312,7 @@ export interface JoinRequest {
   display_name: string;
   avatar_url: string | null;
   message: string;
+  share_health_info: boolean;
   status: "PENDING" | "WAITLISTED" | "APPROVED" | "REJECTED";
   decided_note: string;
   created_at: string;
@@ -317,8 +321,11 @@ export interface JoinRequest {
   trek_slug: string;
 }
 
-export function requestJoin(slug: string, message: string) {
-  return api<JoinRequest>("/api/v1/join-requests/", { method: "POST", body: { trek: slug, message } });
+export function requestJoin(slug: string, message: string, shareHealthInfo = false) {
+  return api<JoinRequest>("/api/v1/join-requests/", {
+    method: "POST",
+    body: { trek: slug, message, share_health_info: shareHealthInfo },
+  });
 }
 
 export function listJoinRequests(slug: string) {

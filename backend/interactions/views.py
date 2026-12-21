@@ -70,6 +70,8 @@ class PollViewSet(ModelViewSet):
                 created_by=request.user,
                 question=serializer.validated_data["question"].strip(),
                 allow_multiple=serializer.validated_data["allow_multiple"],
+                is_anonymous=serializer.validated_data["is_anonymous"],
+                closes_at=serializer.validated_data.get("closes_at"),
             )
             for order, text in enumerate(serializer.validated_data["options"]):
                 PollOption.objects.create(poll=poll, text=text, sort_order=order)
@@ -92,7 +94,7 @@ class PollViewSet(ModelViewSet):
         """POST {option_ids: [..]} — replaces my votes on this poll."""
         poll = self.get_object()
         _member(request.user, poll.trek.slug)
-        if poll.closed:
+        if poll.is_effectively_closed:
             raise exceptions.ValidationError({"closed": "This poll is closed."})
         serializer = VoteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -114,7 +116,20 @@ class PollViewSet(ModelViewSet):
         if not (request.user.is_superuser or poll.created_by_id == request.user.pk or _is_host(request.user, poll.trek.slug)):
             raise exceptions.PermissionDenied("Only the creator or a host can close this poll.")
         poll.closed = True
-        poll.save(update_fields=["closed"])
+        poll.closes_at = None
+        poll.save(update_fields=["closed", "closes_at"])
+        return Response(PollSerializer(poll, context={"request": request}).data)
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def reopen(self, request, **kwargs):
+        """POST — creator/hosts reopen a closed poll (clears any deadline)."""
+        poll = self.get_object()
+        if not (request.user.is_superuser or poll.created_by_id == request.user.pk or _is_host(request.user, poll.trek.slug)):
+            raise exceptions.PermissionDenied("Only the creator or a host can reopen this poll.")
+        poll.closed = False
+        poll.closes_at = None
+        poll.save(update_fields=["closed", "closes_at"])
         return Response(PollSerializer(poll, context={"request": request}).data)
 
 
@@ -156,6 +171,7 @@ def conversations_view(request, trek_slug: str):
                 "user": partner.user,
                 "unread": unread,
                 "last_message": (last.body[:80] if last else ""),
+                "last_message_from": (last.sender.display_name.split(" ")[0] if last else ""),
                 "last_message_at": (last.created_at if last else None),
             }
         )
@@ -184,8 +200,18 @@ def thread_view(request, trek_slug: str, user_pk: int):
         body = str(request.data.get("body", "")).strip()
         if not body or len(body) > 1000:
             raise exceptions.ValidationError({"body": "Write something (up to 1000 characters)."})
+        reply_to_id = request.data.get("reply_to")
+        reply_to = None
+        if reply_to_id is not None:
+            reply_to = get_object_or_404(
+                DirectMessage, trek=trek, pk=int(reply_to_id)
+            )
         message = DirectMessage.objects.create(
-            trek=trek, sender=request.user, recipient=partner_membership.user, body=body
+            trek=trek,
+            sender=request.user,
+            recipient=partner_membership.user,
+            body=body,
+            reply_to=reply_to,
         )
         return Response(
             DirectMessageSerializer(message, context={"request": request}).data,
@@ -221,7 +247,13 @@ def toggle_reaction(request, trek_slug: str):
     target_model = Reply if serializer.validated_data["target"] == "reply" else DirectMessage
     content_type = ContentType.objects.get_for_model(target_model)
     target = get_object_or_404(target_model, pk=serializer.validated_data["id"])
-    if getattr(target, "trek_id", None) != trek.pk:
+    # Replies reach their trek through the question; DMs carry it directly.
+    target_trek_id = (
+        target.question.trek_id
+        if target_model is Reply
+        else target.trek_id
+    )
+    if target_trek_id != trek.pk:
         raise exceptions.ValidationError({"id": "That object belongs to a different trip."})
     reaction, created = Reaction.objects.get_or_create(
         trek=trek,

@@ -388,6 +388,7 @@ class JoinRequestSerializer(serializers.ModelSerializer):
             "display_name",
             "avatar_url",
             "message",
+            "share_health_info",
             "status",
             "decided_note",
             "created_at",

@@ -1,0 +1,20 @@
+bugfix wave 2 + landing revamp: 3D hero, poll controls, chat replies, join consent, theme colors
+
+- fix: Q&A reactions 400 (reply trek resolution), announcements missing from
+  workspace overview, light-theme hero text, itinerary markdown contrast,
+  mobile stat card sprawl
+- browse: Type filter (trek shows difficulty, trip shows trip type)
+- polls: anonymous voting, auto-close deadline, reopen, creator-only
+  close/delete buttons hidden for other members, badge clears after visit
+- chat: reply-to with quoted preview, Enter = newline and Send button sends,
+  unread rows show who the new message is from
+- highlights: full-screen viewer with close + download, select-many bulk
+  download, limit raised to 7
+- checklist: private items get tick + strikethrough; hosts can edit shared
+  items and personal templates inline
+- join requests: optional fitness/medical sharing consent in the confirmation
+  modal, shown on the host's request cards
+- profile settings: 10-color accent picker (browser-local), applied site-wide
+- landing: pointer-parallax 3D night scene (aurora, drawn trail line,
+  floating glass stat chips), 3D tilt trip cards, staggered entrances
+- e2e timeout bumped to 45s for cold-start load; 73 backend tests, 5 specs green

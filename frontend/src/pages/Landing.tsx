@@ -1,6 +1,7 @@
-/** Landing: a mountain-themed hero + live upcoming trips + how it works. */
+/** Landing: a 3D parallax hero + live upcoming trips (tilt cards) + how it works. */
 
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -127,21 +128,71 @@ export function TrekCard({ trek }: { trek: api.TrekPublic }) {
 
 /* --------------------------------- Hero ----------------------------------- */
 
+/** Pointer-parallax state for the 3D scene (disabled on touch). */
+function usePointerParallax() {
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  useEffect(() => {
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+    let frame = 0;
+    const handler = (event: PointerEvent) => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        const x = (event.clientX / window.innerWidth - 0.5) * 2;
+        const y = (event.clientY / window.innerHeight - 0.5) * 2;
+        setOffset({ x, y });
+        frame = 0;
+      });
+    };
+    window.addEventListener("pointermove", handler);
+    return () => {
+      window.removeEventListener("pointermove", handler);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+  return offset;
+}
+
 function Hero({ trekCount }: { trekCount: number }) {
+  const { x, y } = usePointerParallax();
+  const layer = (depth: number) => ({
+    transform: `translate3d(${x * depth}px, ${y * depth * 0.6}px, 0)`,
+  });
+
   return (
-    <section className="rise relative overflow-hidden rounded-3xl border border-line">
-      {/* Night sky gradient */}
+    <section
+      className="rise relative overflow-hidden rounded-3xl border border-line"
+      style={{ perspective: "900px" }}
+    >
+      {/* Night sky gradient — the hero keeps its own dark scene in both themes */}
       <div
         aria-hidden="true"
         className="absolute inset-0"
         style={{
           background:
-            "linear-gradient(180deg, rgb(7 9 14) 0%, rgb(10 20 26) 38%, rgb(13 42 46) 68%, rgb(7 9 14) 100%)",
+            "linear-gradient(180deg, rgb(4 8 13) 0%, rgb(8 24 30) 40%, rgb(12 44 46) 70%, rgb(5 9 14) 100%)",
         }}
       />
 
-      {/* Stars */}
-      <div aria-hidden="true" className="absolute inset-0">
+      {/* Aurora glows, drifting slowly */}
+      <div aria-hidden="true" className="th-scene-layer absolute inset-0" style={layer(6)}>
+        <div
+          className="absolute -top-32 left-[8%] h-80 w-[42rem] rounded-full opacity-30 blur-3xl"
+          style={{
+            background: "radial-gradient(closest-side, rgb(45 212 191 / 0.55), transparent)",
+            animation: "th-aurora 16s ease-in-out infinite",
+          }}
+        />
+        <div
+          className="absolute -top-20 right-[4%] h-72 w-[36rem] rounded-full opacity-20 blur-3xl"
+          style={{
+            background: "radial-gradient(closest-side, rgb(56 189 248 / 0.5), transparent)",
+            animation: "th-aurora 21s ease-in-out infinite reverse",
+          }}
+        />
+      </div>
+
+      {/* Stars, twinkling */}
+      <div aria-hidden="true" className="th-scene-layer absolute inset-0" style={layer(10)}>
         {[
           [8, 18], [16, 9], [24, 22], [31, 6], [41, 15], [52, 10], [63, 19], [71, 7],
           [78, 16], [86, 11], [93, 21], [12, 30], [48, 27], [68, 29], [88, 31], [27, 13],
@@ -149,74 +200,130 @@ function Hero({ trekCount }: { trekCount: number }) {
         ].map(([left, top], index) => (
           <span
             key={index}
-            className="absolute rounded-full bg-white/70"
+            className="absolute rounded-full bg-white/80"
             style={{
               left: `${left}%`,
               top: `${top}%`,
               width: index % 4 === 0 ? 2.5 : 1.5,
               height: index % 4 === 0 ? 2.5 : 1.5,
-              opacity: 0.25 + (index % 5) * 0.13,
+              animation: `th-twinkle ${2.4 + (index % 5) * 0.8}s ease-in-out ${index * 0.17}s infinite`,
             }}
           />
         ))}
       </div>
 
-      {/* Moon */}
+      {/* Moon with a soft halo */}
       <div
         aria-hidden="true"
-        className="absolute right-[12%] top-[12%] size-16 rounded-full sm:size-20"
-        style={{
-          background: "radial-gradient(circle at 35% 35%, #eef7f5, #b9e6df 55%, #7fc9c0)",
-          boxShadow: "0 0 60px 20px rgb(45 212 191 / 0.25)",
-        }}
-      />
+        className="th-scene-layer absolute right-[10%] top-[10%] size-16 sm:size-20"
+        style={{ ...layer(18), animation: "th-float 9s ease-in-out infinite" }}
+      >
+        <div
+          className="size-full rounded-full"
+          style={{
+            background: "radial-gradient(circle at 35% 35%, #eef7f5, #b9e6df 55%, #7fc9c0)",
+            boxShadow: "0 0 70px 22px rgb(45 212 191 / 0.28)",
+          }}
+        />
+      </div>
+
+      {/* The trail: a glowing route that draws itself to a destination pin */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 800 240"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-x-0 bottom-[18%] h-[36%] w-full"
+      >
+        <path
+          d="M-20 210 C 140 190, 180 120, 290 140 S 420 200, 520 130 S 650 70, 760 84"
+          fill="none"
+          stroke="rgb(45 212 191 / 0.85)"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeDasharray="620"
+          style={{ animation: "th-draw 3.2s cubic-bezier(0.4, 0, 0.2, 1) 0.4s both" }}
+        />
+        <path
+          d="M-20 210 C 140 190, 180 120, 290 140 S 420 200, 520 130 S 650 70, 760 84"
+          fill="none"
+          stroke="rgb(45 212 191 / 0.18)"
+          strokeWidth="7"
+          strokeLinecap="round"
+          strokeDasharray="620"
+          style={{ animation: "th-draw 3.2s cubic-bezier(0.4, 0, 0.2, 1) 0.4s both" }}
+        />
+      </svg>
+      {/* Destination pin, pulsing at the trail's end */}
+      <div
+        aria-hidden="true"
+        className="absolute bottom-[38%] left-[92%] hidden sm:block"
+        style={{ transform: "translate3d(0,0,0)" }}
+      >
+        <span
+          className="block size-3 rounded-full bg-accent"
+          style={{ boxShadow: "0 0 22px 8px rgb(45 212 191 / 0.55)", animation: "th-glow 2.2s ease-in-out infinite" }}
+        />
+      </div>
 
       {/* Far ridge */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 800 260"
-        preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[46%] w-full"
-      >
-        <path
-          d="M0 260 L70 180 L130 210 L210 120 L280 200 L350 90 L420 190 L500 130 L560 200 L650 100 L720 190 L800 150 L800 260 Z"
-          fill="rgb(13 148 136 / 0.22)"
-        />
-        {/* Snow caps on the far ridge */}
-        <path d="M210 120 L224 138 L218 142 L196 134 Z" fill="rgb(238 241 247 / 0.28)" />
-        <path d="M350 90 L366 112 L357 117 L330 108 Z" fill="rgb(238 241 247 / 0.32)" />
-        <path d="M650 100 L664 120 L655 124 L634 116 Z" fill="rgb(238 241 247 / 0.25)" />
-      </svg>
+      <div aria-hidden="true" className="th-scene-layer absolute inset-0" style={layer(14)}>
+        <svg
+          viewBox="0 0 800 260"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[46%] w-full"
+        >
+          <path
+            d="M0 260 L70 180 L130 210 L210 120 L280 200 L350 90 L420 190 L500 130 L560 200 L650 100 L720 190 L800 150 L800 260 Z"
+            fill="rgb(13 148 136 / 0.22)"
+          />
+          <path d="M210 120 L224 138 L218 142 L196 134 Z" fill="rgb(238 241 247 / 0.28)" />
+          <path d="M350 90 L366 112 L357 117 L330 108 Z" fill="rgb(238 241 247 / 0.32)" />
+          <path d="M650 100 L664 120 L655 124 L634 116 Z" fill="rgb(238 241 247 / 0.25)" />
+        </svg>
+      </div>
 
       {/* Near ridge (dark, solid) */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 800 200"
-        preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[30%] w-full"
-      >
-        <path
-          d="M0 200 L90 140 L170 170 L250 110 L330 180 L420 130 L500 185 L580 145 L660 180 L740 150 L800 200 L800 200 Z"
-          fill="rgb(7 9 14 / 0.92)"
-        />
-      </svg>
+      <div aria-hidden="true" className="th-scene-layer absolute inset-0" style={layer(26)}>
+        <svg
+          viewBox="0 0 800 200"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[30%] w-full"
+        >
+          <path
+            d="M0 200 L90 140 L170 170 L250 110 L330 180 L420 130 L500 185 L580 145 L660 180 L740 150 L800 200 L800 200 Z"
+            fill="rgb(5 8 13 / 0.94)"
+          />
+        </svg>
+      </div>
 
       <div className="relative px-6 pt-16 pb-32 text-center sm:px-12 sm:pt-24 sm:pb-40">
-        <p className="text-xs font-semibold tracking-[0.22em] text-accent uppercase">
-          <span className="inline-flex items-center gap-2">
-            <Mountains size={14} weight="fill" /> TrailHunt
-          </span>
+        <p
+          className="inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold tracking-[0.22em] uppercase"
+          style={{ borderColor: "rgb(45 212 191 / 0.35)", background: "rgb(45 212 191 / 0.08)", color: "#7ee8dc" }}
+        >
+          <Mountains size={14} weight="fill" /> TrailHunt
         </p>
-        <h1 className="mx-auto mt-4 max-w-2xl text-[clamp(2.2rem,6.5vw,3.9rem)] leading-[1.06] font-bold tracking-tight text-ink">
+        {/* Hero copy uses fixed light colors: the scene stays dark in both themes. */}
+        <h1
+          className="mx-auto mt-5 max-w-2xl text-[clamp(2.2rem,6.5vw,3.9rem)] leading-[1.06] font-bold tracking-tight"
+          style={{ color: "#eef1f7", textShadow: "0 4px 30px rgb(4 8 13 / 0.8)" }}
+        >
           The hunt starts
           <br />
-          <span className="bg-linear-to-r from-accent via-info to-accent bg-clip-text text-transparent">
+          <span
+            className="bg-clip-text text-transparent"
+            style={{
+              backgroundImage: "linear-gradient(90deg, #2dd4bf, #38bdf8, #a3e635, #2dd4bf)",
+              backgroundSize: "220% 100%",
+              animation: "th-aurora 9s ease-in-out infinite",
+            }}
+          >
             long before the trail.
           </span>
         </h1>
-        <p className="mx-auto mt-5 max-w-xl text-[15px] leading-relaxed text-ink-2">
+        <p className="mx-auto mt-5 max-w-xl text-[15px] leading-relaxed" style={{ color: "#b6bdcd" }}>
           Hosts drop the plan, the packing list, the crew links — participants catch it, pack
-          from it, and come back with expenses already split. Hunt your next trail, or leave
+          from it, and come back with expenses already split. Hunt your next adventure, or leave
           one for the next crew.
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -228,7 +335,47 @@ function Hero({ trekCount }: { trekCount: number }) {
           <AnonymousHint />
         </div>
 
-        <p className="mt-10 text-xs tracking-wide text-muted">
+        {/* Floating glass stat chips — 3D-flavoured depth over the scene */}
+        <div className="pointer-events-none absolute inset-0 hidden lg:block" aria-hidden="true">
+          <div
+            className="th-scene-layer absolute top-[22%] left-[6%] rounded-2xl border px-4 py-3 text-left backdrop-blur-xl"
+            style={{
+              ...layer(40),
+              borderColor: "rgb(45 212 191 / 0.25)",
+              background: "rgb(10 16 24 / 0.55)",
+              animation: "th-float 7s ease-in-out infinite",
+            }}
+          >
+            <p className="tabular text-xl font-bold text-[#7ee8dc]">{trekCount || "—"}</p>
+            <p className="text-[11px] font-semibold tracking-wide text-[#8fa0b5] uppercase">trips live now</p>
+          </div>
+          <div
+            className="th-scene-layer absolute top-[48%] right-[7%] rounded-2xl border px-4 py-3 text-left backdrop-blur-xl"
+            style={{
+              ...layer(54),
+              borderColor: "rgb(56 189 248 / 0.22)",
+              background: "rgb(10 16 24 / 0.55)",
+              animation: "th-float 8.5s ease-in-out 0.8s infinite",
+            }}
+          >
+            <p className="tabular text-xl font-bold text-[#9bd7f8]">₹ split</p>
+            <p className="text-[11px] font-semibold tracking-wide text-[#8fa0b5] uppercase">expenses, sorted</p>
+          </div>
+          <div
+            className="th-scene-layer absolute bottom-[30%] left-[12%] rounded-2xl border px-4 py-3 text-left backdrop-blur-xl"
+            style={{
+              ...layer(32),
+              borderColor: "rgb(163 230 99 / 0.18)",
+              background: "rgb(10 16 24 / 0.55)",
+              animation: "th-float 9.5s ease-in-out 1.6s infinite",
+            }}
+          >
+            <p className="text-xl font-bold text-[#c4e98a]">⚡ polls · chat</p>
+            <p className="text-[11px] font-semibold tracking-wide text-[#8fa0b5] uppercase">crew decisions</p>
+          </div>
+        </div>
+
+        <p className="mt-10 text-xs tracking-wide" style={{ color: "#7f879b" }}>
           {trekCount > 0
             ? `${trekCount} ${trekCount === 1 ? "trip" : "trips"} listed right now — public ones here, more behind join links.`
             : "No trips listed yet — be the first to organize one."}
@@ -239,6 +386,40 @@ function Hero({ trekCount }: { trekCount: number }) {
 }
 
 /* ------------------------------ How it works ------------------------------- */
+
+/** 3D tilt wrapper: perspective + rotateX/Y following the pointer. */
+function TiltCard({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  const onMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const card = ref.current;
+    if (!card || event.pointerType === "touch") return;
+    const rect = card.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width - 0.5;
+    const y = (event.clientY - rect.top) / rect.height - 0.5;
+    card.style.transform = `perspective(800px) rotateX(${(-y * 7).toFixed(2)}deg) rotateY(${(x * 9).toFixed(2)}deg) translateY(-4px)`;
+    card.style.setProperty("--shine-x", `${(x + 0.5) * 100}%`);
+  };
+  const onLeave = () => {
+    const card = ref.current;
+    if (!card) return;
+    card.style.transform = "perspective(800px) rotateX(0deg) rotateY(0deg)";
+  };
+
+  return (
+    <div className="rise" style={{ animationDelay: `${delay}ms` }}>
+      <div
+        ref={ref}
+        onPointerMove={onMove}
+        onPointerLeave={onLeave}
+        className="th-tilt relative h-full [&>*]:h-full"
+        style={{ ["--shine-x" as string]: "50%" }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
 
 const STEPS = [
   {
@@ -301,8 +482,10 @@ export function Landing() {
           />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {featured.map((trek) => (
-              <TrekCard key={trek.slug} trek={trek} />
+            {featured.map((trek, index) => (
+              <TiltCard key={trek.slug} delay={index * 90}>
+                <TrekCard trek={trek} />
+              </TiltCard>
             ))}
           </div>
         )}

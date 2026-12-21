@@ -235,7 +235,12 @@ export function ChecklistPage() {
         </ul>
       )}
 
-      <PrivateItems slug={slug} items={myPrivate} onChanged={refreshPersonal} />
+      <PrivateItems
+        slug={slug}
+        items={myPrivate}
+        checkedMap={Object.fromEntries(flatItems.map((item) => [item.id, item.checked]))}
+        onChanged={refreshPersonal}
+      />
 
       {sharedItems.length > 0 ? (
         <section>
@@ -287,10 +292,12 @@ export function ChecklistPage() {
 function PrivateItems({
   slug,
   items,
+  checkedMap,
   onChanged,
 }: {
   slug: string;
   items: PersonalItem[];
+  checkedMap: Record<number, boolean>;
   onChanged: () => void;
 }) {
   const toast = useToast();
@@ -328,6 +335,13 @@ function PrivateItems({
       onChanged();
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the item."),
+  });
+
+  const tick = useMutation({
+    mutationFn: ({ id, checked }: { id: number; checked: boolean }) =>
+      content.toggleChecklistItem(slug, id, checked),
+    onSuccess: onChanged,
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the item."),
   });
 
   const startEdit = (item: PersonalItem) => {
@@ -409,31 +423,50 @@ function PrivateItems({
         <p className="text-sm text-muted">No private items yet — add anything the host's list doesn't cover.</p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {items.map((item) => (
-            <li key={item.id} className="flex items-center gap-3 rounded-xl border border-dashed border-line bg-glass-2 px-4 py-3">
-              <span className="flex-1 text-[15px] text-ink">
-                {item.name}
-                {item.notes ? <span className="ml-2 text-xs text-muted">{item.notes}</span> : null}
-              </span>
-              <Badge tone="muted">{categoryLabel(item.category)}</Badge>
-              <button
-                type="button"
-                aria-label={`Edit ${item.name}`}
-                onClick={() => startEdit(item)}
-                className="press rounded-lg p-1.5 text-muted hover:text-ink"
+          {items.map((item) => {
+            const checked = checkedMap[item.id] ?? false;
+            return (
+              <li
+                key={item.id}
+                className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${
+                  checked ? "border-on/30 bg-on/10" : "border-dashed border-line bg-glass-2"
+                }`}
               >
-                <PencilSimple size={15} />
-              </button>
-              <button
-                type="button"
-                aria-label={`Remove ${item.name}`}
-                onClick={() => remove.mutate(item.id)}
-                className="press rounded-lg p-1.5 text-muted hover:text-danger"
-              >
-                <TrashSimple size={15} />
-              </button>
-            </li>
-          ))}
+                <button
+                  type="button"
+                  aria-label={checked ? `Unpack ${item.name}` : `Pack ${item.name}`}
+                  aria-pressed={checked}
+                  onClick={() => tick.mutate({ id: item.id, checked: !checked })}
+                  className={`press flex size-6 shrink-0 items-center justify-center rounded-full border ${
+                    checked ? "border-on bg-on/20 text-on" : "border-line-strong text-muted hover:text-ink"
+                  }`}
+                >
+                  {checked ? <CheckCircle size={16} weight="fill" /> : <Circle size={13} />}
+                </button>
+                <span className={`flex-1 text-[15px] ${checked ? "text-muted line-through" : "text-ink"}`}>
+                  {item.name}
+                  {item.notes ? <span className="ml-2 text-xs text-muted">{item.notes}</span> : null}
+                </span>
+                <Badge tone="muted">{categoryLabel(item.category)}</Badge>
+                <button
+                  type="button"
+                  aria-label={`Edit ${item.name}`}
+                  onClick={() => startEdit(item)}
+                  className="press rounded-lg p-1.5 text-muted hover:text-ink"
+                >
+                  <PencilSimple size={15} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove ${item.name}`}
+                  onClick={() => remove.mutate(item.id)}
+                  className="press rounded-lg p-1.5 text-muted hover:text-danger"
+                >
+                  <TrashSimple size={15} />
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

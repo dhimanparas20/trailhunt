@@ -192,3 +192,81 @@
     transform: none;
   }
 }
+
+/* ── Landing scene: 3D parallax hero + ambient motion ─────────────────── */
+
+@keyframes th-float {
+  0%,
+  100% {
+    transform: translate3d(0, -6px, 0);
+  }
+  50% {
+    transform: translate3d(0, 8px, 0);
+  }
+}
+
+@keyframes th-twinkle {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes th-aurora {
+  0% {
+    transform: translate3d(-6%, -3%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(5%, 4%, 0) scale(1.12);
+  }
+  100% {
+    transform: translate3d(-6%, -3%, 0) scale(1);
+  }
+}
+
+@keyframes th-draw {
+  from {
+    stroke-dashoffset: 620;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes th-glow {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+.th-scene-layer {
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  will-change: transform;
+}
+
+.th-tilt {
+  transform-style: preserve-3d;
+  transition: transform 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .th-scene-layer,
+  .th-tilt {
+    transition: none !important;
+    transform: none !important;
+  }
+
+  [class*="th-"],
+  .rise {
+    animation: none !important;
+  }
+}

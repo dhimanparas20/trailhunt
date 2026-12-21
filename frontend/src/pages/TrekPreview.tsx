@@ -44,6 +44,7 @@ export function TrekPreview() {
   const [message, setMessage] = useState("");
   const [tab, setTab] = useState<PreviewTab>("overview");
   const [confirmJoin, setConfirmJoin] = useState(false);
+  const [shareHealth, setShareHealth] = useState(false);
 
   const { data: trek, isLoading } = useQuery({
     queryKey: ["public-trek", slug],
@@ -51,10 +52,11 @@ export function TrekPreview() {
   });
 
   const joinRequest = useMutation({
-    mutationFn: () => api.requestJoin(slug, message.trim()),
+    mutationFn: () => api.requestJoin(slug, message.trim(), shareHealth),
     onSuccess: () => {
       toast.success("Join request sent — the organizers will review it.");
       setConfirmJoin(false);
+      setShareHealth(false);
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not send the request."),
   });
@@ -333,6 +335,24 @@ export function TrekPreview() {
               Verify <span className="font-semibold text-ink">{trek.host_name}</span> over a call or video chat before
               sharing any money, documents or personal details.
             </p>
+
+            {/* Optional consent: the host may see my fitness/medical profile. */}
+            <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-glass-2 p-3">
+              <input
+                type="checkbox"
+                checked={shareHealth}
+                onChange={(event) => setShareHealth(event.target.checked)}
+                className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]"
+              />
+              <span className="text-sm text-ink-2">
+                Share my fitness & medical details with the host
+                <span className="mt-0.5 block text-xs text-muted">
+                  Optional and off by default — your trekking experience, fitness ratings and medical notes (from your
+                  profile) go to this host only if you tick this. Nothing is shared otherwise.
+                </span>
+              </span>
+            </label>
+
             <div className="mt-5 flex gap-3">
               <Button full onClick={() => setConfirmJoin(false)}>
                 Not yet

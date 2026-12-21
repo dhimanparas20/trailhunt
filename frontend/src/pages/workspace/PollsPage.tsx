@@ -1,26 +1,38 @@
 /**
- * Polls: WhatsApp-style group polls. Any member creates one; single or
- * multi choice; live per-option voter lists.
+ * Polls: WhatsApp-style group polls. Any member creates one; only the
+ * creator (and hosts) can close/reopen/delete. Anonymous polls show counts
+ * only; polls can auto-close at a chosen time.
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { ChartBar, CheckCircle, Plus, TrashSimple, X } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import { ChartBar, CheckCircle, Clock, Lock, Plus, TrashSimple, X } from "@phosphor-icons/react";
 
 import * as interactions from "../../api/interactions";
 import { ApiError } from "../../api/client";
 import { formatDateTime } from "../../lib/format";
 import { useToast } from "../../components/Toast";
 import { useWorkspace } from "./TrekWorkspace";
-import { Avatar, Badge, Button, EmptyState, GlassCard, Input, SectionTitle, Skeleton } from "../../components/ui";
+import { Avatar, Badge, Button, EmptyState, GlassCard, Input, SectionTitle, Skeleton, Textarea } from "../../components/ui";
 
 export function PollsPage() {
-  const { slug } = useWorkspace();
+  const { slug, trek } = useWorkspace();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
 
   const polls = useQuery({ queryKey: ["polls", slug], queryFn: () => interactions.listPolls(slug) });
+
+  // Visiting the page clears the tab badge (per browser).
+  useEffect(() => {
+    try {
+      localStorage.setItem(`trailhunt.pollsSeen.${slug}`, new Date().toISOString());
+    } catch {
+      /* private mode — badge simply stays */
+    }
+    void queryClient.invalidateQueries({ queryKey: ["trek-summary", slug] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["polls", slug] });
@@ -35,6 +47,9 @@ export function PollsPage() {
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not delete the poll."),
   });
+
+  const canManage = (poll: interactions.Poll) =>
+    poll.is_mine || trek.is_host || trek.is_platform_admin;
 
   return (
     <div className="flex flex-col gap-5">
@@ -57,6 +72,7 @@ export function PollsPage() {
             key={poll.id}
             slug={slug}
             poll={poll}
+            canManage={canManage(poll)}
             onChanged={refresh}
             onDelete={() => remove.mutate(poll.id)}
           />
@@ -70,12 +86,24 @@ function CreatePoll({ slug, onDone }: { slug: string; onDone: () => void }) {
   const toast = useToast();
   const [question, setQuestion] = useState("");
   const [allowMultiple, setAllowMultiple] = useState(false);
+  const [isAnonymous, setIsAnonymous] = useState(false);
+  const [closesIn, setClosesIn] = useState("");
   const [options, setOptions] = useState<string[]>(["", ""]);
 
   const create = useMutation({
     mutationFn: () => {
       const cleaned = options.map((option) => option.trim()).filter(Boolean);
-      return interactions.createPoll(slug, { question: question.trim(), options: cleaned, allow_multiple: allowMultiple });
+      let closes_at: string | null = null;
+      if (closesIn && Number(closesIn) > 0) {
+        closes_at = new Date(Date.now() + Number(closesIn) * 3600 * 1000).toISOString();
+      }
+      return interactions.createPoll(slug, {
+        question: question.trim(),
+        options: cleaned,
+        allow_multiple: allowMultiple,
+        is_anonymous: isAnonymous,
+        closes_at,
+      });
     },
     onSuccess: () => {
       toast.success("Poll created.");
@@ -89,8 +117,9 @@ function CreatePoll({ slug, onDone }: { slug: string; onDone: () => void }) {
   return (
     <GlassCard>
       <SectionTitle icon={<ChartBar size={20} />}>Create a poll</SectionTitle>
-      <Input
+      <Textarea
         label="Question"
+        rows={2}
         placeholder="Which café for the Day 2 breakfast?"
         value={question}
         onChange={(event) => setQuestion(event.target.value)}
@@ -130,15 +159,37 @@ function CreatePoll({ slug, onDone }: { slug: string; onDone: () => void }) {
           </button>
         ) : null}
       </div>
-      <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
-        <input
-          type="checkbox"
-          checked={allowMultiple}
-          onChange={(event) => setAllowMultiple(event.target.checked)}
-          className="size-4 accent-[var(--color-accent)]"
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+          <input
+            type="checkbox"
+            checked={allowMultiple}
+            onChange={(event) => setAllowMultiple(event.target.checked)}
+            className="size-4 accent-[var(--color-accent)]"
+          />
+          <span className="text-sm text-ink-2">Allow multiple selections</span>
+        </label>
+        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+          <input
+            type="checkbox"
+            checked={isAnonymous}
+            onChange={(event) => setIsAnonymous(event.target.checked)}
+            className="size-4 accent-[var(--color-accent)]"
+          />
+          <span className="flex items-center gap-1.5 text-sm text-ink-2">
+            <Lock size={13} className="text-muted" /> Anonymous votes (names hidden)
+          </span>
+        </label>
+        <Input
+          label="Auto-close after (hours, optional)"
+          type="number"
+          min="1"
+          placeholder="e.g. 24"
+          value={closesIn}
+          onChange={(event) => setClosesIn(event.target.value)}
+          className="sm:col-span-2"
         />
-        <span className="text-sm text-ink-2">Allow multiple selections (WhatsApp-style checkbox poll)</span>
-      </label>
+      </div>
       <div className="mt-4 flex justify-end">
         <Button
           variant="primary"
@@ -156,11 +207,13 @@ function CreatePoll({ slug, onDone }: { slug: string; onDone: () => void }) {
 function PollCard({
   slug,
   poll,
+  canManage,
   onChanged,
   onDelete,
 }: {
   slug: string;
   poll: interactions.Poll;
+  canManage: boolean;
   onChanged: () => void;
   onDelete: () => void;
 }) {
@@ -183,6 +236,15 @@ function PollCard({
       onChanged();
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not close the poll."),
+  });
+
+  const reopen = useMutation({
+    mutationFn: () => interactions.reopenPoll(slug, poll.id),
+    onSuccess: () => {
+      toast.success("Poll reopened.");
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not reopen the poll."),
   });
 
   const totalVotes = poll.options.reduce((sum, option) => sum + option.votes.length, 0);
@@ -209,18 +271,37 @@ function PollCard({
           <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
             {poll.created_by.display_name} · {formatDateTime(poll.created_at)} · {totalVotes} vote
             {totalVotes === 1 ? "" : "s"}
+            {poll.is_anonymous ? <Badge tone="muted">anonymous</Badge> : null}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {poll.closed ? <Badge tone="muted">Closed</Badge> : <Badge tone="accent">Open</Badge>}
-          {!poll.closed ? (
+          {poll.closed ? (
+            <>
+              <Badge tone="muted">Closed</Badge>
+              {canManage ? (
+                <Button className="min-h-8 px-3 text-[12px]" onClick={() => reopen.mutate()}>
+                  Reopen
+                </Button>
+              ) : null}
+            </>
+          ) : poll.closes_at ? (
+            <Badge tone="warn">
+              <Clock size={11} /> closes {formatDateTime(poll.closes_at)}
+            </Badge>
+          ) : (
+            <Badge tone="accent">Open</Badge>
+          )}
+          {/* Only the creator (or a host) ever sees these controls. */}
+          {!poll.closed && canManage ? (
             <Button className="min-h-8 px-3 text-[12px]" onClick={() => close.mutate()}>
               Close
             </Button>
           ) : null}
-          <Button variant="danger" className="min-h-8 px-2.5" aria-label="Delete poll" onClick={onDelete}>
-            <TrashSimple size={14} />
-          </Button>
+          {canManage ? (
+            <Button variant="danger" className="min-h-8 px-2.5" aria-label="Delete poll" onClick={onDelete}>
+              <TrashSimple size={14} />
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -251,12 +332,12 @@ function PollCard({
                 </span>
                 <span className="tabular shrink-0 text-[12px] font-semibold text-ink-2">{votes} · {percent}%</span>
               </span>
-              {option.votes.length > 0 ? (
+              {!poll.is_anonymous && option.votes.length > 0 ? (
                 <span className="relative mt-2 flex flex-wrap gap-1.5">
-                  {option.votes.slice(0, 8).map((voteRow) => (
-                    <span key={voteRow.user.user_id} className="flex items-center gap-1 rounded-full border border-line bg-glass-2 px-2 py-0.5 text-[10.5px] text-ink-2">
-                      <Avatar name={voteRow.user.display_name} url={voteRow.user.avatar_url} size={14} />
-                      {voteRow.user.display_name.split(" ")[0]}
+                  {option.votes.slice(0, 8).map((voteRow, index) => (
+                    <span key={index} className="flex items-center gap-1 rounded-full border border-line bg-glass-2 px-2 py-0.5 text-[10.5px] text-ink-2">
+                      <Avatar name={voteRow.user?.display_name ?? "?"} url={voteRow.user?.avatar_url ?? null} size={14} />
+                      {voteRow.user?.display_name.split(" ")[0] ?? "Anonymous"}
                     </span>
                   ))}
                   {option.votes.length > 8 ? <span className="text-[10.5px] text-muted">+{option.votes.length - 8} more</span> : null}
@@ -266,6 +347,9 @@ function PollCard({
           );
         })}
       </div>
+      {poll.is_anonymous ? (
+        <p className="mt-3 text-xs text-muted">🔒 Anonymous poll — only vote counts are shown, never who voted.</p>
+      ) : null}
     </GlassCard>
   );
 }
