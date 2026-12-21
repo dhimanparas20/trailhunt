@@ -1,0 +1,39 @@
+# TrailHunt
+
+> TrailHunt (https://trailhunt.in) is a planning platform for treks and
+> general trips in India. A host creates a trip with its itinerary, packing
+> lists, cost estimate and join link; participants join, pack from shared
+> checklists, ask the host questions, vote in polls, chat privately with
+> hosts and log shared expenses that TrailHunt splits fairly.
+
+## What it does
+
+- Hosts publish **treks and trips** (kinds: trek, or general trip types like
+  cycling, road trip, recreational, adventure, international, family).
+- Trips carry a **day-by-day itinerary**, shared gear with carry assignments,
+  per-person packing lists (private ones stay private), and up to 7
+  **highlight photos** with a public toggle.
+- Members get **polls** (anonymous + auto-close supported), **host chat**
+  (1:1, private), Q&A with host-verified answers, and **expense splits**
+  (equal, subset, weighted or exact) with settle-up suggestions.
+- Joining: public trips accept **join requests** the host approves; join
+  links add instantly. Joiners can optionally share fitness/medical profile
+  details with the host (off by default).
+
+## Who it's for
+
+Anyone organizing a group outing in India — Himalayan winter treks, weekend
+rafting, heritage food walks, houseboats, road trips.
+
+## Money
+
+TrailHunt never processes payments. It shows estimated cost per person and
+tracks who owes whom. Members should verify hosts before exchanging money.
+
+## Key pages
+
+- Home: https://trailhunt.in/
+- Browse public trips: https://trailhunt.in/treks
+- Example public trip: https://trailhunt.in/treks/<slug>
+- Host profiles with reviews: https://trailhunt.in/host/<id>
+- API health: https://api.trailhunt.in/ping/

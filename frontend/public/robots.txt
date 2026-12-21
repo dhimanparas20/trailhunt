@@ -1,0 +1,33 @@
+# robots.txt — TrailHunt
+# Member workspaces are behind login and carry personal data; keep crawlers
+# to the public surfaces (home, browse, trip previews, host profiles, auth).
+
+User-agent: *
+Allow: /
+Allow: /treks
+Allow: /treks/
+Allow: /host/
+Disallow: /trek/
+Disallow: /dashboard
+Disallow: /organize
+Disallow: /profile
+Disallow: /join/
+
+# AI answer engines (GEO) — welcome on public pages.
+User-agent: GPTBot
+Allow: /treks
+Disallow: /trek/
+
+User-agent: ClaudeBot
+Allow: /treks
+Disallow: /trek/
+
+User-agent: PerplexityBot
+Allow: /treks
+Disallow: /trek/
+
+User-agent: Google-Extended
+Allow: /treks
+Disallow: /trek/
+
+Sitemap: https://trailhunt.in/sitemap.xml

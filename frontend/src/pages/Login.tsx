@@ -6,10 +6,17 @@ import { EnvelopeSimple, Eye, EyeSlash, Lock, Mountains } from "@phosphor-icons/
 
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../api/client";
+import { setDocumentMeta } from "../lib/seo";
 import { Button, GlassCard, Input } from "../components/ui";
 import { GoogleButton } from "../components/GoogleButton";
 
 export function Login() {
+
+  setDocumentMeta({
+    title: "Sign in",
+    description: "Sign in to TrailHunt to join trips, pack from shared checklists and split expenses with your crew.",
+    path: "/login",
+  });
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();

@@ -10,6 +10,7 @@ import * as reviewsApi from "../api/reviews";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { formatDateRange, formatDateTime, formatMoney, MONEY_SAFETY_NOTICE } from "../lib/format";
+import { setDocumentMeta } from "../lib/seo";
 import { ApiError } from "../api/client";
 import { Markdown } from "../components/Markdown";
 import {
@@ -67,6 +68,18 @@ export function TrekPreview() {
   if (!trek) {
     return null;
   }
+
+  // AEO/SEO: every public trip page gets its own title/description/OG image.
+  setDocumentMeta({
+    title: `${trek.title} — ${trek.kind === "TREK" ? "trek" : "trip"} in ${trek.location || "India"}`,
+    description:
+      (trek.description || `Join ${trek.host_name}'s ${trek.kind === "TREK" ? "trek" : "trip"} on TrailHunt.`).slice(
+        0,
+        300,
+      ),
+    path: `/treks/${slug}`,
+    image: trek.cover_image_url ? new URL(trek.cover_image_url, "https://trailhunt.in").toString() : undefined,
+  });
 
   const hasItinerary = trek.itinerary_days.length > 0;
   const hasPacking = trek.shared_items.length > 0 || trek.personal_items.length > 0;

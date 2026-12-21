@@ -2,16 +2,17 @@
 
 > **Live home:** [trailhunt.in](https://trailhunt.in) · repo: [github.com/dhimanparas20/trailhunt](https://github.com/dhimanparas20/trailhunt) *(private)*
 
-General trekking portal — any host can post a trek, participants join via links or public
-requests, pack from smart checklists, ask questions, and split expenses fairly.
+Trip & trek planning platform — any host can post a **trek or a general trip**, participants
+join via links or public requests, pack from smart checklists, vote in polls, chat with hosts,
+and split expenses fairly.
 
-**Terms (whole codebase):** the platform owner is the **super admin**, the one hosting a trek
+**Terms (whole codebase):** the platform owner is the **super admin**, the one hosting a trip
 is its **host**, and joined users are **participants**.
 
 | Piece | Stack |
 |---|---|
 | BE | Django 6 + DRF + SimpleJWT (email login), Postgres, WhiteNoise / optional S3+CloudFront, no caching, DB-backed rate limiting |
-| FE | React 19 + Vite + TypeScript, Tailwind v4 (dark glass, teal accent), TanStack Query, react-hook-form, react-markdown, Phosphor icons |
+| FE | React 19 + Vite + TypeScript, Tailwind v4 (dark glass, hue-pickable accent), TanStack Query, react-hook-form, react-markdown, Phosphor icons |
 | Infra | Docker Compose (`be`, `fe`, `postgres`) — always via WSL docker, never Docker Desktop |
 
 ```
@@ -26,42 +27,58 @@ trailhunt/
 ```bash
 cd /mnt/d/0Coding/trailhunt
 docker compose up -d --build
-docker compose exec be python manage.py seed_treks --clear   # demo data
+docker compose exec be python manage.py seed_treks --clear   # minimal local demo data
+# richer demo data (8 users + 10 trips + polls/chat/highlights — same as prod):
+docker compose exec be python manage.py shell -c 'exec(open("/workspace/seed_prod_treks.py").read())'
 ```
 
 - FE: http://localhost:3000
 - BE API: http://localhost:8001 (`/ping/`, Swagger at `/api/docs/`)
+- E2E (Playwright, in-container): `docker compose exec fe sh -c "apk add socat chromium && (socat TCP-LISTEN:8001,fork,bind=127.0.0.1 TCP:be:8000 &) && npx playwright test"`
 - Django admin (super admin): http://localhost:8001/admin/ — includes the platform
-  analytics dashboard at **/admin/analytics/** (users, treks by status, signups chart,
-  pending join requests) and per-trek QR join codes.
+  analytics dashboard at **/admin/analytics/** (users, trips by status, signups chart,
+  pending join requests) and per-trip QR join codes.
 
-Demo logins (password `trailhunt123`): `admin@trailhunt.local` (super admin),
-`paras@example.com` (host), `rahul@example.com` / `meera@example.com` (participants),
-`dev@example.com` (pending join request).
+Rich-demo logins (password `TrailHunt@2026`): `paras@trailhunt.in` (hosts 3 trips),
+`meera@trailhunt.in` (host + poll/DM demos), `rahul@trailhunt.in` (co-host on Spiti),
+`dev@trailhunt.in` (on hold on Goa), plus kavya / sanjay / isha / arjun.
 
 ## What's inside
 
-**Public / before login:** landing with live trek cards (cover image or generated
-mountain placeholder), browse with search + filters + sort in the URL, trek preview,
-host profile pages (bio, public links — insta/YouTube/website/phone/WhatsApp, past
-treks, participant reviews with stars + photos).
+**Public / before login:** 3D parallax landing (night-mountain scene), browse with
+search + type filter (trek → difficulty, trip → trip type) + state/budget/sort in the
+URL, trip preview with Highlights / Itinerary / Packing / Reviews tabs, host profile
+pages (bio, public links, past trips, participant reviews with stars + photos). SEO/AEO/
+GEO baked in: JSON-LD (WebSite, Organization, FAQ), OG/Twitter cards, per-route titles,
+`robots.txt`, `sitemap.xml`, `llms.txt`.
 
 **Joining:** share a join code/QR (auto-join, capacity capped) or request publicly —
-hosts approve/reject **with a note**; full treks auto-waitlist and hosts approve when a
-seat frees.
+hosts approve/reject **with a note**; full trips auto-waitlist. A safety modal warns
+about advance payments before any join request, with an optional (off by default)
+consent to share fitness/medical profile details with the host.
 
-**Hosts:** create/edit treks (dates, difficulty, seats, cost, cover, listed toggle),
-itinerary builder (markdown days + .md/.pdf plan files), shared items with carry
-assignments, personal packing lists (default-for-all or per participant), links hub
-(WhatsApp/Drive/maps), announcements, join-request management, expenses moderation,
-CSV export, host profile links + review replies.
+**Hosts:** create/edit trips (kind: trek or trip + trip type, dates, difficulty for
+treks, seats, cost per person with an editable "what's included" list, cover with live
+preview, listed toggle), itinerary builder (markdown days + .md/.pdf plan files;
+altitude/distance only on treks), shared items with carry assignments, personal packing
+templates, private highlights (≤7 images, 50MB, public toggle), links hub, announcements,
+join-request management, member management (promote co-hosts, hold, remove), expenses
+moderation with by-member/category/date charts, CSV export, host profile links + review
+replies, Danger tab (confirmed trips can't be deleted until unconfirmed).
 
-**Participants:** trek workspace (overview, itinerary, my checklist with progress ring,
-members, Q&A, expenses), tick personal items, log expenses (equal/weights/exact splits),
-settle up with fewest-transfer suggestions, WhatsApp-ready summary copy, review hosts.
+**Participants:** trip workspace with live badges — overview (highlights carousel +
+gallery with select-many download, announcements), itinerary, checklist (private packing
+list with full CRUD — never visible to hosts; shared items with done state visible to
+the crew), members, Q&A (host-only or open replies, emoji reactions), **private 1:1
+chat with hosts** (reply-with-quote, Enter = newline), **polls** (anonymous, auto-close,
+any member creates), expenses (log/edit/detail dialog, subset splits, settle-up with
+fewest-transfer suggestions, WhatsApp-ready summary copy), review hosts. Personal
+theme: light/dark + accent and background hue rings (browser-local).
 
 **Super admin:** Django admin for everything, analytics dashboard, QR join codes,
 drf-api-logger with masked bodies, import/export (CSV/XLSX) on users/treks/expenses.
+`is_host` is strictly the HOST role; superusers get a separate `is_platform_admin` flag
+in the API.
 
 **Security:** emails/phones/emergency contacts **encrypted at rest** (Fernet) with keyed
 HMAC lookup columns; passwords hashed (Django PBKDF2); JWT 15 min access + 7 day refresh

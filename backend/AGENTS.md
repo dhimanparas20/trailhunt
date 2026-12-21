@@ -31,11 +31,13 @@ core/                # NOT a plain settings folder — it is an installed app
 └── gunicorn.conf.py    # prod config (also wires the ping filter)
 
 users/  # User(email, encrypted) + UserProfile + ProfileLink + HostReview(+images)
-treks/  # Trek + TrekMember + JoinRequest(waitlist!) + TrekLink + Announcement + services.py
+treks/  # Trek(kind: TREK|TRIP, trip_type, cost_includes) + TrekMember(HOST/PARTICIPANT/HELD)
+         # + JoinRequest(waitlist!, share_health_info) + TrekLink + Announcement + TripHighlight
 itinerary/  # ItineraryDay + ItineraryFile (md/pdf, authenticated download)
-checklists/ # GeneralItem(assigned) + PersonalItem(for-all/member) + ItemCompletion
-qa/     # Question + Reply (host answers auto-flagged)
-expenses/ # Expense + ExpenseShare + Settlement + services.py (balances, simplify)
+checklists/ # GeneralItem(assigned) + PersonalItem(for-all/member/private) + ItemCompletion
+qa/     # Question(reply_policy: MEMBERS|HOSTS_ONLY) + Reply (host answers auto-flagged)
+expenses/ # Expense(notes) + ExpenseShare + Settlement + services.py (balances, simplify, update)
+interactions/ # Poll(anonymous, closes_at) + PollOption/PollVote + DirectMessage(reply_to) + Reaction(6 emojis)
 ```
 
 ## Endpoint map (all under `/api/v1/`)
@@ -58,13 +60,21 @@ expenses/ # Expense + ExpenseShare + Settlement + services.py (balances, simplif
 | `POST /join-requests/` | JWT | listed treks; WAITLISTED automatically when full |
 | `GET /treks/{slug}/join-requests/` + `POST .../{pk}/decide/` | host | approve/reject + optional note |
 | `GET /treks/{slug}/members/` + `DELETE /{user_id}/` | member/host | display identity only |
+| `POST /treks/{slug}/members/{user_pk}/promote\|demote\|hold\|activate/` | host (demote = creator) | HELD members lose workspace access until reactivated |
+| `GET /treks/{slug}/summary/` | member | badge counters: unread_messages, open_polls, newest_poll_at, (hosts) pending_requests |
+| CRUD `/treks/{slug}/highlights/` (≤7, 50MB each) | member read / host write | public display follows trek `show_highlights` |
+| CRUD `/treks/{slug}/polls/` + `POST .../{pk}/vote\|close\|reopen/` | member | anonymous polls hide voters; `closes_at` auto-closes; close/reopen/delete = creator or hosts |
+| GET/POST `/treks/{slug}/chat/` + `/chat/{user_pk}/` | member | host↔member threads only; GET marks read; POST accepts `reply_to` |
+| POST `/treks/{slug}/react/` | member | toggles emoji on `reply` or `message` targets |
 | CRUD `/treks/{slug}/links/` `/announcements/` | member read / host write | |
 | CRUD `/treks/{slug}/itinerary/days|files/` + `/files/{pk}/content|download/` | member read / host write | md content as JSON; files stream with auth |
 | GET `/treks/{slug}/checklist/` (+`?group_by=category`) + `PATCH /{item_pk}/` | member | my ticks + assigned shared items |
-| CRUD `/treks/{slug}/general-items/` (assignee may toggle `done`) · `/personal-items/` | read member / write host | |
-| GET/POST `/treks/{slug}/questions/` + `/questions/{pk}/replies/` | member | host replies auto `is_answer` |
-| GET/POST `/treks/{slug}/expenses/` (+DELETE host) · `/settlements/` | member | equal/weights/exact |
-| GET `/treks/{slug}/expenses/balances/` · `/export/` (host) | member/host | balances + fewest-transfers; CSV |
+| GET `/treks/{slug}/checklist/progress/` | host | per-member packed/total on applies-to-all templates |
+| CRUD `/treks/{slug}/general-items/` (assignee may toggle `done`) | read member / write host | |
+| CRUD `/treks/{slug}/personal-items/` | member read/create own **private** items; hosts manage templates | private items are invisible to hosts (queryset excludes them) |
+| GET/POST `/treks/{slug}/questions/` + `/questions/{pk}/replies/` | member | host replies auto `is_answer`; `reply_policy=HOSTS_ONLY` blocks member replies |
+| GET/POST `/treks/{slug}/expenses/` + `PATCH /{pk}/` (payer or host) + DELETE (host) · `/settlements/` (delete = creator or host) | member | equal/weights/exact; PATCH rebuilds shares |
+| GET `/treks/{slug}/expenses/balances/` · `/stats/` · `/export/` (host) | member/host | balances + fewest-transfers; by member/category/date; CSV |
 
 ## Rules you must keep
 
@@ -80,8 +90,12 @@ expenses/ # Expense + ExpenseShare + Settlement + services.py (balances, simplif
    `throttle_scope` (register 10/h, auth 30/min, join 10/h, write 30/min).
    The store is Postgres `RateLimitCounter`; keys hash the identifier (no PII).
 5. **Capacity flows** live in `treks/services.py` — join code (idempotent,
-   capacity-checked), request (auto-WAITLIST when full), decide (host note, seats
-   enforced). Views never inline this logic.
+   capacity-checked), request (auto-WAITLIST when full, optional
+   `share_health_info` consent), decide (host note, seats enforced). Views
+   never inline this logic.
+5b. **Member lifecycle**: hosts manage participants via promote/demote/hold/
+   activate; `IsTrekMember` excludes HELD rows so held members lose access.
+   CONFIRMED treks refuse deletion (serializer-level error) until unconfirmed.
 6. **Money**: Decimal everywhere; equal splits floor the per-head share and hand
    remainder cents to the first members; the computed share is stored in
    `exact_amount` so `share_amount()` is authoritative.
@@ -107,7 +121,7 @@ static+media to S3 (`AWS_S3_CUSTOM_DOMAIN` without scheme once CloudFront is liv
 ## Testing
 
 `DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test`
-(66 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner forces
+(73 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner forces
 DEBUG=false), SQLite `:memory:`, throttles off. Test factories live in
 `core/test_helpers.py` (`make_user`, `APITestBase.add_member`).
 When you add behavior, extend the app's `tests.py` in the same change — mirror

@@ -22,6 +22,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { ApiError } from "../api/client";
 import { formatDate } from "../lib/format";
+import { setDocumentMeta } from "../lib/seo";
 import { TrekCard } from "./Landing";
 import { Avatar, Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton, StarRow, Textarea } from "../components/ui";
 
@@ -182,6 +183,13 @@ export function HostProfile() {
     );
   }
   if (!data) return null;
+
+  // AEO/SEO: host profiles get their own indexable summary.
+  setDocumentMeta({
+    title: `${data.display_name} — trip host profile`,
+    description: `${data.display_name} hosts treks and trips on TrailHunt${data.bio ? ` — ${data.bio.slice(0, 160)}` : ""}. ${data.stats.treks_hosted} trips hosted, ${data.stats.avg_rating ?? "—"} average rating.`,
+    path: `/host/${userId}`,
+  });
 
   return (
     <div className="flex flex-col gap-6">

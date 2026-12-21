@@ -33,13 +33,30 @@ Join paths: /join/:code → POST /join/{code}/ → redirect to /trek/:slug
             request-to-join (listed treks) → POST /join-requests/ → host decides
 
 Workspace: TrekWorkspace fetches GET /treks/{slug} (member-only, 404 otherwise)
-  → Outlet context {trek, slug} feeds itinerary/checklist/members/qa/expenses
+  → Outlet context {trek, slug} feeds itinerary/checklist/members/qa/chat/polls/expenses
+  → tab badges poll GET /treks/{slug}/summary/ every 30s (unread_messages,
+    open_polls; polls badge clears via localStorage "seen" marker on the tab)
   → checklist PATCH /treks/{slug}/checklist/{pk}/ {checked} (optimistic via
-    invalidate); expenses POST + balances refetch
+    invalidate); expenses POST/PATCH + balances/stats refetch
+  → chat: host↔member threads only; Enter inserts a newline, the Send button
+    sends; reply_to quotes the parent; reactions via POST /react/
 
-Host console: /organize/:slug — join requests (WAITLISTED shows "full — free a
-  seat" hint; Approve disabled while trek.is_full), decision notes, links,
-  announcements, itinerary days editor, checklist editors.
+Host console: /organize/:slug?tab=… — join requests (WAITLISTED shows "full —
+  free a seat" hint; request cards show the fitness/medical sharing consent
+  flag), decision notes, links, announcements, highlights editor (≤7 images,
+  50MB each, public toggle), itinerary days editor, checklist editors (inline
+  edit), Danger tab (confirmed treks refuse deletion until unconfirmed).
+
+Personalization: lib/theme.ts — theme (system/light/dark) + hue picks
+  (trailhunt-accent, trailhunt-bg in localStorage) applied as inline CSS custom
+  properties; ColorRing (components/ColorRing.tsx) is the ring picker used
+  twice in Profile → Appearance. applyTheme() re-paints hue picks.
+
+SEO/AEO/GEO: static head + JSON-LD (WebSite, Organization, FAQPage) in
+  index.html; robots.txt / sitemap.xml / llms.txt in public/; per-route title +
+  description + canonical via lib/seo.ts setDocumentMeta() (Landing, Browse,
+  TrekPreview with OG image = trip cover, HostProfile, Login, Register).
+  og-image.png is generated deterministically: node scripts/make-og.mjs.
 
 Reviews: host reviews on /host/:userId (participants of that host only — the BE
   returns can_review), trek reviews on /treks/:slug (my_role === "PARTICIPANT"
@@ -76,7 +93,11 @@ Reviews: host reviews on /host/:userId (participants of that host only — the B
 - **inotify does not cross the /mnt/d bind mount**: vite will not see edits made
   from Windows. `docker compose restart fe` after a batch of edits, or run vite
   directly on the WSL host (`npm run dev`) when iterating on one file.
-- Bundle is ~760 KB — when it hurts, code-split the workspace route
+- E2E (Playwright, in-container): `docker compose exec fe sh -c "apk add socat
+  chromium && (socat TCP-LISTEN:8001,fork,bind=127.0.0.1 TCP:be:8000 &) &&
+  npx playwright test"` — specs resolve slugs at runtime (seed runs regenerate
+  them). Alpine needs the apk chromium + the socat bridge for 127.0.0.1:8001.
+- Bundle is ~820 KB — when it hurts, code-split the workspace route
   (`React.lazy` for `workspace/*` pages is the natural cut).
 
 ## Env

@@ -6,6 +6,7 @@ import { EnvelopeSimple, Lock, Mountains } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../api/client";
+import { setDocumentMeta } from "../lib/seo";
 import { Button, GlassCard, Input } from "../components/ui";
 import { GoogleButton } from "../components/GoogleButton";
 
@@ -20,6 +21,12 @@ function passwordStrength(password: string): { score: number; label: string } {
 }
 
 export function Register() {
+
+  setDocumentMeta({
+    title: "Create your account",
+    description: "Join TrailHunt — host your own treks and trips or jump into someone else's plan.",
+    path: "/register",
+  });
   const { register } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({

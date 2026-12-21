@@ -22,7 +22,18 @@ import { useToast } from "../components/Toast";
 import * as api from "../api/auth";
 import * as hostApi from "../api/host";
 import { ApiError } from "../api/client";
-import { applyAccent, applyTheme, getStoredAccentKey, getStoredTheme, ACCENTS, type ThemeChoice } from "../lib/theme";
+import { ColorRing, HueChips } from "../components/ColorRing";
+import {
+  ACCENT_PRESET_HUES,
+  BG_PRESET_HUES,
+  applyTheme,
+  getStoredAccentHue,
+  getStoredBgHue,
+  getStoredTheme,
+  setAccentHue,
+  setBgHue,
+  type ThemeChoice,
+} from "../lib/theme";
 import { Badge, Button, GlassCard, Input, SectionTitle, Select, Textarea, Avatar } from "../components/ui";
 
 const EXPERIENCE_OPTIONS = [
@@ -90,7 +101,8 @@ export function Profile() {
   );
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => getStoredTheme());
-  const [accentKey, setAccentKey] = useState<string | null>(() => getStoredAccentKey());
+  const [accentHue, setAccentHueState] = useState<number | null>(() => getStoredAccentHue());
+  const [bgHue, setBgHueState] = useState<number | null>(() => getStoredBgHue());
 
   const linksQuery = useQuery({ queryKey: ["my-host-links"], queryFn: hostApi.listMyLinks });
 
@@ -449,44 +461,63 @@ export function Profile() {
               ))}
             </div>
 
-            {/* Accent color: circular swatches, saved per browser only */}
-            <p className="mt-5 mb-2 text-[12.5px] font-semibold text-ink-2">Accent color</p>
-            <div className="flex flex-wrap items-center gap-2.5">
-              {ACCENTS.map((accent) => (
-                <button
-                  key={accent.key}
-                  type="button"
-                  aria-label={accent.label}
-                  aria-pressed={accentKey === accent.key}
-                  title={accent.label}
-                  onClick={() => {
-                    const next = accentKey === accent.key ? null : accent.key;
-                    setAccentKey(next);
-                    applyAccent(next);
+            {/* Two ring pickers: accent color + background tint (per browser). */}
+            <div className="mt-6 grid gap-6 sm:grid-cols-2">
+              <div className="flex flex-col items-center gap-3">
+                <p className="self-start text-[12.5px] font-semibold text-ink-2">Accent color</p>
+                <ColorRing
+                  hue={accentHue}
+                  label="Accent color hue"
+                  previewColor={accentHue === null ? "var(--color-accent)" : `hsl(${accentHue} 72% 45%)`}
+                  onPick={(hue) => {
+                    setAccentHueState(hue);
+                    setAccentHue(hue);
                   }}
-                  className={`press relative flex size-9 items-center justify-center rounded-full ring-offset-2 ring-offset-[var(--color-panel)] transition-shadow ${
-                    accentKey === accent.key ? "ring-2 ring-[var(--color-ink)]" : "hover:ring-1 hover:ring-[var(--color-ink)]/40"
-                  }`}
-                  style={{ background: `linear-gradient(135deg, ${accent.color}, ${accent.strong})` }}
-                >
-                  {accentKey === accent.key ? (
-                    <span className="text-[13px] font-bold text-black/70">✓</span>
-                  ) : null}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setAccentKey(null);
-                  applyAccent(null);
-                }}
-                className="press rounded-full border border-line bg-glass-2 px-3.5 py-2 text-[12px] font-semibold text-ink-2 hover:text-ink"
-              >
-                Reset to teal
-              </button>
+                />
+                <HueChips
+                  hues={ACCENT_PRESET_HUES}
+                  activeHue={accentHue}
+                  onPick={(hue) => {
+                    setAccentHueState(hue);
+                    setAccentHue(hue);
+                  }}
+                  onReset={() => {
+                    setAccentHueState(null);
+                    setAccentHue(null);
+                  }}
+                  resetLabel="Default teal"
+                />
+              </div>
+
+              <div className="flex flex-col items-center gap-3">
+                <p className="self-start text-[12.5px] font-semibold text-ink-2">Background tint</p>
+                <ColorRing
+                  hue={bgHue}
+                  label="Background tint hue"
+                  previewColor={bgHue === null ? "var(--color-bg)" : `hsl(${bgHue} 40% 30%)`}
+                  onPick={(hue) => {
+                    setBgHueState(hue);
+                    setBgHue(hue);
+                  }}
+                />
+                <HueChips
+                  hues={BG_PRESET_HUES}
+                  activeHue={bgHue}
+                  onPick={(hue) => {
+                    setBgHueState(hue);
+                    setBgHue(hue);
+                  }}
+                  onReset={() => {
+                    setBgHueState(null);
+                    setBgHue(null);
+                  }}
+                  resetLabel="Default night"
+                />
+              </div>
             </div>
-            <p className="mt-2 text-xs text-muted">
-              {accentKey ? "Saved on this browser only — applied everywhere instantly." : "Default teal is active."}
+            <p className="mt-3 text-xs text-muted">
+              Drag a ring (or use arrow keys) to dial in any hue — saved on this browser only, applied instantly
+              across both light and dark themes.
             </p>
           </GlassCard>
         </div>

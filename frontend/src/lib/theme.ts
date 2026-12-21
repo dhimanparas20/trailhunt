@@ -1,11 +1,37 @@
 /**
- * Theme helpers: system / light / dark, persisted in localStorage,
- * applied via data-theme on <html> (see index.html for the pre-paint script).
+ * Theme helpers: system / light / dark + personal accent & background hues.
+ * Applied via data-theme and CSS custom properties on <html>; everything is
+ * persisted in localStorage (never sent to the server).
  */
 
 const KEY = "trailhunt-theme";
+const ACCENT_KEY = "trailhunt-accent";
+const BG_KEY = "trailhunt-bg";
 
 export type ThemeChoice = "system" | "light" | "dark";
+
+/** Preset hues for the quick-pick chips under each ring. */
+export const ACCENT_PRESET_HUES: { key: string; label: string; hue: number }[] = [
+  { key: "teal", label: "Teal", hue: 172 },
+  { key: "indigo", label: "Indigo", hue: 234 },
+  { key: "violet", label: "Violet", hue: 262 },
+  { key: "rose", label: "Rose", hue: 349 },
+  { key: "orange", label: "Orange", hue: 27 },
+  { key: "emerald", label: "Emerald", hue: 152 },
+  { key: "sky", label: "Sky", hue: 199 },
+  { key: "amber", label: "Amber", hue: 43 },
+  { key: "pink", label: "Pink", hue: 326 },
+  { key: "lime", label: "Lime", hue: 84 },
+];
+
+export const BG_PRESET_HUES: { key: string; label: string; hue: number }[] = [
+  { key: "neutral", label: "Neutral", hue: 220 },
+  { key: "alpine", label: "Alpine", hue: 172 },
+  { key: "ocean", label: "Ocean", hue: 210 },
+  { key: "forest", label: "Forest", hue: 140 },
+  { key: "dusk", label: "Dusk", hue: 280 },
+  { key: "ember", label: "Ember", hue: 20 },
+];
 
 export function getStoredTheme(): ThemeChoice {
   try {
@@ -15,6 +41,84 @@ export function getStoredTheme(): ThemeChoice {
     /* storage blocked */
   }
   return "system";
+}
+
+function isDark(): boolean {
+  const choice = getStoredTheme();
+  return (
+    choice === "dark" ||
+    (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+  );
+}
+
+function storedHue(key: string): number | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return null; // Number(null) is 0 — guard the absent case
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 && value <= 360 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getStoredAccentHue(): number | null {
+  return storedHue(ACCENT_KEY);
+}
+
+export function getStoredBgHue(): number | null {
+  return storedHue(BG_KEY);
+}
+
+/**
+ * Paint accent + background hues onto :root as inline custom properties.
+ * Light/dark aware: called on boot, on theme switch and on every pick.
+ */
+export function applyPersonalization() {
+  const root = document.documentElement;
+  const dark = isDark();
+  const accentHue = getStoredAccentHue();
+  const bgHue = getStoredBgHue();
+
+  if (accentHue === null) {
+    root.style.removeProperty("--color-accent");
+    root.style.removeProperty("--color-accent-strong");
+  } else {
+    root.style.setProperty("--color-accent", `hsl(${accentHue} 72% ${dark ? 55 : 32}%)`);
+    root.style.setProperty("--color-accent-strong", `hsl(${accentHue} 75% ${dark ? 42 : 26}%)`);
+  }
+
+  if (bgHue === null) {
+    root.style.removeProperty("--color-bg");
+    root.style.removeProperty("--color-panel");
+    root.style.removeProperty("--aurora-1");
+    root.style.removeProperty("--aurora-2");
+  } else {
+    root.style.setProperty("--color-bg", `hsl(${bgHue} ${dark ? 28 : 35}% ${dark ? 5 : 96.5}%)`);
+    root.style.setProperty("--color-panel", `hsl(${bgHue} ${dark ? 22 : 30}% ${dark ? 8 : 99}%)`);
+    root.style.setProperty("--aurora-1", `hsl(${bgHue} 70% 45% / ${dark ? 0.16 : 0.1})`);
+    root.style.setProperty("--aurora-2", `hsl(${(bgHue + 40) % 360} 70% 55% / ${dark ? 0.1 : 0.07})`);
+  }
+}
+
+export function setAccentHue(hue: number | null) {
+  try {
+    if (hue === null) localStorage.removeItem(ACCENT_KEY);
+    else localStorage.setItem(ACCENT_KEY, String(Math.round(hue)));
+  } catch {
+    /* storage blocked */
+  }
+  applyPersonalization();
+}
+
+export function setBgHue(hue: number | null) {
+  try {
+    if (hue === null) localStorage.removeItem(BG_KEY);
+    else localStorage.setItem(BG_KEY, String(Math.round(hue)));
+  } catch {
+    /* storage blocked */
+  }
+  applyPersonalization();
 }
 
 export function applyTheme(choice: ThemeChoice) {
@@ -27,57 +131,6 @@ export function applyTheme(choice: ThemeChoice) {
     choice === "dark" ||
     (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-}
-
-/**
- * Accent color: a small palette users can pick in Profile → Appearance.
- * Stored per browser (localStorage) — never sent to the server.
- */
-
-const ACCENT_KEY = "trailhunt-accent";
-
-export interface AccentChoice {
-  key: string;
-  label: string;
-  color: string;
-  strong: string;
-}
-
-export const ACCENTS: AccentChoice[] = [
-  { key: "teal", label: "Teal", color: "#2dd4bf", strong: "#0d9488" },
-  { key: "indigo", label: "Indigo", color: "#818cf8", strong: "#4f46e5" },
-  { key: "violet", label: "Violet", color: "#a78bfa", strong: "#7c3aed" },
-  { key: "rose", label: "Rose", color: "#fb7185", strong: "#e11d48" },
-  { key: "orange", label: "Orange", color: "#fb923c", strong: "#ea580c" },
-  { key: "emerald", label: "Emerald", color: "#34d399", strong: "#059669" },
-  { key: "sky", label: "Sky", color: "#38bdf8", strong: "#0284c7" },
-  { key: "amber", label: "Amber", color: "#fbbf24", strong: "#d97706" },
-  { key: "pink", label: "Pink", color: "#f472b6", strong: "#db2777" },
-  { key: "lime", label: "Lime", color: "#a3e635", strong: "#65a30d" },
-];
-
-export function getStoredAccentKey(): string | null {
-  try {
-    return localStorage.getItem(ACCENT_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function applyAccent(key: string | null) {
-  const root = document.documentElement;
-  try {
-    if (key) localStorage.setItem(ACCENT_KEY, key);
-    else localStorage.removeItem(ACCENT_KEY);
-  } catch {
-    /* storage blocked */
-  }
-  const accent = key ? ACCENTS.find((entry) => entry.key === key) : null;
-  if (accent) {
-    root.style.setProperty("--color-accent", accent.color);
-    root.style.setProperty("--color-accent-strong", accent.strong);
-  } else {
-    root.style.removeProperty("--color-accent");
-    root.style.removeProperty("--color-accent-strong");
-  }
+  // Hue picks are theme-aware — repaint them for the new lightness.
+  applyPersonalization();
 }

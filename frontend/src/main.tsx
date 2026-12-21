@@ -7,11 +7,11 @@ import { AuthProvider } from "./auth/AuthContext";
 import { ToastProvider } from "./components/Toast";
 import { FeedbackButton } from "./components/Feedback";
 import { App } from "./App";
-import { applyAccent, getStoredAccentKey } from "./lib/theme";
+import { applyPersonalization } from "./lib/theme";
 import "./index.css";
 
-// Re-apply the saved accent color before first paint of the React tree.
-applyAccent(getStoredAccentKey());
+// Re-apply saved personal hues (accent + background) before the React tree paints.
+applyPersonalization();
 
 const queryClient = new QueryClient({
   defaultOptions: {

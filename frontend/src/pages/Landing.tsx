@@ -30,6 +30,8 @@ import {
 } from "../components/ui";
 import { AnonymousHint } from "../components/layout";
 
+import { setDocumentMeta } from "../lib/seo";
+
 /* ------------------------------- Trek card -------------------------------- */
 
 /** Deterministic gradient pair per trek (placeholder covers). */
@@ -447,6 +449,12 @@ const STEPS = [
 /* -------------------------------- Landing ---------------------------------- */
 
 export function Landing() {
+
+  setDocumentMeta({
+    title: "TrailHunt — plan treks & trips, pack smart, split expenses",
+    description: "Hunt your next adventure: hosts publish the plan, packing lists and join links; participants pack together, vote in polls, chat with hosts and split expenses fairly.",
+    path: "/",
+  });
   const { data, isLoading } = useQuery({
     queryKey: ["public-treks", "featured"],
     queryFn: () => api.listPublicTreks({ sort: "start_date", page: 1 }),
