@@ -19,6 +19,7 @@ from treks.models import Trek, TrekMember
 
 from .models import Question, Reply
 from .serializers import QuestionSerializer, ReplySerializer
+from notifications.services import notify
 
 
 def _is_host(user, trek_slug: str) -> bool:
@@ -53,6 +54,18 @@ class QuestionViewSet(ModelViewSet):
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
         serializer.save(trek=trek)
+        # Push: hosts get pinged for every new question.
+        hosts = [
+            membership.user
+            for membership in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)
+        ]
+        notify(
+            hosts,
+            "host_question",
+            title=f"New question — {trek.title}",
+            body=serializer.instance.body[:160] if serializer.instance else "A participant asked something.",
+            url=f"/trek/{trek.slug}/qa",
+        )
 
     def partial_update(self, request, *args, **kwargs):
         """Hosts hide/restore questions via ``is_hidden``."""
@@ -91,6 +104,15 @@ class ReplyViewSet(ModelViewSet):
         if not is_host and question.reply_policy == Question.ReplyPolicy.HOSTS_ONLY:
             raise exceptions.PermissionDenied("The host allows only hosts to reply on this question.")
         serializer.save(question=question, is_answer=is_host)
+        # Push: the asker learns their question got an answer.
+        if question.author_id != request.user.pk:
+            notify(
+                [question.author],
+                "reply_on_my_question",
+                title="↩ New reply to your question",
+                body=serializer.instance.body[:160] if serializer.instance else "Someone replied on your trip's Q&A.",
+                url=f"/trek/{self.kwargs['trek_slug']}/qa",
+            )
 
     def partial_update(self, request, *args, **kwargs):
         """Authors edit their body; hosts may toggle ``is_answer``."""

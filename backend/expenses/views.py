@@ -29,6 +29,7 @@ from .serializers import (
     SettlementSerializer,
 )
 from .services import compute_balances, create_expense, share_amount, simplify_debts, update_expense
+from notifications.services import notify
 
 
 def _organizer(user, trek_slug: str) -> bool:
@@ -71,6 +72,18 @@ class ExpenseViewSet(ModelViewSet):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
         data["paid_by_id"] = data.pop("paid_by", None)
         expense = create_expense(trek, request.user, data)
+        # Push: the crew learns a new spend hit the ledger.
+        members = [
+            membership.user
+            for membership in trek.members.select_related("user").exclude(user=expense.paid_by)
+        ]
+        notify(
+            members,
+            "new_expense",
+            title=f"₹{expense.amount} logged — {trek.title}",
+            body=f"{expense.paid_by.display_name}: {expense.description[:120] or expense.get_category_display()}.",
+            url=f"/trek/{trek.slug}/expenses",
+        )
         return Response(
             ExpenseSerializer(expense, context={"request": request}).data,
             status=status.HTTP_201_CREATED,

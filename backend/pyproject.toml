@@ -20,6 +20,7 @@ dependencies = [
     "google-auth>=2.36",
     "qrcode>=7.4",
     "whitenoise>=6.8",
+    "pywebpush>=2.0",
     "gunicorn>=23.0",
     "psycopg[binary]>=3.2",
     "python-dotenv>=1.0",

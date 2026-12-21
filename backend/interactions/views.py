@@ -19,6 +19,7 @@ from core.permissions import IsTrekMember
 from core.throttling import DbScopedRateThrottle
 from qa.models import Reply
 from treks.models import Trek, TrekMember
+from notifications.services import notify
 
 from .models import DirectMessage, Poll, PollOption, PollVote, Reaction
 from .serializers import (
@@ -75,6 +76,18 @@ class PollViewSet(ModelViewSet):
             )
             for order, text in enumerate(serializer.validated_data["options"]):
                 PollOption.objects.create(poll=poll, text=text, sort_order=order)
+        # Push: everyone else in the crew gets to vote.
+        others = [
+            membership.user
+            for membership in trek.members.select_related("user").exclude(user=request.user)
+        ]
+        notify(
+            others,
+            "new_poll",
+            title=f"🗳 New poll — {trek.title}",
+            body=poll.question[:160],
+            url=f"/trek/{trek.slug}/polls",
+        )
         return Response(
             PollSerializer(poll, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
@@ -212,6 +225,14 @@ def thread_view(request, trek_slug: str, user_pk: int):
             recipient=partner_membership.user,
             body=body,
             reply_to=reply_to,
+        )
+        # Push: the recipient hears from you immediately.
+        notify(
+            [partner_membership.user],
+            "chat_message",
+            title=f"💬 {request.user.display_name}",
+            body=body[:160],
+            url=f"/trek/{trek.slug}/chat",
         )
         return Response(
             DirectMessageSerializer(message, context={"request": request}).data,

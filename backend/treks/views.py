@@ -49,6 +49,7 @@ from .serializers import (
     TripHighlightSerializer,
 )
 from .services import decide_join_request, join_via_code, request_join
+from notifications.services import notify
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,19 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
     filterset_class = PublicTrekFilter
     # q= searches title, location, description AND the host's display name.
     search_fields = ("title", "location", "description", "created_by__profile__display_name")
-    ordering_fields = ("start_date", "created_at", "title")
+    # sort= whitelist (annotations ordered via their _ann names).
+    ordering_fields = (
+        "start_date",
+        "created_at",
+        "title",
+        "cost_estimate",
+        "member_count_ann",
+        "review_count_ann",
+        "avg_rating_ann",
+        "spots_sort_ann",
+    )
+    # Default keeps pagination deterministic (no UnorderedObjectListWarning).
+    ordering = ("start_date", "id")
 
     def get_serializer_class(self):
         from .serializers import TrekPublicDetailSerializer
@@ -102,6 +115,9 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
         return Response({"shared": True}, status=status.HTTP_200_OK)
 
     def get_queryset(self):
+        from django.db.models import F, Value
+        from django.db.models.functions import Coalesce
+
         return (
             Trek.objects.filter(is_listed=True)
             .exclude(status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED])
@@ -110,6 +126,9 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
             .annotate(member_count_ann=Count("members", distinct=True))
             .annotate(avg_rating_ann=Avg("reviews__rating"))
             .annotate(review_count_ann=Count("reviews", distinct=True))
+            # Sort key for "most spots left" (NULL max = unlimited → sorts
+            # as a huge number so unlimited trips top the list).
+            .annotate(spots_sort_ann=Coalesce(F("max_participants"), Value(1000000)) - F("member_count_ann"))
         )
 
 
@@ -160,8 +179,22 @@ class TrekViewSet(ModelViewSet):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        before_status = instance.status
         serializer.is_valid(raise_exception=True)
         self.perform_update(serializer)
+        # Push: a status change (confirmed / cancelled / …) reaches everyone.
+        if "status" in request.data and instance.status != before_status:
+            participants = [
+                membership.user
+                for membership in instance.members.select_related("user").filter(role=TrekMember.Role.PARTICIPANT)
+            ]
+            notify(
+                participants,
+                "trip_update",
+                title=f"⚠️ {instance.title} is now {instance.get_status_display()}",
+                body="The status of a trip you're in changed — open it for details.",
+                url=f"/trek/{instance.slug}",
+            )
         detail = TrekDetailSerializer(instance, context=self.get_serializer_context())
         return Response(detail.data)
 
@@ -254,6 +287,15 @@ class MyJoinRequestView(ListCreateAPIView):
             slug=slug,
         )
         request_obj = request_join(request.user, trek, message, share_health_info=share_health_info)
+        # Push: let every host of this trip know someone new wants in.
+        hosts = [membership.user for membership in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)]
+        notify(
+            hosts,
+            "join_request",
+            title=f"New join request — {trek.title}",
+            body=f"{request.user.display_name}: {message.strip()[:100] or 'wants to join.'}",
+            url=f"/organize/{trek.slug}?tab=requests",
+        )
         return Response(
             JoinRequestSerializer(request_obj, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
@@ -446,6 +488,18 @@ class AnnouncementViewSet(ModelViewSet):
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
         serializer.save(trek=trek, author=self.request.user)
+        # Push: participants hear the broadcast instantly.
+        participants = [
+            membership.user
+            for membership in trek.members.select_related("user").filter(role=TrekMember.Role.PARTICIPANT)
+        ]
+        notify(
+            participants,
+            "announcement",
+            title=f"📢 {trek.title}",
+            body=serializer.instance.body[:160] if serializer.instance else "New announcement from your host.",
+            url=f"/trek/{trek.slug}",
+        )
 
 
 class MeTreksView(ListAPIView):

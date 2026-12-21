@@ -4,7 +4,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   CalendarDots,
@@ -166,6 +166,26 @@ export function ManageTrek() {
     setSearchParams(next, { replace: true });
   };
 
+  // QR of the join link, rendered once the invite card is in view.
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const render = async () => {
+      if (!data.join_url) return;
+      const QRCode = (await import("qrcode")).default;
+      const dataUrl = await QRCode.toDataURL(data.join_url, {
+        margin: 1,
+        width: 288,
+        color: { dark: "#0b1220", light: "#ffffff" },
+      });
+      if (!cancelled) setQrDataUrl(dataUrl);
+    };
+    void render().catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [data.join_url]);
+
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -275,9 +295,35 @@ export function ManageTrek() {
                   </a>
                 </div>
                 <p className="text-xs text-muted">
-                  Join code <span className="font-mono text-ink-2">{data.join_code}</span> · a scannable QR is in the Django
-                  admin trip page.
+                  Join code <span className="font-mono text-ink-2">{data.join_code}</span> · QR below — anyone scanning
+                  it joins instantly.
                 </p>
+                {qrDataUrl ? (
+                  <div className="flex flex-wrap items-center gap-4">
+                    <img
+                      src={qrDataUrl}
+                      alt={`QR code to join ${data.title}`}
+                      className="size-36 rounded-2xl border border-line bg-white p-2"
+                    />
+                    <div className="flex flex-col gap-2">
+                      <Button
+                        variant="secondary"
+                        className="min-h-9 px-3.5"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(data.join_url ?? "");
+                          toast.success("Join link copied.");
+                        }}
+                      >
+                        <CopySimple size={15} /> Copy link
+                      </Button>
+                      <a href={qrDataUrl} download={`${slug}-join-qr.png`}>
+                        <Button variant="secondary" className="min-h-9 px-3.5">
+                          <Image size={15} /> Download QR
+                        </Button>
+                      </a>
+                    </div>
+                  </div>
+                ) : null}
               </>
             ) : null}
           </GlassCard>

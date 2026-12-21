@@ -221,11 +221,21 @@ export function Browse() {
           }
           value={sort}
           onChange={(event) => update({ sort: event.target.value })}
-          className="col-span-2 sm:w-40"
+          className="col-span-2 sm:w-48"
         >
-          <option value="start_date">Start date</option>
+          <option value="start_date">Start date — soonest</option>
+          <option value="-start_date">Start date — latest</option>
           <option value="-created_at">Newest first</option>
-          <option value="title">Title</option>
+          <option value="title">Name (A–Z)</option>
+          <option value="-title">Name (Z–A)</option>
+          <option value="-member_count_ann">Most participants</option>
+          <option value="member_count_ann">Fewest participants</option>
+          <option value="-review_count_ann">Most reviewed</option>
+          <option value="-avg_rating_ann">Highest rated</option>
+          <option value="-spots_sort_ann">Most spots left</option>
+          <option value="spots_sort_ann">Fewest spots left</option>
+          <option value="cost_estimate">Budget — lowest</option>
+          <option value="-cost_estimate">Budget — highest</option>
         </Select>
       </form>
 

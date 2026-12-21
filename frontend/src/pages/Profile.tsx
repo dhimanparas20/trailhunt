@@ -23,6 +23,7 @@ import * as api from "../api/auth";
 import * as hostApi from "../api/host";
 import { ApiError } from "../api/client";
 import { ColorRing, HueChips } from "../components/ColorRing";
+import { NotificationsCard } from "../components/NotificationsCard";
 import {
   ACCENT_PRESET_HUES,
   BG_PRESET_HUES,
@@ -520,6 +521,9 @@ export function Profile() {
               across both light and dark themes.
             </p>
           </GlassCard>
+
+          {/* Browser notifications: master + per-event, role-aware groups. */}
+          <NotificationsCard />
         </div>
       ) : null}
 

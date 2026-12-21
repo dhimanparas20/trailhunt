@@ -97,6 +97,7 @@ INSTALLED_APPS = [
     "qa",
     "expenses",
     "interactions",
+    "notifications",
 ]
 
 MIDDLEWARE = [

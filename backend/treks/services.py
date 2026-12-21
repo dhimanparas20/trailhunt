@@ -12,6 +12,8 @@ from django.utils import timezone
 from rest_framework import exceptions
 
 from .models import JoinRequest, Trek, TrekMember
+# Deferred import: treks is loaded early and notifications depends on it.
+from notifications.services import notify  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +76,15 @@ def join_via_code(user, code: str) -> tuple[Trek, bool]:
 
     TrekMember.objects.create(trek=trek, user=user, role=TrekMember.Role.PARTICIPANT)
     logger.info("User id=%s joined trek id=%s via code", user.pk, trek.pk)
+    # Push: hosts learn about their new crew member instantly.
+    hosts = [membership.user for membership in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)]
+    notify(
+        hosts,
+        "new_member",
+        title=f"{user.display_name} joined {trek.title}",
+        body="Joined via your invite link.",
+        url=f"/trek/{trek.slug}/members",
+    )
     return trek, True
 
 
@@ -124,6 +135,14 @@ def decide_join_request(join_request: JoinRequest, approve: bool, note: str = ""
         )
         join_request.status = JoinRequest.Status.APPROVED
         logger.info("Join request approved id=%s", join_request.pk)
+        # Push: tell the new participant they're in.
+        notify(
+            [join_request.user],
+            "request_approved",
+            title=f"You're in — {trek.title}",
+            body=note.strip()[:100] or "The host approved your join request.",
+            url=f"/trek/{trek.slug}",
+        )
     else:
         join_request.status = JoinRequest.Status.REJECTED
         logger.info("Join request rejected id=%s", join_request.pk)

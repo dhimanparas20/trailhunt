@@ -23,6 +23,7 @@ from treks.models import Trek, TrekMember
 from treks.serializers import TrekPublicSerializer
 
 from .models import HostReview, HostReviewImage, ProfileLink, User
+from notifications.services import notify
 
 logger = logging.getLogger(__name__)
 
@@ -217,6 +218,15 @@ def create_review(request, host_id: int):
         HostReviewImage.objects.create(review=review, image=image)
 
     logger.info("Review for host_id=%s by user_id=%s rating=%s", host.pk, caller.pk, rating)
+    # Push: the host earns a star — tell them.
+    if created:
+        notify(
+            [host],
+            "new_review",
+            title=f"⭐ New {rating}-star review",
+            body=f"{caller.display_name if not review.is_anonymous else 'An anonymous participant'} reviewed you.",
+            url=f"/host/{host.pk}",
+        )
     return Response(
         HostReviewSerializer(review, context={"request": request}).data,
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,

@@ -54,6 +54,11 @@ REST_FRAMEWORK = {
 # No DB writes from the request logger in tests.
 DRF_API_LOGGER_DATABASE = False
 
+# Web push worker threads hold DB connections past test teardown
+# (they outlive the test runner's destroy_test_db). Tests don't need
+# real delivery — call paths still execute, just without the fan-out.
+WEBPUSH_DISABLE = True
+
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 
 LOGGING = {
