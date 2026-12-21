@@ -20,10 +20,10 @@ export function TopNav() {
   const navigate = useNavigate();
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-[rgb(7_9_14/0.72)] backdrop-blur-xl">
+    <header className="sticky top-0 z-30 border-b border-line bg-[var(--nav-bg)] backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
         <Link to="/" className="flex items-center gap-2.5" aria-label="TrailHunt home">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-linear-to-b from-accent to-accent-strong text-[#04120f]">
+          <span className="flex size-9 items-center justify-center rounded-xl bg-linear-to-b from-accent to-accent-strong text-on-accent">
             <Mountains size={20} weight="fill" />
           </span>
           <span className="hidden text-[15px] font-bold tracking-tight text-ink sm:block">TrailHunt</span>

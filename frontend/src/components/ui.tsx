@@ -20,7 +20,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "border-transparent bg-linear-to-b from-accent to-accent-strong text-[#04120f] font-semibold btn-primary-glow hover:brightness-110",
+    "border-transparent bg-linear-to-b from-accent to-accent-strong text-on-accent font-semibold btn-primary-glow hover:brightness-110",
   secondary: "border-line bg-glass-2 text-ink hover:bg-glass-3 hover:border-line-strong",
   danger: "border-danger/40 bg-danger/10 text-danger hover:bg-danger/20",
   ghost: "border-transparent bg-transparent text-ink-2 hover:text-ink hover:bg-glass-2",

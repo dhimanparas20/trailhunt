@@ -58,7 +58,7 @@ export function Register() {
     <div className="flex min-h-[70vh] items-center justify-center py-8">
       <GlassCard className="rise w-full max-w-sm p-8">
         <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-linear-to-b from-accent to-accent-strong shadow-[0_8px_28px_rgb(13_148_136/0.25)]">
-          <Mountains size={30} weight="fill" className="text-[#04120f]" />
+          <Mountains size={30} weight="fill" className="text-on-accent" />
         </div>
         <h1 className="mt-5 text-center text-[1.45rem] font-bold text-ink">Create your account</h1>
         <p className="mt-1 text-center text-sm text-muted">Join treks, pack lists and expense splits</p>

@@ -40,7 +40,7 @@ export function JoinLanding() {
     <div className="flex min-h-[70vh] items-center justify-center">
       <GlassCard className="rise w-full max-w-sm p-8 text-center">
         <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-linear-to-b from-accent to-accent-strong shadow-[0_8px_28px_rgb(13_148_136/0.25)]">
-          {join.isPending ? <Spinner /> : <Mountains size={30} weight="fill" className="text-[#04120f]" />}
+          {join.isPending ? <Spinner /> : <Mountains size={30} weight="fill" className="text-on-accent" />}
         </div>
         {!user && ready ? (
           <>
