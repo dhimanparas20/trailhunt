@@ -42,7 +42,7 @@ export function Login() {
           <Mountains size={30} weight="fill" className="text-on-accent" />
         </div>
         <h1 className="mt-5 text-center text-[1.45rem] font-bold text-ink">Welcome back</h1>
-        <p className="mt-1 text-center text-sm text-muted">Sign in to your trekker account</p>
+        <p className="mt-1 text-center text-sm text-muted">Sign in to your traveller account</p>
 
         <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
           <Input

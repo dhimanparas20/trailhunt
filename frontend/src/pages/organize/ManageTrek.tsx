@@ -1,5 +1,5 @@
 /**
- * Manage trek: join link, join requests, links, announcements, itinerary
+ * Manage trip: join link, join requests, links, announcements, itinerary
  * editor and checklist editor — the organizer's cockpit.
  */
 
@@ -123,10 +123,10 @@ export function ManageTrek() {
   const removeTrek = useMutation({
     mutationFn: () => api.deleteTrek(slug),
     onSuccess: () => {
-      toast.success("Trek deleted.");
+      toast.success("Trip deleted.");
       navigate("/organize", { replace: true });
     },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not delete the trek."),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not delete the trip."),
   });
 
   const invalidate = (keys: string[]) => keys.forEach((key) => void queryClient.invalidateQueries({ queryKey: [key, slug] }));
@@ -140,7 +140,15 @@ export function ManageTrek() {
     );
   }
   if (!trek.data) {
-    return <EmptyState title="Trek not found (or you're not its organizer)." />;
+    return <EmptyState title="Not found." note="You're not a member of this trip, or it doesn't exist." />;
+  }
+  if (!trek.data.is_host && !trek.data.is_platform_admin) {
+    return (
+      <EmptyState
+        title="Hosts only"
+        note="You're a participant on this trip. Only hosts can manage it. If you need something changed, ask your host."
+      />
+    );
   }
 
   const data = trek.data;
@@ -248,7 +256,7 @@ export function ManageTrek() {
                     <CopySimple size={15} /> Copy
                   </Button>
                   <a
-                    href={`https://wa.me/?text=${encodeURIComponent(`Join my trek: ${data.title}\n${data.join_url}`)}`}
+                    href={`https://wa.me/?text=${encodeURIComponent(`Join my trip: ${data.title}\n${data.join_url}`)}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => {
@@ -265,7 +273,7 @@ export function ManageTrek() {
                 </div>
                 <p className="text-xs text-muted">
                   Join code <span className="font-mono text-ink-2">{data.join_code}</span> · a scannable QR is in the Django
-                  admin trek page.
+                  admin trip page.
                 </p>
               </>
             ) : null}
@@ -277,7 +285,7 @@ export function ManageTrek() {
               <span className="text-lg">Public page visibility</span>
             </SectionTitle>
             <p className="-mt-2 mb-4 text-xs text-muted">
-              Choose what anyone can see on the public trek preview. Links are per-link (Links tab).
+              Choose what anyone can see on the public trip preview. Links are per-link (Links tab).
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
               {(
@@ -372,7 +380,7 @@ export function ManageTrek() {
                   />
                   {request.status === "WAITLISTED" && data.is_full ? (
                     <p className="mt-1.5 text-xs text-warn">
-                      Trek is full — free a seat (raise max participants or remove a participant) to approve.
+                      Trip is full — free a seat (raise max participants or remove a participant) to approve.
                     </p>
                   ) : null}
                 </GlassCard>
@@ -408,18 +416,18 @@ export function ManageTrek() {
 
       {/* Danger zone (always at the bottom) */}
       <GlassCard className="border-danger/30">
-        <p className="font-semibold text-danger">Delete this trek</p>
+        <p className="font-semibold text-danger">Delete this trip</p>
         <p className="mt-1 text-sm text-ink-2">
           Removes members, itineraries, checklists, Q&A and expense records. Cannot be undone.
         </p>
         <Button variant="danger" className="mt-3" onClick={() => setConfirmDelete(true)}>
-          <TrashSimple size={15} /> Delete trek
+          <TrashSimple size={15} /> Delete trip
         </Button>
       </GlassCard>
 
       <ConfirmDialog
         open={confirmDelete}
-        title="Delete this trek permanently?"
+        title="Delete this trip permanently?"
         note="All member data, plans and expenses go with it."
         confirmLabel="Delete"
         danger
@@ -470,7 +478,7 @@ function LinksEditor({ slug, links, onChanged }: { slug: string; links: api.Trek
         <span className="text-lg">Group links</span>
       </SectionTitle>
       <p className="mb-3 text-xs text-muted">
-        Eye = shown on the public trek page. Links stay members-only until you make them public.
+        Eye = shown on the public trip page. Links stay members-only until you make them public.
       </p>
       <div className="flex flex-col gap-3">
         {links.map((link) => (
@@ -547,7 +555,7 @@ function AnnouncementsEditor({ slug, items, onChanged }: { slug: string; items: 
       </SectionTitle>
       <div className="flex flex-col gap-3">
         {items.length === 0 ? (
-          <p className="text-sm text-muted">No announcements yet. Members see these in the trek overview.</p>
+          <p className="text-sm text-muted">No announcements yet. Members see these in the trip overview.</p>
         ) : (
           items.map((item) => (
             <div key={item.id} className="flex items-start gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">

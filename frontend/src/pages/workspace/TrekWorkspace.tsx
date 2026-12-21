@@ -1,5 +1,5 @@
 /**
- * Trek workspace: layout with trek header + tab nav (bottom nav on phones)
+ * Trip workspace: layout with trip header + tab nav (bottom nav on phones)
  * and the Overview page. Sub-pages read {trek} from the outlet context.
  */
 
@@ -62,7 +62,7 @@ export function TrekWorkspace() {
   if (isError || !trek) {
     return (
       <div className="mx-auto max-w-6xl px-4 pt-10 text-center">
-        <p className="text-lg font-semibold text-ink-2">You're not a member of this trek (or it doesn't exist).</p>
+        <p className="text-lg font-semibold text-ink-2">You're not a member of this trip (or it doesn't exist).</p>
         <p className="mt-2 text-sm text-muted">If you have a join link, open it to get in.</p>
       </div>
     );
@@ -87,18 +87,18 @@ export function TrekWorkspace() {
             </span>
           </p>
         </div>
-        {trek.is_host ? (
+        {trek.is_host || trek.is_platform_admin ? (
           <NavLink
             to={`/organize/${trek.slug}`}
             className="press shrink-0 rounded-xl border border-line bg-glass-2 px-4 py-2.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
           >
-            Manage trek
+            Manage trip
           </NavLink>
         ) : null}
       </header>
 
       {/* Desktop tabs */}
-      <nav aria-label="Trek sections" className="hidden gap-1 md:flex">
+      <nav aria-label="Trip sections" className="hidden gap-1 md:flex">
         {TABS.map((tab) => (
           <NavLink
             key={tab.label}
@@ -119,7 +119,7 @@ export function TrekWorkspace() {
 
       {/* Phone bottom nav */}
       <nav
-        aria-label="Trek sections"
+        aria-label="Trip sections"
         className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-line pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         {TABS.map((tab) => (
@@ -218,7 +218,7 @@ export function TrekOverview() {
       <GlassCard>
         <SectionTitle icon={<Chats size={20} />}>Say hi</SectionTitle>
         <p className="text-sm text-ink-2">
-          You're trekking with <span className="font-semibold text-ink">{trek.member_count}</span>{" "}
+          You're travelling with <span className="font-semibold text-ink">{trek.member_count}</span>{" "}
           {trek.member_count === 1 ? "participant" : "participants"}. Check the Members tab to see the crew.
         </p>
       </GlassCard>

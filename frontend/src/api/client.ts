@@ -136,7 +136,7 @@ export interface Identity {
   avatar_url: string | null;
 }
 
-export function query(params: Record<string, string | number | undefined | null>): string {
+export function query(params: Record<string, string | number | boolean | undefined | null>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && `${value}`.length > 0) {

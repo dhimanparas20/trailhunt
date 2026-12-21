@@ -116,7 +116,7 @@ export interface TrekPublic {
   review_count: number;
 }
 
-/** Public trek preview: host-chosen sections (visibility toggles). */
+/** Public trip preview: host-chosen sections (visibility toggles). */
 export interface PublicTrekDetail extends TrekPublic {
   show_itinerary: boolean;
   show_announcements: boolean;
@@ -161,11 +161,12 @@ export interface TrekDetail extends TrekPublic {
   join_url: string | null;
   my_role: string | null;
   is_host: boolean;
+  is_platform_admin: boolean;
   counts: { days: number; general_items: number; questions: number; expenses: number };
 }
 
 export interface MyTrek {
-  role: "HOST" | "PARTICIPANT";
+  role: "HOST" | "PARTICIPANT" | "HELD";
   joined_at: string;
   open_requests: number;
   trek: TrekPublic;
@@ -177,6 +178,7 @@ export function listPublicTreks(params: {
   state?: string;
   min_cost?: string;
   max_cost?: string;
+  hide_completed?: boolean;
   q?: string;
   sort?: string;
   page?: number;
@@ -293,7 +295,7 @@ export interface TrekMemberRow {
   display_name: string;
   bio: string;
   avatar_url: string | null;
-  role: "HOST" | "PARTICIPANT";
+  role: "HOST" | "PARTICIPANT" | "HELD";
   joined_at: string;
 }
 
@@ -303,6 +305,22 @@ export function listMembers(slug: string, page = 1) {
 
 export function removeMember(slug: string, userId: number) {
   return api<void>(`/api/v1/treks/${slug}/members/${userId}/`, { method: "DELETE" });
+}
+
+export function promoteMember(slug: string, userId: number) {
+  return api<TrekMemberRow>(`/api/v1/treks/${slug}/members/${userId}/promote/`, { method: "POST" });
+}
+
+export function demoteMember(slug: string, userId: number) {
+  return api<TrekMemberRow>(`/api/v1/treks/${slug}/members/${userId}/demote/`, { method: "POST" });
+}
+
+export function holdMember(slug: string, userId: number) {
+  return api<TrekMemberRow>(`/api/v1/treks/${slug}/members/${userId}/hold/`, { method: "POST" });
+}
+
+export function activateMember(slug: string, userId: number) {
+  return api<TrekMemberRow>(`/api/v1/treks/${slug}/members/${userId}/activate/`, { method: "POST" });
 }
 
 /* ----------------------------- links & notices --------------------------- */

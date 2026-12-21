@@ -1,4 +1,4 @@
-/** Landing: a mountain-themed hero + live upcoming treks + how it works. */
+/** Landing: a mountain-themed hero + live upcoming trips + how it works. */
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -215,7 +215,7 @@ function Hero({ trekCount }: { trekCount: number }) {
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <Link to="/treks">
             <Button variant="primary">
-              Hunt a trek <ArrowRight size={16} />
+              Hunt a trip <ArrowRight size={16} />
             </Button>
           </Link>
           <AnonymousHint />
@@ -223,8 +223,8 @@ function Hero({ trekCount }: { trekCount: number }) {
 
         <p className="mt-10 text-xs tracking-wide text-muted">
           {trekCount > 0
-            ? `${trekCount} ${trekCount === 1 ? "trek" : "treks"} listed right now — public ones here, more behind join links.`
-            : "No treks listed yet — be the first to organize one."}
+            ? `${trekCount} ${trekCount === 1 ? "trip" : "trips"} listed right now — public ones here, more behind join links.`
+            : "No trips listed yet — be the first to organize one."}
         </p>
       </div>
     </section>
@@ -236,7 +236,7 @@ function Hero({ trekCount }: { trekCount: number }) {
 const STEPS = [
   {
     icon: <Mountains size={22} />,
-    title: "Create the trek",
+    title: "Create the trip",
     note: "Title, dates, meeting point, cost estimate. You become the organizer instantly.",
   },
   {
@@ -273,7 +273,7 @@ export function Landing() {
       <section>
         <SectionTitle icon={<Compass size={22} />}>
           <span className="flex w-full items-center justify-between gap-3">
-            Upcoming treks
+            Upcoming trips
             <Link to="/treks" className="text-sm font-semibold text-accent hover:underline">
               View all
             </Link>
@@ -289,8 +289,8 @@ export function Landing() {
         ) : featured.length === 0 ? (
           <EmptyState
             icon={<Compass size={28} />}
-            title="No listed treks yet"
-            note="Organizers are still drafting their plans. Check back soon — or start your own trek."
+            title="No listed trips yet"
+            note="Organizers are still drafting their plans. Check back soon — or start your own trip."
           />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -303,7 +303,7 @@ export function Landing() {
 
       <section>
         <SectionTitle>
-          <span className="text-xl">How a trek runs here</span>
+          <span className="text-xl">How a trip runs here</span>
         </SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2">
           {STEPS.map((step, index) => (
@@ -334,7 +334,7 @@ export function Landing() {
             {
               icon: <Chats size={22} />,
               title: "Questions, answered",
-              note: "Ask anything on the trek page; organizer answers get highlighted so the whole crew sees them.",
+              note: "Ask anything on the trip page; organizer answers get highlighted so the whole crew sees them.",
             },
             {
               icon: <CalendarDots size={22} />,
@@ -365,7 +365,7 @@ export function Landing() {
             Got a route in mind?
           </h2>
           <p className="mx-auto mt-2 max-w-md text-[15px] text-ink-2">
-            Spin up the page, share the link in the group, and let the trek assemble itself.
+            Spin up the page, share the link in the group, and let the trip assemble itself.
           </p>
           <Link to="/register" className="mt-6 inline-block">
             <Button variant="primary">

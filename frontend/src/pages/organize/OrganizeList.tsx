@@ -1,4 +1,4 @@
-/** Organize: treks you created — manage links, status and the plan. */
+/** Organize: trips you created — manage links, status and the plan. */
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -26,11 +26,11 @@ export function OrganizeList() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Organize</h1>
-          <p className="mt-1 text-sm text-ink-2">Treks you're running as an organizer.</p>
+          <p className="mt-1 text-sm text-ink-2">Trips you're running as an organizer.</p>
         </div>
         <Link to="/organize/new">
           <Button variant="primary">
-            <Plus size={16} /> New trek
+            <Plus size={16} /> New trip
           </Button>
         </Link>
       </header>
@@ -43,8 +43,8 @@ export function OrganizeList() {
         </div>
       ) : rows.length === 0 ? (
         <EmptyState
-          title="You haven't organized a trek yet"
-          note="Create your first trek — itinerary, packing lists, join links and expenses all come with it."
+          title="You haven't organized a trip yet"
+          note="Create your first trip — itinerary, packing lists, join links and expenses all come with it."
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -71,7 +71,7 @@ export function OrganizeList() {
 
       <SectionTitle>
         <Link to="/organize/new" className="text-lg text-accent hover:underline">
-          + Start a new trek
+          + Start a new trip
         </Link>
       </SectionTitle>
     </div>

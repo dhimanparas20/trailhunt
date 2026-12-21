@@ -167,6 +167,7 @@ class TrekMember(models.Model):
     class Role(models.TextChoices):
         HOST = "HOST", "Host"
         PARTICIPANT = "PARTICIPANT", "Participant"
+        HELD = "HELD", "On hold"
 
     trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="members")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trek_memberships")

@@ -174,6 +174,7 @@ class TrekDetailSerializer(TrekPublicSerializer):
     links = TrekLinkSerializer(many=True, read_only=True)
     my_role = serializers.SerializerMethodField()
     is_host = serializers.SerializerMethodField()
+    is_platform_admin = serializers.SerializerMethodField()
     join_code = serializers.SerializerMethodField()
     join_url = serializers.SerializerMethodField()
     counts = serializers.SerializerMethodField()
@@ -189,19 +190,28 @@ class TrekDetailSerializer(TrekPublicSerializer):
             "join_url",
             "my_role",
             "is_host",
+            "is_platform_admin",
             "counts",
             "view_count",
             "share_count",
         )
 
     def _viewer_is_host(self, obj) -> bool:
+        """Strictly a HOST-role member of this trek.
+
+        Superusers get is_platform_admin instead — they keep management
+        powers through permissions but no longer masquerade as hosts.
+        """
         request = self.context.get("request")
         user = getattr(request, "user", None)
         if not (user and user.is_authenticated):
             return False
-        if user.is_superuser:
-            return True
         return obj.members.filter(user=user, role=TrekMember.Role.HOST).exists()
+
+    def _viewer_is_platform_admin(self, obj) -> bool:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return bool(user and user.is_authenticated and user.is_superuser)
 
     def get_my_role(self, obj) -> str | None:
         request = self.context.get("request")
@@ -214,11 +224,14 @@ class TrekDetailSerializer(TrekPublicSerializer):
     def get_is_host(self, obj) -> bool:
         return self._viewer_is_host(obj)
 
+    def get_is_platform_admin(self, obj) -> bool:
+        return self._viewer_is_platform_admin(obj)
+
     def get_join_code(self, obj) -> str | None:
-        return obj.join_code if self._viewer_is_host(obj) else None
+        return obj.join_code if (self._viewer_is_host(obj) or self._viewer_is_platform_admin(obj)) else None
 
     def get_join_url(self, obj) -> str | None:
-        return obj.join_url if self._viewer_is_host(obj) else None
+        return obj.join_url if (self._viewer_is_host(obj) or self._viewer_is_platform_admin(obj)) else None
 
     def get_counts(self, obj) -> dict:
         return {

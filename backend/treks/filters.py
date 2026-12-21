@@ -13,7 +13,13 @@ class PublicTrekFilter(dfilters.FilterSet):
     state = dfilters.ChoiceFilter(choices=Trek.IndianState.choices)
     min_cost = dfilters.NumberFilter(field_name="cost_estimate", lookup_expr="gte")
     max_cost = dfilters.NumberFilter(field_name="cost_estimate", lookup_expr="lte")
+    hide_completed = dfilters.BooleanFilter(method="filter_hide_completed", help_text="Exclude completed trips.")
 
     class Meta:
         model = Trek
-        fields = ("difficulty", "status", "state", "min_cost", "max_cost")
+        fields = ("difficulty", "status", "state", "min_cost", "max_cost", "hide_completed")
+
+    def filter_hide_completed(self, queryset, name, value):
+        if value:
+            return queryset.exclude(status=Trek.Status.COMPLETED)
+        return queryset

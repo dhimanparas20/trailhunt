@@ -1,4 +1,4 @@
-/** Host public profile: identity, links, past treks, participant reviews. */
+/** Host public profile: identity, links, past trips, participant reviews. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -36,7 +36,7 @@ const LINK_META: Record<HostLinkKind, { label: string; icon: React.ReactNode; hr
   OTHER: { label: "Link", icon: <Globe size={17} />, href: (v) => (v.startsWith("http") ? v : `https://${v}`) },
 };
 
-// StarRow now lives in components/ui.tsx (shared with the trek review UI).
+// StarRow now lives in components/ui.tsx (shared with the trip review UI).
 
 function ReviewForm({ hostId, onDone }: { hostId: number; onDone: () => void }) {
   const toast = useToast();
@@ -58,7 +58,7 @@ function ReviewForm({ hostId, onDone }: { hostId: number; onDone: () => void }) 
   return (
     <GlassCard>
       <SectionTitle icon={<Star size={20} />}>Leave a review</SectionTitle>
-      <p className="-mt-2 mb-3 text-xs text-muted">Only participants of this host's treks can review.</p>
+      <p className="-mt-2 mb-3 text-xs text-muted">Only participants of this host's trips can review.</p>
       <div className="flex items-center gap-1" role="radiogroup" aria-label="Rating">
         {[1, 2, 3, 4, 5].map((slot) => (
           <button
@@ -225,14 +225,14 @@ export function HostProfile() {
         </div>
         <div className="flex flex-col gap-2 text-center">
           <p className="tabular text-2xl font-bold text-ink">{data.stats.treks_hosted}</p>
-          <p className="text-[11px] font-semibold tracking-wide text-muted uppercase">Treks hosted</p>
+          <p className="text-[11px] font-semibold tracking-wide text-muted uppercase">Trips hosted</p>
         </div>
       </GlassCard>
 
       {data.treks.length > 0 ? (
         <section>
           <SectionTitle icon={<Mountains size={20} />}>
-            <span className="text-lg">Hosted treks</span>
+            <span className="text-lg">Hosted trips</span>
           </SectionTitle>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {data.treks.map((trek) => (

@@ -120,7 +120,7 @@ export function ChecklistPage() {
         <EmptyState
           icon={<Backpack size={28} />}
           title="Nothing to pack yet"
-          note="The organizers haven't added personal items for this trek."
+          note="The organizers haven't added personal items for this trip."
         />
       ) : isGrouped ? (
         <div className="flex flex-col gap-5">

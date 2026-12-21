@@ -1,4 +1,4 @@
-/** Public trek preview: details + host-chosen sections + request-to-join + participant reviews. */
+/** Public trip preview: details + host-chosen sections + request-to-join + participant reviews. */
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -26,12 +26,22 @@ import {
   Textarea,
 } from "../components/ui";
 
+const PREVIEW_TABS = [
+  { key: "overview", label: "Overview" },
+  { key: "itinerary", label: "Itinerary" },
+  { key: "packing", label: "Packing" },
+  { key: "reviews", label: "Reviews" },
+] as const;
+
+type PreviewTab = (typeof PREVIEW_TABS)[number]["key"];
+
 export function TrekPreview() {
   const { slug = "" } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const [message, setMessage] = useState("");
+  const [tab, setTab] = useState<PreviewTab>("overview");
 
   const { data: trek, isLoading } = useQuery({
     queryKey: ["public-trek", slug],
@@ -51,10 +61,13 @@ export function TrekPreview() {
     return null;
   }
 
+  const hasItinerary = trek.itinerary_days.length > 0;
+  const hasPacking = trek.shared_items.length > 0 || trek.personal_items.length > 0;
+
   return (
     <div className="flex flex-col gap-6">
       <Link to="/treks" className="press flex w-fit items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink">
-        <ArrowLeft size={15} /> All treks
+        <ArrowLeft size={15} /> All trips
       </Link>
 
       <header className="rise">
@@ -78,92 +91,121 @@ export function TrekPreview() {
         </p>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[2fr,1fr]">
-        <GlassCard>
-          <SectionTitle>About this trek</SectionTitle>
-          <p className="whitespace-pre-line text-[15px] leading-relaxed text-ink-2">
-            {trek.description || "The organizers haven't written a description yet."}
-          </p>
-        </GlassCard>
+      {/* Sectioned navigation */}
+      <nav aria-label="Trip sections" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+        {PREVIEW_TABS.filter((entry) =>
+          entry.key === "itinerary" ? hasItinerary : entry.key === "packing" ? hasPacking : true,
+        ).map((entry) => (
+          <button
+            key={entry.key}
+            type="button"
+            onClick={() => setTab(entry.key)}
+            className={`press shrink-0 rounded-xl px-4 py-2.5 text-[13px] font-semibold ${
+              tab === entry.key
+                ? "bg-accent/15 text-accent ring-1 ring-accent/30 ring-inset"
+                : "text-ink-2 hover:bg-glass-2 hover:text-ink"
+            }`}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </nav>
 
-        {trek.itinerary_days.length > 0 ? (
-          <GlassCard>
-            <SectionTitle>Itinerary</SectionTitle>
-            <ol className="flex flex-col gap-3">
-              {trek.itinerary_days.map((day) => (
-                <li key={day.day_number} className="flex items-start gap-3">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/15 font-mono text-xs font-semibold text-accent">
-                    {day.day_number}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
-                      {day.title}
-                      {day.altitude_m ? (
-                        <Badge tone="muted">{day.altitude_m.toLocaleString("en-IN")} m</Badge>
-                      ) : null}
-                      {day.distance_km ? <Badge tone="muted">{day.distance_km} km</Badge> : null}
-                      {day.stay ? <Badge tone="muted">{day.stay}</Badge> : null}
-                    </p>
-                    <div className="mt-1">
-                      <Markdown>{day.description || "—"}</Markdown>
+      <div className="grid items-start gap-6 lg:grid-cols-[2fr,1fr]">
+        <div className="flex flex-col gap-6">
+          {tab === "overview" ? (
+            <>
+              <GlassCard>
+                <SectionTitle>About this trip</SectionTitle>
+                <p className="whitespace-pre-line text-[15px] leading-relaxed text-ink-2">
+                  {trek.description || "The organizers haven't written a description yet."}
+                </p>
+              </GlassCard>
+
+              {trek.announcements.length > 0 ? (
+                <GlassCard>
+                  <SectionTitle>Announcements</SectionTitle>
+                  <ul className="flex flex-col gap-3">
+                    {trek.announcements.map((item) => (
+                      <li key={item.id} className="flex items-start gap-3">
+                        <Avatar name={item.author_name} url={item.author_avatar} size={30} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-ink">{item.author_name}</p>
+                          <p className="text-[15px] leading-relaxed text-ink-2">{item.body}</p>
+                          <p className="mt-0.5 text-xs text-muted">{formatDateTime(item.created_at)}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </GlassCard>
+              ) : null}
+            </>
+          ) : null}
+
+          {tab === "itinerary" && hasItinerary ? (
+            <GlassCard>
+              <SectionTitle>Itinerary</SectionTitle>
+              <ol className="flex flex-col gap-3">
+                {trek.itinerary_days.map((day) => (
+                  <li key={day.day_number} className="flex items-start gap-3">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/15 font-mono text-xs font-semibold text-accent">
+                      {day.day_number}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+                        {day.title}
+                        {day.altitude_m ? (
+                          <Badge tone="muted">{day.altitude_m.toLocaleString("en-IN")} m</Badge>
+                        ) : null}
+                        {day.distance_km ? <Badge tone="muted">{day.distance_km} km</Badge> : null}
+                        {day.stay ? <Badge tone="muted">{day.stay}</Badge> : null}
+                      </p>
+                      <div className="mt-1">
+                        <Markdown>{day.description || "—"}</Markdown>
+                      </div>
                     </div>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </GlassCard>
-        ) : null}
+                  </li>
+                ))}
+              </ol>
+            </GlassCard>
+          ) : null}
 
-        {trek.announcements.length > 0 ? (
-          <GlassCard>
-            <SectionTitle>Announcements</SectionTitle>
-            <ul className="flex flex-col gap-3">
-              {trek.announcements.map((item) => (
-                <li key={item.id} className="flex items-start gap-3">
-                  <Avatar name={item.author_name} url={item.author_avatar} size={30} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-ink">{item.author_name}</p>
-                    <p className="text-[15px] leading-relaxed text-ink-2">{item.body}</p>
-                    <p className="mt-0.5 text-xs text-muted">{formatDateTime(item.created_at)}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </GlassCard>
-        ) : null}
+          {tab === "packing" && hasPacking ? (
+            <GlassCard>
+              <SectionTitle>What to bring</SectionTitle>
+              {trek.shared_items.length > 0 ? (
+                <>
+                  <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Shared gear</p>
+                  <ul className="mb-4 flex flex-wrap gap-2">
+                    {trek.shared_items.map((item, index) => (
+                      <li key={index} className="rounded-full border border-line bg-glass-2 px-3.5 py-1.5 text-[13px] text-ink-2">
+                        {item.name}
+                        {item.quantity ? <span className="text-muted"> · {item.quantity}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {trek.personal_items.length > 0 ? (
+                <>
+                  <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Personal checklist</p>
+                  <ul className="flex flex-wrap gap-2">
+                    {trek.personal_items.map((item, index) => (
+                      <li key={index} className="rounded-full border border-line bg-glass-2 px-3.5 py-1.5 text-[13px] text-ink-2">
+                        {item.name}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </GlassCard>
+          ) : null}
 
-        {trek.shared_items.length > 0 || trek.personal_items.length > 0 ? (
-          <GlassCard>
-            <SectionTitle>What to bring</SectionTitle>
-            {trek.shared_items.length > 0 ? (
-              <>
-                <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Shared gear</p>
-                <ul className="mb-4 flex flex-wrap gap-2">
-                  {trek.shared_items.map((item, index) => (
-                    <li key={index} className="rounded-full border border-line bg-glass-2 px-3.5 py-1.5 text-[13px] text-ink-2">
-                      {item.name}
-                      {item.quantity ? <span className="text-muted"> · {item.quantity}</span> : null}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-            {trek.personal_items.length > 0 ? (
-              <>
-                <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Personal checklist</p>
-                <ul className="flex flex-wrap gap-2">
-                  {trek.personal_items.map((item, index) => (
-                    <li key={index} className="rounded-full border border-line bg-glass-2 px-3.5 py-1.5 text-[13px] text-ink-2">
-                      {item.name}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-          </GlassCard>
-        ) : null}
+          {tab === "reviews" ? <TrekReviews slug={slug} /> : null}
+        </div>
 
-        <div className="flex flex-col gap-4">
+        {/* Sidebar: host + join, always reachable */}
+        <div className="flex flex-col gap-4 lg:sticky lg:top-6">
           {trek.links.length > 0 ? (
             <GlassCard>
               <SectionTitle>Links</SectionTitle>
@@ -230,14 +272,14 @@ export function TrekPreview() {
         </div>
       </div>
 
-      <TrekReviews slug={slug} />
+      {tab !== "reviews" ? <TrekReviews slug={slug} hidden /> : null}
     </div>
   );
 }
 
-/* ------------------------------- Trek reviews ------------------------------ */
+/* ------------------------------- Trip reviews ------------------------------ */
 
-function TrekReviews({ slug }: { slug: string }) {
+function TrekReviews({ slug, hidden = false }: { slug: string; hidden?: boolean }) {
   const { user } = useAuth();
   const toast = useToast();
   const [rating, setRating] = useState(5);
@@ -283,23 +325,25 @@ function TrekReviews({ slug }: { slug: string }) {
   const isTrekHost = detail.data?.is_host === true;
   const items = reviews.data?.items ?? [];
 
+  if (hidden) return null;
+
   return (
     <section className="flex flex-col gap-4">
       <SectionTitle>
         <span className="text-lg">
-          Trek reviews {reviews.data?.total ? `(${reviews.data.total})` : ""}
+          Trip reviews {reviews.data?.total ? `(${reviews.data.total})` : ""}
         </span>
       </SectionTitle>
 
       {reviews.isLoading ? (
         <Skeleton className="h-32" />
       ) : items.length === 0 && !isParticipant ? (
-        <EmptyState title="No reviews yet" note="Participants rate this trek here after it's done." />
+        <EmptyState title="No reviews yet" note="Participants rate this trip here after it's done." />
       ) : (
         <div className="flex flex-col gap-3">
           {isParticipant ? (
             <GlassCard>
-              <p className="mb-2 text-sm font-semibold text-ink-2">Rate this trek</p>
+              <p className="mb-2 text-sm font-semibold text-ink-2">Rate this trip</p>
               <div className="flex items-center gap-1" role="radiogroup" aria-label="Rating">
                 {[1, 2, 3, 4, 5].map((slot) => (
                   <button

@@ -1,4 +1,4 @@
-/** Browse public treks: filters, search and sort live in the query string. */
+/** Browse public trips: filters, search and sort live in the query string. */
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -40,6 +40,9 @@ export function Browse() {
   const budget = params.get("budget") ?? "";
   const sort = params.get("sort") ?? DEFAULT_SORT;
   const page = Number(params.get("page") ?? "1");
+  // Completed trips are hidden unless "Show completed" is ticked or the
+  // status filter is explicitly set to Completed.
+  const showCompleted = params.get("show_completed") === "1" || status === "COMPLETED";
 
   const budgetPreset = BUDGETS.find((option) => option.key === budget);
 
@@ -58,7 +61,7 @@ export function Browse() {
   }, [searchInput, params, q, setParams]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["public-treks", q, difficulty, status, state, budget, sort, page],
+    queryKey: ["public-treks", q, difficulty, status, state, budget, sort, page, showCompleted],
     queryFn: () =>
       api.listPublicTreks({
         q,
@@ -67,6 +70,7 @@ export function Browse() {
         state,
         min_cost: budgetPreset?.min,
         max_cost: budgetPreset?.max,
+        hide_completed: !showCompleted,
         sort,
         page,
       }),
@@ -84,11 +88,27 @@ export function Browse() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight text-ink">Browse treks</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Publicly listed treks from the community — search titles, regions or host names. Join links open more.
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Browse trips</h1>
+          <p className="mt-1 text-sm text-ink-2">
+            Publicly listed trips from the community — search titles, regions or host names. Join links open more.
+          </p>
+        </div>
+        <label className="press flex cursor-pointer items-center gap-2 rounded-full border border-line bg-glass-2 px-4 py-2 text-[13px] font-semibold text-ink-2 hover:text-ink">
+          <input
+            type="checkbox"
+            checked={showCompleted}
+            onChange={(event) => {
+              const next = new URLSearchParams(params);
+              if (event.target.checked) next.set("show_completed", "1");
+              else next.delete("show_completed");
+              setParams(next, { replace: true });
+            }}
+            className="size-4 accent-[var(--color-accent)]"
+          />
+          Show completed
+        </label>
       </header>
 
       <form
@@ -98,7 +118,7 @@ export function Browse() {
         <Input
           label="Search"
           icon={<MagnifyingGlass size={16} />}
-          placeholder="Trek, region or host name…"
+          placeholder="Trip, region or host name…"
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
           className="col-span-2 sm:flex-1"
@@ -172,7 +192,7 @@ export function Browse() {
       {(q || difficulty || status || state || budget || sort !== DEFAULT_SORT) ? (
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-muted">
-            {data?.total ?? 0} trek{(data?.total ?? 0) === 1 ? "" : "s"} found
+            {data?.total ?? 0} trip{(data?.total ?? 0) === 1 ? "" : "s"} found
             {state ? ` in ${state}` : ""}
             {budget ? ` · ${BUDGETS.find((b) => b.key === budget)?.label}` : ""}
           </p>
@@ -198,8 +218,8 @@ export function Browse() {
       ) : (data?.items.length ?? 0) === 0 ? (
         <EmptyState
           icon={<MagnifyingGlass size={28} />}
-          title="No treks match"
-          note="Try clearing the filters — or come back later, new treks get listed all the time."
+          title="No trips match"
+          note="Try clearing the filters — or come back later, new trips get listed all the time."
         />
       ) : (
         <>

@@ -253,11 +253,14 @@ class HostJoinRequestViewSet(ReadOnlyModelViewSet):
 
 
 class TrekMemberViewSet(ReadOnlyModelViewSet):
-    """Member directory; hosts can also remove members."""
+    """Member directory; hosts manage (kick, hold, promote to host)."""
 
     serializer_class = TrekMemberSerializer
     permission_classes = [permissions.IsAuthenticated, IsTrekMember]
     pagination_class = StandardPagination
+    # The URL carries the user id (/members/{user_pk}/…), not the membership pk.
+    lookup_field = "user__pk"
+    lookup_url_kwarg = "pk"
 
     def get_queryset(self):
         return TrekMember.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
@@ -265,13 +268,71 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
         )
 
     def destroy(self, request, *args, **kwargs):
+        """DELETE — host removes a participant; creator/superuser may remove co-hosts too."""
         membership = self.get_object()
+        trek = membership.trek
+        is_creator_or_admin = request.user.is_superuser or trek.created_by_id == request.user.pk
         if not is_host_view(request.user, self):
-            raise exceptions.PermissionDenied("Only trek hosts can remove members.")
-        if membership.role == TrekMember.Role.HOST:
-            raise exceptions.ValidationError("Hosts cannot be removed from the member list.")
+            raise exceptions.PermissionDenied("Only hosts can remove participants.")
+        if membership.user_id == trek.created_by_id:
+            raise exceptions.ValidationError("Cannot remove the trip creator.")
+        if membership.role == TrekMember.Role.HOST and not is_creator_or_admin:
+            raise exceptions.PermissionDenied("Only the trip creator can remove a co-host.")
         membership.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["post"])
+    def promote(self, request, **kwargs):
+        """POST — host promotes a participant to co-host."""
+        membership = self.get_object()
+        if not is_host_view(request.user, self):
+            raise exceptions.PermissionDenied("Only hosts can promote.")
+        if membership.user_id == membership.trek.created_by_id:
+            raise exceptions.ValidationError("The creator is already a host.")
+        if membership.role == TrekMember.Role.HELD:
+            raise exceptions.ValidationError("Activate this member first.")
+        membership.role = TrekMember.Role.HOST
+        membership.save(update_fields=["role"])
+        logger.info("User id=%s promoted to HOST on trek id=%s", membership.user_id, membership.trek_id)
+        return Response(TrekMemberSerializer(membership).data)
+
+    @action(detail=True, methods=["post"])
+    def demote(self, request, **kwargs):
+        """POST — creator demotes a co-host back to participant."""
+        membership = self.get_object()
+        trek = membership.trek
+        if not (request.user.is_superuser or trek.created_by_id == request.user.pk):
+            raise exceptions.PermissionDenied("Only the creator can demote a co-host.")
+        if membership.user_id == trek.created_by_id:
+            raise exceptions.ValidationError("Cannot demote the creator.")
+        membership.role = TrekMember.Role.PARTICIPANT
+        membership.save(update_fields=["role"])
+        return Response(TrekMemberSerializer(membership).data)
+
+    @action(detail=True, methods=["post"])
+    def hold(self, request, **kwargs):
+        """POST — host puts a confirmed participant on hold (loses workspace access)."""
+        membership = self.get_object()
+        if not is_host_view(request.user, self):
+            raise exceptions.PermissionDenied("Only hosts can hold participants.")
+        if membership.role != TrekMember.Role.PARTICIPANT:
+            raise exceptions.ValidationError("Only participants can be put on hold.")
+        membership.role = TrekMember.Role.HELD
+        membership.save(update_fields=["role"])
+        logger.info("User id=%s put on HOLD on trek id=%s", membership.user_id, membership.trek_id)
+        return Response(TrekMemberSerializer(membership).data)
+
+    @action(detail=True, methods=["post"])
+    def activate(self, request, **kwargs):
+        """POST — host lifts the hold, restoring full participant access."""
+        membership = self.get_object()
+        if not is_host_view(request.user, self):
+            raise exceptions.PermissionDenied("Only hosts can activate participants.")
+        if membership.role != TrekMember.Role.HELD:
+            raise exceptions.ValidationError("This member is not on hold.")
+        membership.role = TrekMember.Role.PARTICIPANT
+        membership.save(update_fields=["role"])
+        return Response(TrekMemberSerializer(membership).data)
 
 
 class TrekLinkViewSet(ModelViewSet):

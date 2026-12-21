@@ -20,7 +20,7 @@ export function JoinLanding() {
   const join = useMutation({
     mutationFn: () => api.joinViaCode(code),
     onSuccess: (result) => {
-      if (result.joined) toast.success("You're in! Welcome to the trek.");
+      if (result.joined) toast.success("You're in! Welcome to the trip.");
       navigate(`/trek/${result.trek.slug}`, { replace: true });
     },
     onError: (error) => {
@@ -45,7 +45,7 @@ export function JoinLanding() {
         {!user && ready ? (
           <>
             <h1 className="mt-5 text-xl font-bold text-ink">Almost there</h1>
-            <p className="mt-2 text-sm text-ink-2">Sign in to join the trek with code</p>
+            <p className="mt-2 text-sm text-ink-2">Sign in to join the trip with code</p>
             <p className="mt-2 font-mono text-lg tracking-[0.2em] text-accent">{code}</p>
             <Button variant="primary" full className="mt-5" onClick={() => navigate("/login", { state: { next: `/join/${code}` } })}>
               Sign in to join
@@ -55,7 +55,7 @@ export function JoinLanding() {
           <>
             <h1 className="mt-5 text-xl font-bold text-ink">Joining…</h1>
             <p className="mt-2 flex items-center justify-center gap-1.5 text-sm text-ink-2">
-              <CheckCircle size={15} className="text-on" /> Hang on while we add you to the trek.
+              <CheckCircle size={15} className="text-on" /> Hang on while we add you to the trip.
             </p>
           </>
         )}

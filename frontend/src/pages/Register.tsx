@@ -62,12 +62,12 @@ export function Register() {
           <Mountains size={30} weight="fill" className="text-on-accent" />
         </div>
         <h1 className="mt-5 text-center text-[1.45rem] font-bold text-ink">Create your account</h1>
-        <p className="mt-1 text-center text-sm text-muted">Join treks, pack lists and expense splits</p>
+        <p className="mt-1 text-center text-sm text-muted">Join trips, pack lists and expense splits</p>
 
         <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
           <Input
             label="Display name"
-            placeholder="How trekkers will see you"
+            placeholder="How travellers will see you"
             value={form.display_name}
             onChange={set("display_name")}
           />

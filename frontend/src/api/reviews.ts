@@ -1,5 +1,5 @@
 /**
- * Trek reviews API (public list, participant create, host reply).
+ * Trip reviews API (public list, participant create, host reply).
  */
 
 import { api } from "./client";

@@ -1,4 +1,4 @@
-/** Create or edit a trek (organizer form). */
+/** Create or edit a trip (organizer form). */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -85,12 +85,12 @@ export function TrekForm() {
       return api.updateTrek(slug!, payload as Partial<api.TrekWrite>, coverImage ?? undefined);
     },
     onSuccess: (trek) => {
-      toast.success(isEdit ? "Trek updated." : "Trek created.");
+      toast.success(isEdit ? "Trip updated." : "Trip created.");
       void queryClient.invalidateQueries({ queryKey: ["trek", trek.slug] });
       void queryClient.invalidateQueries({ queryKey: ["organized-treks"] });
       navigate(`/organize/${trek.slug}`, { replace: true });
     },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not save the trek."),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not save the trip."),
   });
 
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
@@ -100,7 +100,7 @@ export function TrekForm() {
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
       <header>
         <h1 className="text-2xl font-bold tracking-tight text-ink">
-          {isEdit ? "Edit trek" : "Start a trek"}
+          {isEdit ? "Edit trip" : "Start a trip"}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
           {isEdit ? "Update the plan — members see changes immediately." : "You'll be the organizer. Everything else (checklists, links, expenses) comes after."}
@@ -109,7 +109,7 @@ export function TrekForm() {
 
       <GlassCard className="flex flex-col gap-4">
         <Input
-          label="Trek title"
+          label="Trip title"
           required
           placeholder="Kedarkantha Winter Summit"
           value={form.title}
@@ -118,7 +118,7 @@ export function TrekForm() {
         <Textarea
           label="Description"
           rows={4}
-          placeholder="What makes this trek special? Terrain, expectations, what to be ready for…"
+          placeholder="What makes this trip special? Terrain, expectations, what to be ready for…"
           value={form.description}
           onChange={set("description")}
         />
@@ -193,7 +193,7 @@ export function TrekForm() {
           <span className="flex-1 text-sm text-ink-2">
             List publicly
             <span className="block text-xs text-muted">
-              Listed treks appear in Browse and anyone can request to join. Unlisted treks are join-link only.
+              Listed trips appear in Browse and anyone can request to join. Unlisted trips are join-link only.
             </span>
           </span>
         </label>
@@ -201,7 +201,7 @@ export function TrekForm() {
         <div className="flex justify-end gap-2">
           <Button onClick={() => navigate(-1)}>Cancel</Button>
           <Button variant="primary" busy={save.isPending} disabled={form.title.trim().length < 3} onClick={() => save.mutate()}>
-            <Mountains size={16} weight="fill" /> {isEdit ? "Save changes" : "Create trek"}
+            <Mountains size={16} weight="fill" /> {isEdit ? "Save changes" : "Create trip"}
           </Button>
         </div>
       </GlassCard>

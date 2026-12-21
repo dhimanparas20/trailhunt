@@ -28,9 +28,9 @@ import { Badge, Button, GlassCard, Input, SectionTitle, Select, Textarea, Avatar
 const EXPERIENCE_OPTIONS = [
   { value: "", label: "Not set" },
   { value: "FIRST_TIMER", label: "First-timer" },
-  { value: "BEGINNER", label: "Beginner (< 5 treks)" },
-  { value: "INTERMEDIATE", label: "Intermediate (5-15 treks)" },
-  { value: "ADVANCED", label: "Advanced (15+ treks)" },
+  { value: "BEGINNER", label: "Beginner (< 5 trips)" },
+  { value: "INTERMEDIATE", label: "Intermediate (5-15 trips)" },
+  { value: "ADVANCED", label: "Advanced (15+ trips)" },
   { value: "EXPERT", label: "Expert / guide-level" },
 ];
 
@@ -231,14 +231,14 @@ export function Profile() {
       {tab === "identity" ? (
         <div className="rise">
           <GlassCard>
-            <SectionTitle icon={<IdentificationCard size={20} />}>Trekker identity</SectionTitle>
+            <SectionTitle icon={<IdentificationCard size={20} />}>Traveller identity</SectionTitle>
             <div className="grid gap-4 sm:grid-cols-2">
               <Input label="First name" value={form.first_name} onChange={set("first_name")} />
               <Input label="Last name" value={form.last_name} onChange={set("last_name")} />
             </div>
             <Input
               label="Display name"
-              hint="What other trekkers see on member lists."
+              hint="What other travellers see on member lists."
               value={form.display_name}
               onChange={set("display_name")}
               className="mt-4"
@@ -266,7 +266,7 @@ export function Profile() {
             <div className="grid gap-4 sm:grid-cols-3">
               <Input label="Height (cm)" type="number" min="100" max="250" value={form.height_cm} onChange={set("height_cm")} />
               <Input label="Weight (kg)" type="number" min="30" max="200" value={form.weight_kg} onChange={set("weight_kg")} />
-              <Select label="Trekking experience" value={form.trekking_experience} onChange={set("trekking_experience")}>
+              <Select label="Travel experience" value={form.trekking_experience} onChange={set("trekking_experience")}>
                 {EXPERIENCE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -306,7 +306,7 @@ export function Profile() {
           <GlassCard>
             <SectionTitle icon={<FirstAid size={20} />}>Safety & medical (hosts only)</SectionTitle>
             <p className="-mt-2 mb-4 text-xs text-muted">
-              Encrypted at rest. Only the trek hosts (and the platform admin) can see these.
+              Encrypted at rest. Only the trip hosts (and the platform admin) can see these.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Input label="Phone" icon={<Phone size={16} />} value={form.phone} onChange={set("phone")} />
@@ -328,7 +328,7 @@ export function Profile() {
             />
             <Input
               label="Medications"
-              hint="Regular medicines or things you carry on treks."
+              hint="Regular medicines or things you carry on trips."
               value={form.medications}
               onChange={set("medications")}
               className="mt-4"

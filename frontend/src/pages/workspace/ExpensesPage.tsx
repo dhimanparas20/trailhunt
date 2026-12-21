@@ -19,6 +19,13 @@ import { categoryLabel, formatDate, formatMoney } from "../../lib/format";
 import { useWorkspace } from "./TrekWorkspace";
 import { Avatar, Badge, Button, ConfirmDialog, EmptyState, GlassCard, Input, SectionTitle, Select, Skeleton, Textarea } from "../../components/ui";
 
+/** Rough per-head amount for the split-between chips (display only). */
+function splitHint(amount: string, people: number): string {
+  const value = Number(amount);
+  if (!value || !people) return "";
+  return (value / people).toFixed(2);
+}
+
 function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemberRow[] }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -31,6 +38,18 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
     paid_by: "",
   });
   const [shares, setShares] = useState<{ user_id: number; value: string }[]>([]);
+  // null = split across everyone; otherwise the selected member ids only.
+  const [included, setIncluded] = useState<number[] | null>(null);
+
+  const includedIds = included ?? members.map((member) => member.user_id);
+  const subsetEqual = form.split_type === "EQUAL" && includedIds.length < members.length;
+
+  const toggleIncluded = (userId: number) => {
+    setIncluded((current) => {
+      const base = current ?? members.map((member) => member.user_id);
+      return base.includes(userId) ? base.filter((id) => id !== userId) : [...base, userId];
+    });
+  };
 
   const create = useMutation({
     mutationFn: () => {
@@ -38,12 +57,22 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
         description: form.description.trim(),
         amount: form.amount,
         category: form.category,
-        split_type: form.split_type,
+        split_type: subsetEqual ? "EXACT" : form.split_type,
       };
       if (form.paid_by) payload.paid_by = Number(form.paid_by);
-      if (form.split_type !== "EQUAL" && shares.length > 0) {
+      if (subsetEqual) {
+        // Equal split over a subset: compute exact cents client-side so the
+        // shares always sum to the expense (remainder cents to the first few).
+        const cents = Math.round(Number(form.amount) * 100);
+        const base = Math.floor(cents / includedIds.length);
+        const remainder = cents - base * includedIds.length;
+        payload.shares = includedIds.map((userId, index) => ({
+          user_id: userId,
+          exact_amount: ((base + (index < remainder ? 1 : 0)) / 100).toFixed(2),
+        }));
+      } else if (form.split_type !== "EQUAL" && shares.length > 0) {
         payload.shares = shares
-          .filter((share) => share.value !== "")
+          .filter((share) => share.value !== "" && includedIds.includes(share.user_id))
           .map((share) =>
             form.split_type === "EXACT"
               ? { user_id: share.user_id, exact_amount: share.value }
@@ -53,10 +82,11 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
       return content.createExpense(slug, payload);
     },
     onSuccess: () => {
-      toast.success("Expense logged.");
+      toast.success(subsetEqual ? "Expense logged (split across the selected crew)." : "Expense logged.");
       setOpen(false);
       setForm({ description: "", amount: "", category: "FOOD", split_type: "EQUAL", paid_by: "" });
       setShares([]);
+      setIncluded(null);
       void queryClient.invalidateQueries({ queryKey: ["expenses", slug] });
       void queryClient.invalidateQueries({ queryKey: ["balances", slug] });
     },
@@ -110,7 +140,7 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
           value={form.split_type}
           onChange={(event) => setForm((current) => ({ ...current, split_type: event.target.value }))}
         >
-          <option value="EQUAL">Equal (everyone)</option>
+          <option value="EQUAL">Equal</option>
           <option value="WEIGHTS">By weights</option>
           <option value="EXACT">Exact amounts</option>
         </Select>
@@ -128,13 +158,67 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
         </Select>
       </div>
 
+      {/* Split between: pick who shares this expense (skip anyone, like Splitwise). */}
+      <div className="mt-4">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <p className="text-[12.5px] font-semibold text-ink-2">
+            Split between ({includedIds.length}/{members.length})
+          </p>
+          <button
+            type="button"
+            onClick={() => setIncluded(null)}
+            className="press rounded-full border border-line bg-glass-2 px-2.5 py-0.5 text-[11.5px] font-semibold text-ink-2 hover:text-ink"
+          >
+            Everyone
+          </button>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {members.map((member) => {
+            const checked = includedIds.includes(member.user_id);
+            return (
+              <label
+                key={member.user_id}
+                className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 ${
+                  checked ? "border-accent/40 bg-accent/10" : "border-line bg-glass-2 opacity-60"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleIncluded(member.user_id)}
+                  className="size-4 accent-[var(--color-accent)]"
+                />
+                <Avatar name={member.display_name} url={member.avatar_url} size={28} />
+                <span className="flex-1 truncate text-sm text-ink">{member.display_name}</span>
+                {checked ? (
+                  <span className="text-[11px] font-semibold text-accent">
+                    {subsetEqual
+                      ? formatMoney(splitHint(form.amount, includedIds.length), "INR")
+                      : ""}
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-semibold text-muted">skipped</span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+        {form.split_type === "EQUAL" ? (
+          <p className="mt-2 text-xs text-muted">
+            {subsetEqual
+              ? "Splitting equally across the selected crew only."
+              : "Everyone shares this equally — untick members to skip them."}
+          </p>
+        ) : null}
+      </div>
+
       {form.split_type !== "EQUAL" ? (
         <div className="mt-4">
           <p className="mb-2 text-[12.5px] font-semibold text-ink-2">
             {form.split_type === "EXACT" ? "Exact amount per member" : "Weight per member (default 1)"}
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
-            {members.map((member) => {
+            {members.filter((member) => includedIds.includes(member.user_id)).map((member) => {
               const value = shares.find((share) => share.user_id === member.user_id)?.value ?? "";
               return (
                 <label
@@ -169,7 +253,7 @@ function AddExpenseForm({ slug, members }: { slug: string; members: api.TrekMemb
         <Button
           variant="primary"
           busy={create.isPending}
-          disabled={!form.amount || Number(form.amount) <= 0}
+          disabled={!form.amount || Number(form.amount) <= 0 || includedIds.length === 0}
           onClick={() => create.mutate()}
         >
           Save expense
@@ -219,7 +303,7 @@ export function ExpensesPage() {
 
   const copySummary = async () => {
     if (!balances.data) return;
-    const lines = ["*Trek balances:*", ...balances.data.balances.map(
+    const lines = ["*Trip balances:*", ...balances.data.balances.map(
       (row) => `${row.user.display_name}: ${formatMoney(row.net, trek.currency)} ${Number(row.net) > 0 ? "(gets back)" : Number(row.net) < 0 ? "(owes)" : "(settled)"}`,
     )];
     if (balances.data.suggested_transfers.length > 0) {

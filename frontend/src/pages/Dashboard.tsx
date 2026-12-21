@@ -1,4 +1,4 @@
-/** Dashboard: my treks — organized and joined, upcoming and past. */
+/** Dashboard: my trips — organized and joined, upcoming and past. */
 
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
@@ -54,12 +54,12 @@ export function Dashboard() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">My treks</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">My trips</h1>
           <p className="mt-1 text-sm text-ink-2">Everything you organize or joined, in one place.</p>
         </div>
         <Link to="/organize/new">
           <Button variant="primary">
-            <Plus size={16} /> Start a trek
+            <Plus size={16} /> Start a trip
           </Button>
         </Link>
       </header>
@@ -92,10 +92,10 @@ export function Dashboard() {
       ) : rows.length === 0 ? (
         <EmptyState
           icon={<Compass size={28} />}
-          title={state === "past" ? "No past treks yet" : "No upcoming treks"}
+          title={state === "past" ? "No past trips yet" : "No upcoming trips"}
           note={
             state === "past"
-              ? "Completed and cancelled treks will show up here."
+              ? "Completed and cancelled trips will show up here."
               : "Join one from the browse page, use a join link, or organize your own."
           }
         />
@@ -112,7 +112,7 @@ export function Dashboard() {
       </SectionTitle>
       <Link to="/organize/new" className="block">
         <GlassCard className="press border-dashed hover:border-line-strong">
-          <p className="font-semibold text-ink">Create a new trek</p>
+          <p className="font-semibold text-ink">Create a new trip</p>
           <p className="mt-1 text-sm text-ink-2">
             Itinerary, packing lists, join links, Q&A and expenses — set it all up in minutes.
           </p>

@@ -10,8 +10,8 @@ import { useAuth } from "../auth/AuthContext";
 import { Avatar, Button } from "./ui";
 
 const NAV_LINKS = [
-  { to: "/treks", label: "Browse treks", icon: <MagnifyingGlass size={17} /> },
-  { to: "/dashboard", label: "My treks", icon: <Compass size={17} /> },
+  { to: "/treks", label: "Browse trips", icon: <MagnifyingGlass size={17} /> },
+  { to: "/dashboard", label: "My trips", icon: <Compass size={17} /> },
   { to: "/organize", label: "Organize", icon: <Plus size={17} /> },
 ];
 
@@ -97,7 +97,7 @@ export function AnonymousHint() {
       to="/login"
       className="press flex items-center gap-2 rounded-full border border-line bg-glass-2 px-4 py-2 text-[13px] font-semibold text-ink-2 hover:text-ink"
     >
-      <UserCircle size={16} /> Sign in to join treks
+      <UserCircle size={16} /> Sign in to join trips
     </Link>
   );
 }
