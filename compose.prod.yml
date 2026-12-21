@@ -1,0 +1,75 @@
+# TrailHunt production compose (AWS Ubuntu server).
+#
+# The default compose.yml is the DEV stack (bind mounts, hot reload).
+# This file builds BOTH production images from their Dockerfiles and runs
+# the whole site on one box:
+#
+#   fe-prod  -> nginx static SPA      (trailhunt.in, port 80)
+#   be-prod  -> gunicorn Django API   (api.trailhunt.in, port 8001)
+#   postgres -> DB (internal only)
+#
+# Usage:
+#   cp backend/.env.sample backend/.env   # then fill REAL secrets + PROD_ENV=true
+#   docker compose -f compose.prod.yml up -d --build
+#
+# TLS: terminate in front of this (host nginx/Caddy with certs for both
+# domains), or extend this file with a caddy service later.
+
+name: trailhunt-prod
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      TZ: Asia/Kolkata
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # No ports: internal only.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  be:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      DJANGO_USE_EXTERNAL_DB: "true"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      TZ: Asia/Kolkata
+    volumes:
+      - be_media:/workspace/media
+    ports:
+      - "8001:8000" # host nginx proxies api.trailhunt.in -> here
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ping/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  fe:
+    build:
+      context: ./frontend
+      args:
+        # Baked into the bundle at build time — set per deploy.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-https://api.trailhunt.in}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+    restart: unless-stopped
+    ports:
+      - "8080:80" # host nginx proxies trailhunt.in -> here
+    depends_on:
+      - be
+
+volumes:
+  pgdata:
+  be_media:

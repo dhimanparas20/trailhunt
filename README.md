@@ -109,18 +109,29 @@ the WSL host directly.
 
 | Service | URL | Runs on |
 |---|---|---|
-| FE (React app) | `https://trailhunt.in` | built static files served by the server's web front (nginx/Caddy); build with `npm run build` in `frontend/` |
-| BE (Django API + admin) | `https://api.trailhunt.in` | `docker compose` on the same box, TLS-terminated, `PROD_ENV=true` |
+| FE (React app) | `https://trailhunt.in` | `frontend/Dockerfile` — vite build → nginx static (SPA fallback, hashed-asset caching) |
+| BE (Django API + admin) | `https://api.trailhunt.in` | `backend/Dockerfile` — gunicorn, TLS-terminated, `PROD_ENV=true` |
 | Postgres | internal only | compose network, never exposed |
 
-DNS: `trailhunt.in` A/ALIAS → server IP · `api.trailhunt.in` A → same server IP.
+Deploy the whole stack in one command on the server:
+
+```bash
+docker compose -f compose.prod.yml up -d --build
+```
+
+`compose.prod.yml` builds both production Dockerfiles, wires postgres + media
+volumes, and publishes the FE (nginx :8080) and BE (:8001) for your host-level
+nginx/Caddy to proxy with TLS. `VITE_*` values are **build args** (baked into
+the bundle), so pass them via env or edit the compose file per deploy.
+
+DNS: `trailhunt.in` A → server IP · `api.trailhunt.in` A → same server IP.
 
 - FE prod env: `VITE_API_BASE_URL=https://api.trailhunt.in`
 - BE prod env: `FRONTEND_URL=https://trailhunt.in`,
   `CORS_ALLOWED_ORIGINS=https://trailhunt.in`,
   `DJANGO_CSRF_TRUSTED_ORIGINS=https://api.trailhunt.in` (admin logins),
   `DJANGO_ALLOWED_HOSTS=api.trailhunt.in`, `PROD_ENV=true`, strong secrets,
-  `DJANGO_USE_S3=true`.
+  `DJANGO_USE_S3=true` (optional — local media works without it).
 - Today CORS is locked to the FE origin; the admin + API are exposed via the BE host.
 - Later (not yet): restrict the API network so only the FE can call non-admin endpoints.
 
