@@ -87,16 +87,24 @@ export function ColorRing({
       className="relative shrink-0 cursor-pointer touch-none select-none"
       style={{ width: size, height: size }}
     >
-      {/* Hue wheel */}
+      {/* Hue wheel — donut technique: full conic circle with a solid inner
+          disc on top. (Masked rings render sub-pixel gaps at the seam
+          on some engines — React error #310's ugly cousin.) */}
       <div
         aria-hidden="true"
         className="absolute inset-0 rounded-full"
         style={{
           background: "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)",
-          mask: "radial-gradient(farthest-side, transparent calc(100% - 16px), black calc(100% - 16px))",
-          WebkitMask:
-            "radial-gradient(farthest-side, transparent calc(100% - 16px), black calc(100% - 16px))",
           opacity: 0.9,
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-line"
+        style={{
+          width: size - RING_WIDTH * 2,
+          height: size - RING_WIDTH * 2,
+          background: "var(--color-bg)",
         }}
       />
       {/* Preview disc */}

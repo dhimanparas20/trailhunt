@@ -29,6 +29,7 @@ import {
   Avatar,
 } from "../components/ui";
 import { AnonymousHint } from "../components/layout";
+import { NotificationPrompt } from "../components/NotificationPrompt";
 
 import { setDocumentMeta } from "../lib/seo";
 
@@ -465,6 +466,10 @@ export function Landing() {
   return (
     <div className="flex flex-col gap-14">
       <Hero trekCount={data?.total ?? 0} />
+
+      {/* Soft "turn on notifications" prompt — browsers need a click
+          before the permission prompt, so this banner is that surface. */}
+      <NotificationPrompt />
 
       <section>
         <SectionTitle icon={<Compass size={22} />}>

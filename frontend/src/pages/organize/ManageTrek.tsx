@@ -134,6 +134,29 @@ export function ManageTrek() {
 
   const invalidate = (keys: string[]) => keys.forEach((key) => void queryClient.invalidateQueries({ queryKey: [key, slug] }));
 
+  // QR of the join link. Hooks must live BEFORE any early return — the
+  // component renders a skeleton while loading and React error #310
+  // ("fewer hooks than expected") fires if hook count varies by render.
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const render = async () => {
+      const joinUrl = trek.data?.join_url;
+      if (!joinUrl) return;
+      const QRCode = (await import("qrcode")).default;
+      const dataUrl = await QRCode.toDataURL(joinUrl, {
+        margin: 1,
+        width: 288,
+        color: { dark: "#0b1220", light: "#ffffff" },
+      });
+      if (!cancelled) setQrDataUrl(dataUrl);
+    };
+    void render().catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [trek.data?.join_url]);
+
   if (trek.isLoading) {
     return (
       <div className="flex flex-col gap-4">
@@ -165,26 +188,6 @@ export function ManageTrek() {
     else next.set("tab", key);
     setSearchParams(next, { replace: true });
   };
-
-  // QR of the join link, rendered once the invite card is in view.
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const render = async () => {
-      if (!data.join_url) return;
-      const QRCode = (await import("qrcode")).default;
-      const dataUrl = await QRCode.toDataURL(data.join_url, {
-        margin: 1,
-        width: 288,
-        color: { dark: "#0b1220", light: "#ffffff" },
-      });
-      if (!cancelled) setQrDataUrl(dataUrl);
-    };
-    void render().catch(() => null);
-    return () => {
-      cancelled = true;
-    };
-  }, [data.join_url]);
 
   return (
     <div className="flex flex-col gap-6">
