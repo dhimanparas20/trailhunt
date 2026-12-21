@@ -134,6 +134,10 @@ export function ManageTrek() {
 
   const invalidate = (keys: string[]) => keys.forEach((key) => void queryClient.invalidateQueries({ queryKey: [key, slug] }));
 
+  // Request history toggle. Hoisted BEFORE early returns — React #310
+  // ("fewer hooks than expected") fires if the hook count varies by render.
+  const [showHistory, setShowHistory] = useState(false);
+
   // QR of the join link. Hooks must live BEFORE any early return — the
   // component renders a skeleton while loading and React error #310
   // ("fewer hooks than expected") fires if hook count varies by render.
@@ -184,7 +188,6 @@ export function ManageTrek() {
   const decided = (requests.data?.items ?? []).filter(
     (request) => request.status !== "PENDING" && request.status !== "WAITLISTED",
   );
-  const [showHistory, setShowHistory] = useState(false);
 
   const setTab = (key: TabKey) => {
     const next = new URLSearchParams(searchParams);
