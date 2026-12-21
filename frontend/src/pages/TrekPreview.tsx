@@ -3,13 +3,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarDots, MapPin, Star, Users } from "@phosphor-icons/react";
+import { ArrowLeft, CalendarDots, MapPin, Star, Users, Warning } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
 import * as reviewsApi from "../api/reviews";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
-import { formatDateRange, formatDateTime, formatMoney } from "../lib/format";
+import { formatDateRange, formatDateTime, formatMoney, MONEY_SAFETY_NOTICE } from "../lib/format";
 import { ApiError } from "../api/client";
 import { Markdown } from "../components/Markdown";
 import {
@@ -28,6 +28,7 @@ import {
 
 const PREVIEW_TABS = [
   { key: "overview", label: "Overview" },
+  { key: "highlights", label: "Highlights" },
   { key: "itinerary", label: "Itinerary" },
   { key: "packing", label: "Packing" },
   { key: "reviews", label: "Reviews" },
@@ -42,6 +43,7 @@ export function TrekPreview() {
   const toast = useToast();
   const [message, setMessage] = useState("");
   const [tab, setTab] = useState<PreviewTab>("overview");
+  const [confirmJoin, setConfirmJoin] = useState(false);
 
   const { data: trek, isLoading } = useQuery({
     queryKey: ["public-trek", slug],
@@ -50,7 +52,10 @@ export function TrekPreview() {
 
   const joinRequest = useMutation({
     mutationFn: () => api.requestJoin(slug, message.trim()),
-    onSuccess: () => toast.success("Join request sent — the organizers will review it."),
+    onSuccess: () => {
+      toast.success("Join request sent — the organizers will review it.");
+      setConfirmJoin(false);
+    },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not send the request."),
   });
 
@@ -63,6 +68,7 @@ export function TrekPreview() {
 
   const hasItinerary = trek.itinerary_days.length > 0;
   const hasPacking = trek.shared_items.length > 0 || trek.personal_items.length > 0;
+  const hasHighlights = trek.show_highlights && trek.highlights.length > 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -94,7 +100,13 @@ export function TrekPreview() {
       {/* Sectioned navigation */}
       <nav aria-label="Trip sections" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
         {PREVIEW_TABS.filter((entry) =>
-          entry.key === "itinerary" ? hasItinerary : entry.key === "packing" ? hasPacking : true,
+          entry.key === "itinerary"
+            ? hasItinerary
+            : entry.key === "packing"
+              ? hasPacking
+              : entry.key === "highlights"
+                ? hasHighlights
+                : true,
         ).map((entry) => (
           <button
             key={entry.key}
@@ -140,6 +152,29 @@ export function TrekPreview() {
                 </GlassCard>
               ) : null}
             </>
+          ) : null}
+
+          {tab === "highlights" && hasHighlights ? (
+            <GlassCard>
+              <SectionTitle>Trip highlights</SectionTitle>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {trek.highlights.map((highlight) => (
+                  <figure key={highlight.id} className="relative overflow-hidden rounded-2xl border border-line">
+                    <img
+                      src={highlight.image_url}
+                      alt={highlight.caption || "Trip highlight"}
+                      className="h-52 w-full object-cover sm:h-60"
+                    />
+                    {highlight.caption ? (
+                      <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 text-sm font-semibold text-white">
+                        {highlight.caption}
+                      </figcaption>
+                    ) : null}
+                  </figure>
+                ))}
+              </div>
+              <p className="mt-3 text-xs text-muted">Curated by the host. Members can download these from the trip workspace.</p>
+            </GlassCard>
           ) : null}
 
           {tab === "itinerary" && hasItinerary ? (
@@ -246,6 +281,8 @@ export function TrekPreview() {
               </p>
               <Textarea
                 rows={3}
+                label=""
+                aria-label="Message to the organizers"
                 placeholder="Anything the organizers should know… (optional)"
                 value={message}
                 onChange={(event) => setMessage(event.target.value)}
@@ -254,7 +291,7 @@ export function TrekPreview() {
                 variant="primary"
                 full
                 busy={joinRequest.isPending}
-                onClick={() => joinRequest.mutate()}
+                onClick={() => setConfirmJoin(true)}
                 className="mt-3"
               >
                 Request to join
@@ -273,6 +310,45 @@ export function TrekPreview() {
       </div>
 
       {tab !== "reviews" ? <TrekReviews slug={slug} hidden /> : null}
+
+      {/* Safety confirmation before actually sending a join request */}
+      {confirmJoin ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Before you request to join"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setConfirmJoin(false);
+          }}
+        >
+          <GlassCard className="rise w-full max-w-md">
+            <p className="flex items-center gap-2 text-lg font-bold text-ink">
+              <Warning size={20} className="text-warn" /> Before you request to join
+            </p>
+            <p className="mt-3 rounded-xl border border-warn/30 bg-warn/10 p-3 text-sm leading-relaxed text-ink-2">
+              {MONEY_SAFETY_NOTICE}
+            </p>
+            <p className="mt-3 text-sm text-muted">
+              Verify <span className="font-semibold text-ink">{trek.host_name}</span> over a call or video chat before
+              sharing any money, documents or personal details.
+            </p>
+            <div className="mt-5 flex gap-3">
+              <Button full onClick={() => setConfirmJoin(false)}>
+                Not yet
+              </Button>
+              <Button
+                full
+                variant="primary"
+                busy={joinRequest.isPending}
+                onClick={() => joinRequest.mutate()}
+              >
+                I understand — send request
+              </Button>
+            </div>
+          </GlassCard>
+        </div>
+      ) : null}
     </div>
   );
 }

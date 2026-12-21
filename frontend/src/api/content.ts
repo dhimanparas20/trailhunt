@@ -158,6 +158,7 @@ export interface PersonalItem {
   category: string;
   notes: string;
   applies_to_all: boolean;
+  is_private: boolean;
   member: number | null;
   member_name: string;
   created_at: string;
@@ -171,8 +172,26 @@ export function createPersonalItem(slug: string, item: Record<string, unknown>) 
   return api<PersonalItem>(`/api/v1/treks/${slug}/personal-items/`, { method: "POST", body: item });
 }
 
+export function updatePersonalItem(slug: string, id: number, item: Record<string, unknown>) {
+  return api<PersonalItem>(`/api/v1/treks/${slug}/personal-items/${id}/`, { method: "PATCH", body: item });
+}
+
 export function deletePersonalItem(slug: string, id: number) {
   return api<void>(`/api/v1/treks/${slug}/personal-items/${id}/`, { method: "DELETE" });
+}
+
+/** Host view: who has packed the applies-to-all templates (never private items). */
+export function getChecklistProgress(slug: string) {
+  return api<{
+    items: {
+      user_id: number;
+      display_name: string;
+      avatar_url: string | null;
+      role: string;
+      packed: number;
+      total: number;
+    }[];
+  }>(`/api/v1/treks/${slug}/checklist/progress/`);
 }
 
 /* ------------------------------------ Q&A --------------------------------- */
@@ -182,6 +201,7 @@ export interface Reply {
   author: Identity;
   body: string;
   is_answer: boolean;
+  reactions: { emoji: string; count: number; mine: boolean }[];
   created_at: string;
 }
 
@@ -190,9 +210,17 @@ export interface Question {
   author: Identity;
   body: string;
   is_hidden: boolean;
+  reply_policy: "MEMBERS" | "HOSTS_ONLY";
   replies: Reply[];
   reply_count: number;
   created_at: string;
+}
+
+export function setReplyPolicy(slug: string, questionId: number, policy: "MEMBERS" | "HOSTS_ONLY") {
+  return api<Question>(`/api/v1/treks/${slug}/questions/${questionId}/`, {
+    method: "PATCH",
+    body: { reply_policy: policy },
+  });
 }
 
 export function listQuestions(slug: string, page = 1) {
@@ -268,6 +296,29 @@ export function createExpense(slug: string, expense: Record<string, unknown>) {
 
 export function deleteExpense(slug: string, id: number) {
   return api<void>(`/api/v1/treks/${slug}/expenses/${id}/`, { method: "DELETE" });
+}
+
+export function updateExpense(slug: string, id: number, expense: Record<string, unknown>) {
+  return api<ExpenseRow>(`/api/v1/treks/${slug}/expenses/${id}/`, {
+    method: "PATCH",
+    body: expense,
+  });
+}
+
+export interface ExpenseStats {
+  total: string;
+  count: number;
+  by_category: { category: string; total: string }[];
+  by_date: { date: string; total: string }[];
+  by_member: {
+    user: { user_id: number; display_name: string; avatar_url: string | null };
+    paid: string;
+    owed: string;
+  }[];
+}
+
+export function getExpenseStats(slug: string) {
+  return api<ExpenseStats>(`/api/v1/treks/${slug}/expenses/stats/`);
 }
 
 export function getBalances(slug: string) {

@@ -53,13 +53,24 @@ class GeneralItemSerializer(serializers.ModelSerializer):
 
 
 class PersonalItemSerializer(serializers.ModelSerializer):
-    """Host-managed personal packing item (for all or one member)."""
+    """Personal packing item: host templates (for all / one member) or a
+    member's own private packing list entries."""
 
     member_name = serializers.CharField(source="member.display_name", read_only=True, default="")
 
     class Meta:
         model = PersonalItem
-        fields = ("id", "name", "category", "notes", "applies_to_all", "member", "member_name", "created_at")
+        fields = (
+            "id",
+            "name",
+            "category",
+            "notes",
+            "applies_to_all",
+            "is_private",
+            "member",
+            "member_name",
+            "created_at",
+        )
         read_only_fields = ("id", "created_at", "member_name")
 
     def validate(self, attrs):
@@ -68,7 +79,16 @@ class PersonalItemSerializer(serializers.ModelSerializer):
             # Field absent on create: apply the model default.
             applies_to_all = True
             attrs["applies_to_all"] = True
+        is_private = attrs.get("is_private", getattr(self.instance, "is_private", False))
         member = attrs.get("member", getattr(self.instance, "member", None))
+        if is_private:
+            # Private items are always the author's own, never for-all.
+            attrs["applies_to_all"] = False
+            member = member or getattr(self, "context", {}).get("request_user")
+            if member is None:
+                raise serializers.ValidationError({"member": "Private items need a member (you)."})
+            attrs["member"] = member
+            return attrs
         if not applies_to_all and member is None:
             raise serializers.ValidationError({"member": "Pick a member, or mark the item as for everyone."})
         if applies_to_all:

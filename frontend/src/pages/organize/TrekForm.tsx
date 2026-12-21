@@ -1,13 +1,15 @@
-/** Create or edit a trip (organizer form). */
+/** Create or edit a trip (organizer form): trek vs trip kinds, cover image
+ * with live preview, cost includes editor, ₹-only cost. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Mountains } from "@phosphor-icons/react";
+import { Image as ImageIcon, Mountains, Plus, X } from "@phosphor-icons/react";
 
 import * as api from "../../api/auth";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
+import { TRIP_TYPES } from "../../lib/format";
 import { Button, GlassCard, Input, Select, Textarea } from "../../components/ui";
 
 const EMPTY = {
@@ -18,12 +20,13 @@ const EMPTY = {
   meeting_point: "",
   start_date: "",
   end_date: "",
+  kind: "TRIP" as "TRIP" | "TREK",
+  trip_type: "",
   difficulty: "EASY",
   status: "PLANNING",
   is_listed: true,
   max_participants: "",
   cost_estimate: "",
-  currency: "INR",
 };
 
 export function TrekForm() {
@@ -41,6 +44,7 @@ export function TrekForm() {
 
   const [form, setForm] = useState(EMPTY);
   const [coverImage, setCoverImage] = useState<File | null>(null);
+  const [costIncludes, setCostIncludes] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
   if (isEdit && existing.data && !hydrated) {
@@ -53,15 +57,22 @@ export function TrekForm() {
       meeting_point: trek.meeting_point,
       start_date: trek.start_date ?? "",
       end_date: trek.end_date ?? "",
+      kind: trek.kind,
+      trip_type: trek.trip_type,
       difficulty: trek.difficulty,
       status: trek.status,
       is_listed: trek.is_listed,
       max_participants: "",
       cost_estimate: trek.cost_estimate ?? "",
-      currency: trek.currency,
     });
+    setCostIncludes(trek.cost_includes ?? []);
     setHydrated(true);
   }
+
+  const coverPreview = useMemo(
+    () => (coverImage ? URL.createObjectURL(coverImage) : null),
+    [coverImage],
+  );
 
   const save = useMutation({
     mutationFn: () => {
@@ -73,11 +84,13 @@ export function TrekForm() {
         meeting_point: form.meeting_point.trim(),
         start_date: form.start_date || null,
         end_date: form.end_date || null,
+        kind: form.kind,
+        trip_type: form.kind === "TRIP" ? form.trip_type.trim() : "",
         difficulty: form.difficulty,
         status: form.status,
         is_listed: form.is_listed,
         cost_estimate: form.cost_estimate ? form.cost_estimate : null,
-        currency: form.currency,
+        cost_includes: costIncludes,
       };
       if (form.max_participants) payload.max_participants = Number(form.max_participants);
       else if (isEdit) payload.max_participants = null;
@@ -108,10 +121,49 @@ export function TrekForm() {
       </header>
 
       <GlassCard className="flex flex-col gap-4">
+        {/* Cover image on top, with live preview */}
+        <div>
+          <p className="mb-1.5 text-[12.5px] font-semibold text-ink-2">Cover image (optional, max 5 MB)</p>
+          <label className="press block cursor-pointer">
+            {coverPreview || existing.data?.cover_image_url ? (
+              <span className="relative block overflow-hidden rounded-2xl border border-line">
+                <img
+                  src={coverPreview ?? existing.data?.cover_image_url ?? ""}
+                  alt="Cover preview"
+                  className="h-40 w-full object-cover sm:h-52"
+                />
+                {coverPreview ? (
+                  <span className="absolute top-2 right-2 rounded-full bg-black/60 px-3 py-1 text-[11px] font-semibold text-white">
+                    New image · tap to change
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <span className="flex h-28 flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-line bg-glass-2 text-muted">
+                <ImageIcon size={22} />
+                <span className="text-[13px] font-semibold">Tap to upload a cover photo</span>
+              </span>
+            )}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                if (file && file.size > 5 * 1024 * 1024) {
+                  alert("Cover image must be under 5 MB.");
+                  return;
+                }
+                setCoverImage(file);
+              }}
+            />
+          </label>
+        </div>
+
         <Input
           label="Trip title"
           required
-          placeholder="Kedarkantha Winter Summit"
+          placeholder="Kedarkantha Winter Summit · Goa Weekend · Jaipur Walk"
           value={form.title}
           onChange={set("title")}
         />
@@ -122,6 +174,50 @@ export function TrekForm() {
           value={form.description}
           onChange={set("description")}
         />
+
+        {/* Kind: trek vs trip — drives difficulty/trip-type below */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Select label="Type" value={form.kind} onChange={set("kind")}>
+            <option value="TRIP">Trip (general)</option>
+            <option value="TREK">Trek (mountain trail)</option>
+          </Select>
+          {form.kind === "TREK" ? (
+            <Select label="Difficulty" value={form.difficulty} onChange={set("difficulty")}>
+              <option value="EASY">Easy</option>
+              <option value="MODERATE">Moderate</option>
+              <option value="HARD">Hard</option>
+              <option value="EXTREME">Extreme</option>
+            </Select>
+          ) : form.trip_type === "Other" || !TRIP_TYPES.some((entry) => entry.value === form.trip_type) ? (
+            <>
+              <Select label="Trip type" value={form.trip_type || "Other"} onChange={set("trip_type")}>
+                {TRIP_TYPES.map((entry) => (
+                  <option key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </option>
+                ))}
+              </Select>
+              {form.trip_type === "Other" ? (
+                <Input
+                  label="Describe the trip type"
+                  placeholder="Photography tour, food crawl…"
+                  value={form.trip_type}
+                  onChange={set("trip_type")}
+                />
+              ) : null}
+            </>
+          ) : (
+            <Select label="Trip type" value={form.trip_type} onChange={set("trip_type")}>
+              <option value="">Pick one (optional)</option>
+              {TRIP_TYPES.map((entry) => (
+                <option key={entry.value} value={entry.value}>
+                  {entry.label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Location / region" placeholder="Uttarkashi, Uttarakhand" value={form.location} onChange={set("location")} />
           <Select label="State / UT" value={form.state} onChange={set("state")}>
@@ -141,14 +237,6 @@ export function TrekForm() {
             ))}
           </Select>
           <Input label="Meeting point" placeholder="Dehradun station, 6 AM" value={form.meeting_point} onChange={set("meeting_point")} />
-          <Input label="Start date" type="date" value={form.start_date} onChange={set("start_date")} />
-          <Input label="End date" type="date" value={form.end_date} onChange={set("end_date")} />
-          <Select label="Difficulty" value={form.difficulty} onChange={set("difficulty")}>
-            <option value="EASY">Easy</option>
-            <option value="MODERATE">Moderate</option>
-            <option value="HARD">Hard</option>
-            <option value="EXTREME">Extreme</option>
-          </Select>
           <Select label="Status" value={form.status} onChange={set("status")}>
             <option value="PLANNING">Planning</option>
             <option value="CONFIRMED">Confirmed</option>
@@ -156,31 +244,63 @@ export function TrekForm() {
             <option value="COMPLETED">Completed</option>
             <option value="CANCELLED">Cancelled</option>
           </Select>
+          <Input label="Start date" type="date" value={form.start_date} onChange={set("start_date")} />
+          <Input label="End date" type="date" value={form.end_date} onChange={set("end_date")} />
           <Input label="Max participants" type="number" min="1" placeholder="No limit" value={form.max_participants} onChange={set("max_participants")} />
-          <Input label="Estimated cost" type="number" min="0" step="0.01" placeholder="7500" value={form.cost_estimate} onChange={set("cost_estimate")} />
-          <Select label="Currency" value={form.currency} onChange={set("currency")}>
-            <option value="INR">INR ₹</option>
-            <option value="USD">USD $</option>
-            <option value="EUR">EUR €</option>
-            <option value="NPR">NPR ₨</option>
-          </Select>
-          <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
-            <span className="flex-1 text-sm text-ink-2">Cover image (optional, max 5 MB)</span>
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0] ?? null;
-                if (file && file.size > 5 * 1024 * 1024) {
-                  alert("Cover image must be under 5 MB.");
-                  return;
-                }
-                setCoverImage(file);
-              }}
-            />
-            <span className="text-xs font-semibold text-accent">{coverImage?.name ?? "Choose"}</span>
-          </label>
+          <Input
+            label="Estimated cost (per person, ₹)"
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="7500"
+            value={form.cost_estimate}
+            onChange={set("cost_estimate")}
+            hint="Shown as ₹ on the trip page — Indian platform, rupees only."
+          />
+        </div>
+
+        {/* Cost includes editor */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <p className="text-[12.5px] font-semibold text-ink-2">What does this cost include? (optional)</p>
+            <button
+              type="button"
+              onClick={() => setCostIncludes((current) => [...current, ""])}
+              className="press flex items-center gap-1 rounded-full border border-line bg-glass-2 px-3 py-1 text-[12px] font-semibold text-ink-2 hover:text-ink"
+            >
+              <Plus size={13} /> Add item
+            </button>
+          </div>
+          {costIncludes.length === 0 ? (
+            <p className="text-xs text-muted">e.g. travel, stay, food — guests love a transparent breakdown.</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {costIncludes.map((entry, index) => (
+                <div key={index} className="flex items-center gap-2">
+                  <Input
+                    label=""
+                    aria-label={`Cost includes ${index + 1}`}
+                    placeholder="Travel from Dehradun"
+                    value={entry}
+                    onChange={(event) =>
+                      setCostIncludes((current) =>
+                        current.map((item, i) => (i === index ? event.target.value : item)),
+                      )
+                    }
+                    className="flex-1"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove item ${index + 1}`}
+                    onClick={() => setCostIncludes((current) => current.filter((_, i) => i !== index))}
+                    className="press shrink-0 rounded-lg p-2 text-muted hover:text-danger"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">

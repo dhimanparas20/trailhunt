@@ -25,6 +25,8 @@ import { ItineraryPage } from "./pages/workspace/ItineraryPage";
 import { ChecklistPage } from "./pages/workspace/ChecklistPage";
 import { MembersPage } from "./pages/workspace/MembersPage";
 import { QaPage } from "./pages/workspace/QaPage";
+import { ChatPage } from "./pages/workspace/ChatPage";
+import { PollsPage } from "./pages/workspace/PollsPage";
 import { ExpensesPage } from "./pages/workspace/ExpensesPage";
 
 import { OrganizeList } from "./pages/organize/OrganizeList";
@@ -72,6 +74,8 @@ export function App() {
         <Route path="checklist" element={<ChecklistPage />} />
         <Route path="members" element={<MembersPage />} />
         <Route path="qa" element={<QaPage />} />
+        <Route path="chat" element={<ChatPage />} />
+        <Route path="polls" element={<PollsPage />} />
         <Route path="expenses" element={<ExpensesPage />} />
       </Route>
 

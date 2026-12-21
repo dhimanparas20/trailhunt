@@ -68,6 +68,9 @@ class PersonalItem(models.Model):
     category = models.CharField(max_length=12, choices=Category.choices, default=Category.CLOTHING)
     notes = models.CharField(max_length=240, blank=True)
     applies_to_all = models.BooleanField(default=True)
+    # Private items are a member's own packing list: only that member (and
+    # the platform admin) ever sees them — never the host.
+    is_private = models.BooleanField(default=False)
     member = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,

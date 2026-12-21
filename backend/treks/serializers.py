@@ -9,7 +9,7 @@ Visibility rules:
 
 from rest_framework import serializers
 
-from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember
+from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember, TripHighlight
 from .services import create_trek
 
 
@@ -20,6 +20,21 @@ class TrekLinkSerializer(serializers.ModelSerializer):
         model = TrekLink
         fields = ("id", "kind", "label", "url", "is_public", "created_at")
         read_only_fields = ("id", "created_at")
+
+
+class TripHighlightSerializer(serializers.ModelSerializer):
+    """A showcase image (members view + download; public follows the trek flag)."""
+
+    image = serializers.ImageField(write_only=True)
+    image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TripHighlight
+        fields = ("id", "image", "image_url", "caption", "created_at")
+        read_only_fields = ("id", "image_url", "created_at")
+
+    def get_image_url(self, obj) -> str | None:
+        return obj.image.url if obj.image else None
 
 
 class TrekPublicSerializer(serializers.ModelSerializer):
@@ -44,6 +59,8 @@ class TrekPublicSerializer(serializers.ModelSerializer):
             "state",
             "start_date",
             "end_date",
+            "kind",
+            "trip_type",
             "difficulty",
             "status",
             "cost_estimate",
@@ -96,11 +113,14 @@ class TrekPublicDetailSerializer(TrekPublicSerializer):
     show_announcements = serializers.BooleanField(read_only=True)
     show_shared_items = serializers.BooleanField(read_only=True)
     show_personal_items = serializers.BooleanField(read_only=True)
+    show_highlights = serializers.BooleanField(read_only=True)
+    cost_includes = serializers.JSONField(read_only=True)
     links = serializers.SerializerMethodField()
     announcements = serializers.SerializerMethodField()
     itinerary_days = serializers.SerializerMethodField()
     shared_items = serializers.SerializerMethodField()
     personal_items = serializers.SerializerMethodField()
+    highlights = serializers.SerializerMethodField()
 
     class Meta(TrekPublicSerializer.Meta):
         fields = TrekPublicSerializer.Meta.fields + (
@@ -108,11 +128,14 @@ class TrekPublicDetailSerializer(TrekPublicSerializer):
             "show_announcements",
             "show_shared_items",
             "show_personal_items",
+            "show_highlights",
+            "cost_includes",
             "links",
             "announcements",
             "itinerary_days",
             "shared_items",
             "personal_items",
+            "highlights",
         )
 
     def get_links(self, obj) -> list[dict]:
@@ -167,11 +190,19 @@ class TrekPublicDetailSerializer(TrekPublicSerializer):
             for item in obj.personal_items.all()
         ]
 
+    def get_highlights(self, obj) -> list[dict]:
+        if not obj.show_highlights:
+            return []
+        return TripHighlightSerializer(
+            obj.highlights.order_by("created_at", "id"), many=True
+        ).data
+
 
 class TrekDetailSerializer(TrekPublicSerializer):
     """Member view of a trek: everything they need inside the workspace."""
 
     links = TrekLinkSerializer(many=True, read_only=True)
+    highlights = TripHighlightSerializer(many=True, read_only=True)
     my_role = serializers.SerializerMethodField()
     is_host = serializers.SerializerMethodField()
     is_platform_admin = serializers.SerializerMethodField()
@@ -185,7 +216,14 @@ class TrekDetailSerializer(TrekPublicSerializer):
             "meeting_point",
             "is_listed",
             "is_full",
+            "cost_includes",
+            "show_itinerary",
+            "show_announcements",
+            "show_shared_items",
+            "show_personal_items",
+            "show_highlights",
             "links",
+            "highlights",
             "join_code",
             "join_url",
             "my_role",
@@ -260,6 +298,8 @@ class TrekWriteSerializer(serializers.ModelSerializer):
             "meeting_point",
             "start_date",
             "end_date",
+            "kind",
+            "trip_type",
             "difficulty",
             "status",
             "is_listed",
@@ -267,11 +307,30 @@ class TrekWriteSerializer(serializers.ModelSerializer):
             "show_announcements",
             "show_shared_items",
             "show_personal_items",
+            "show_highlights",
             "max_participants",
             "cost_estimate",
             "currency",
+            "cost_includes",
             "cover_image",
         )
+
+    def validate_cost_includes(self, value) -> list[str]:
+        if not isinstance(value, list):
+            raise serializers.ValidationError("cost_includes must be a list of short strings.")
+        cleaned: list[str] = []
+        for entry in value:
+            text = str(entry).strip()
+            if text and text not in cleaned:
+                cleaned.append(text)
+        if len(cleaned) > 12:
+            raise serializers.ValidationError("Keep it to 12 line items at most.")
+        if any(len(text) > 60 for text in cleaned):
+            raise serializers.ValidationError("Each line item must be 60 characters or less.")
+        return cleaned
+
+    def validate_trip_type(self, value) -> str:
+        return str(value).strip()[:60]
 
     def validate_title(self, value: str) -> str:
         title = value.strip()

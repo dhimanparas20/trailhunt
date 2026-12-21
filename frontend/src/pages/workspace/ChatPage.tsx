@@ -1,0 +1,273 @@
+/**
+ * Chat: private 1:1 threads between members and hosts (never member↔member).
+ * Any message can be reacted to with the famous emoji set.
+ */
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+
+import * as interactions from "../../api/interactions";
+import { ApiError } from "../../api/client";
+import { formatDate, formatDateTime } from "../../lib/format";
+import { useAuth } from "../../auth/AuthContext";
+import { useToast } from "../../components/Toast";
+import { useWorkspace } from "./TrekWorkspace";
+import { Avatar, Badge, Button, EmptyState, GlassCard, Input, Skeleton } from "../../components/ui";
+
+export function ChatPage() {
+  const { trek, slug } = useWorkspace();
+  const queryClient = useQueryClient();
+  const [openWith, setOpenWith] = useState<number | null>(null);
+
+  const conversations = useQuery({
+    queryKey: ["conversations", slug],
+    queryFn: () => interactions.listConversations(slug),
+  });
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["conversations", slug] });
+    void queryClient.invalidateQueries({ queryKey: ["trek-summary", slug] });
+  };
+
+  if (conversations.isLoading) {
+    return (
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[0, 1, 2, 3].map((key) => (
+          <Skeleton key={key} className="h-20" />
+        ))}
+      </div>
+    );
+  }
+
+  const rows = conversations.data?.items ?? [];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-muted">
+          Private threads with {trek.is_host ? "your participants" : "the hosts"} — nobody else ever sees these.
+        </p>
+      </div>
+
+      {openWith !== null ? (
+        <Thread slug={slug} partnerId={openWith} onBack={() => { setOpenWith(null); refresh(); }} />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title="No chats yet"
+          note={
+            trek.is_host
+              ? "Your participants can reach you here — share the trip so they can join first."
+              : "Message a host to ask questions privately before or during the trip."
+          }
+        />
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {rows.map((row) => (
+            <button
+              key={row.user.user_id}
+              type="button"
+              onClick={() => setOpenWith(row.user.user_id)}
+              className="press text-left"
+            >
+              <GlassCard className="flex items-center gap-3">
+                <Avatar name={row.user.display_name} url={row.user.avatar_url} size={44} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate font-semibold text-ink">{row.user.display_name}</p>
+                    {row.unread > 0 ? <Badge tone="danger">+{row.unread}</Badge> : null}
+                  </div>
+                  <p className="truncate text-sm text-ink-2">{row.last_message || "Say hello 👋"}</p>
+                  {row.last_message_at ? (
+                    <p className="text-xs text-muted">{formatDate(row.last_message_at)}</p>
+                  ) : null}
+                </div>
+              </GlassCard>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; onBack: () => void }) {
+  const { user: me } = useAuth();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState("");
+
+  const thread = useQuery({
+    queryKey: ["thread", slug, partnerId],
+    queryFn: () => interactions.getThread(slug, partnerId),
+    refetchInterval: 15000,
+  });
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ block: "end" });
+  }, [thread.data?.items.length]);
+
+  const send = useMutation({
+    mutationFn: () => interactions.sendMessage(slug, partnerId, draft.trim()),
+    onSuccess: () => {
+      setDraft("");
+      void queryClient.invalidateQueries({ queryKey: ["thread", slug, partnerId] });
+      void queryClient.invalidateQueries({ queryKey: ["conversations", slug] });
+    },
+    onError: (error) =>
+      toast.error(error instanceof ApiError ? error.message : "Could not send the message."),
+  });
+
+  const refreshThread = () =>
+    void queryClient.invalidateQueries({ queryKey: ["thread", slug, partnerId] });
+
+  if (thread.isLoading) return <Skeleton className="h-96" />;
+  const partner = thread.data?.partner;
+  const items = thread.data?.items ?? [];
+
+  return (
+    <GlassCard className="flex flex-col gap-3">
+      <div className="flex items-center gap-3 border-b border-line pb-3">
+        <Button className="min-h-9 px-3" onClick={onBack}>
+          ← Back
+        </Button>
+        {partner ? <Avatar name={partner.display_name} url={partner.avatar_url} size={32} /> : null}
+        <div>
+          <p className="font-semibold text-ink">{partner?.display_name ?? "Chat"}</p>
+          <p className="text-xs text-muted">Private — only you two can read this</p>
+        </div>
+      </div>
+
+      <div className="flex max-h-[55vh] flex-col gap-3 overflow-y-auto pr-1">
+        {items.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted">No messages yet — say hello 👋</p>
+        ) : (
+          items.map((message) => {
+            const mine = message.sender.user_id === me?.id;
+            return (
+              <div key={message.id} className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
+                <div
+                  className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-[14.5px] leading-relaxed ${
+                    mine ? "bg-accent/15 text-ink" : "border border-line bg-glass-2 text-ink-2"
+                  }`}
+                >
+                  {mine ? null : <p className="mb-0.5 text-[11px] font-semibold text-accent">{message.sender.display_name}</p>}
+                  <p className="whitespace-pre-line">{message.body}</p>
+                  <p className="mt-1 text-right text-[10.5px] text-muted">{formatDateTime(message.created_at)}</p>
+                </div>
+                <div className="mt-1">
+                  <EmojiRow
+                    slug={slug}
+                    messageId={message.id}
+                    reactions={message.reactions}
+                    onChanged={refreshThread}
+                  />
+                </div>
+              </div>
+            );
+          })
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      <div className="flex items-end gap-2 border-t border-line pt-3">
+        <Input
+          label=""
+          aria-label="Message"
+          placeholder="Write a private message…"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && draft.trim()) {
+              event.preventDefault();
+              send.mutate();
+            }
+          }}
+          className="flex-1"
+        />
+        <Button variant="primary" className="min-h-11 px-4" busy={send.isPending} disabled={!draft.trim()} onClick={() => send.mutate()}>
+          Send
+        </Button>
+      </div>
+    </GlassCard>
+  );
+}
+
+function EmojiRow({
+  slug,
+  messageId,
+  reactions,
+  onChanged,
+}: {
+  slug: string;
+  messageId: number;
+  reactions: { emoji: string; count: number; mine: boolean }[];
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const [active, setActive] = useState(false);
+
+  const toggle = useMutation({
+    mutationFn: (emoji: interactions.EmojiKey) => interactions.toggleReaction(slug, "message", messageId, emoji),
+    onSuccess: onChanged,
+    onError: (error) =>
+      toast.error(error instanceof ApiError ? error.message : "Could not save the reaction."),
+  });
+
+  const byKey = new Map(reactions.map((row) => [row.emoji, row]));
+
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {reactions.length > 0 || active ? null : (
+        <button
+          type="button"
+          aria-label="Add reaction"
+          onClick={() => setActive(true)}
+          className="press rounded-full border border-line bg-glass-2 px-2 py-0.5 text-[11px] text-muted hover:text-ink"
+        >
+          🙂 +
+        </button>
+      )}
+      {(active || reactions.length > 0
+        ? interactions.EMOJIS
+        : []
+      ).map((emoji) => {
+        const state = byKey.get(emoji.key);
+        return (
+          <button
+            key={emoji.key}
+            type="button"
+            title={emoji.label}
+            disabled={toggle.isPending}
+            onClick={() => {
+              toggle.mutate(emoji.key);
+              setActive(false);
+            }}
+            className={`press flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+              state?.mine ? "border-accent/50 bg-accent/15 text-accent" : "border-line bg-glass-2 text-ink-2"
+            }`}
+          >
+            <span aria-hidden>{emoji.symbol}</span>
+            {state && state.count > 0 ? state.count : null}
+          </button>
+        );
+      })}
+      {[...reactions]
+        .filter((row) => !interactions.EMOJIS.some((emoji) => emoji.key === row.emoji))
+        .map((row) => (
+          <span key={row.emoji} className="rounded-full border border-line bg-glass-2 px-2 py-0.5 text-[11px]">
+            {row.emoji} {row.count}
+          </span>
+        ))}
+      {active ? (
+        <button
+          type="button"
+          onClick={() => setActive(false)}
+          className="press text-[11px] font-semibold text-muted hover:text-ink"
+        >
+          cancel
+        </button>
+      ) : null}
+    </div>
+  );
+}

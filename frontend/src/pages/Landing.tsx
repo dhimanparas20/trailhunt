@@ -66,9 +66,15 @@ function CoverArt({ trek, height = "h-40" }: { trek: api.TrekPublic; height?: st
         <path d="M0 80 L28 44 L46 58 L72 20 L96 54 L122 30 L146 60 L170 38 L200 80 Z" fill="rgb(7 9 14 / 0.55)" />
         <path d="M0 80 L40 60 L78 72 L112 48 L150 70 L200 55 L200 80 Z" fill="rgb(7 9 14 / 0.9)" />
       </svg>
-      <span className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full border border-line bg-[rgb(7_9_14/0.5)] px-2.5 py-1 text-[10px] font-semibold tracking-wide text-ink-2 uppercase">
-        <Mountains size={12} /> {trek.difficulty}
-      </span>
+      {trek.kind === "TREK" ? (
+        <span className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full border border-line bg-[rgb(7_9_14/0.5)] px-2.5 py-1 text-[10px] font-semibold tracking-wide text-ink-2 uppercase">
+          <Mountains size={12} /> {trek.difficulty}
+        </span>
+      ) : trek.trip_type ? (
+        <span className="absolute bottom-3 left-3 rounded-full border border-line bg-[rgb(7_9_14/0.5)] px-2.5 py-1 text-[10px] font-semibold tracking-wide text-ink-2 uppercase">
+          {trek.trip_type}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -88,8 +94,9 @@ export function TrekCard({ trek }: { trek: api.TrekPublic }) {
           </div>
           <p className="line-clamp-2 text-sm text-ink-2">{trek.description || "No description yet."}</p>
           <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={trek.kind === "TREK" ? "muted" : "info"}>{trek.kind === "TREK" ? "Trek" : "Trip"}</Badge>
             <Badge tone={STATUS_TONES[trek.status] ?? "muted"}>{trek.status}</Badge>
-            {trek.cost_estimate ? <Badge tone="accent">{formatMoney(trek.cost_estimate, trek.currency)}</Badge> : null}
+            {trek.cost_estimate ? <Badge tone="accent">{formatMoney(trek.cost_estimate, trek.currency)} / person</Badge> : null}
             {trek.avg_rating ? (
               <Badge tone="warn">
                 ★ {trek.avg_rating} ({trek.review_count})

@@ -1,8 +1,8 @@
-/** Dashboard: my trips — organized and joined, upcoming and past. */
+/** Dashboard: my trips — hosted in one section, joined in another. */
 
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { Compass, Plus } from "@phosphor-icons/react";
+import { Compass, Plus, Users } from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 
 import * as api from "../api/auth";
@@ -33,6 +33,16 @@ function MembershipCard({ row }: { row: api.MyTrek }) {
   );
 }
 
+function TripGrid({ rows }: { rows: api.MyTrek[] }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {rows.map((row) => (
+        <MembershipCard key={`${row.trek.slug}-${row.role}`} row={row} />
+      ))}
+    </div>
+  );
+}
+
 export function Dashboard() {
   const [params] = useSearchParams();
   const state = params.get("state") ?? "upcoming";
@@ -49,13 +59,15 @@ export function Dashboard() {
 
   const active = state === "past" ? past : upcoming;
   const rows = active.data?.items ?? [];
+  const hosted = rows.filter((row) => row.role === "HOST");
+  const joined = rows.filter((row) => row.role !== "HOST");
 
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">My trips</h1>
-          <p className="mt-1 text-sm text-ink-2">Everything you organize or joined, in one place.</p>
+          <p className="mt-1 text-sm text-ink-2">Trips you're hosting and trips you've joined, clearly separated.</p>
         </div>
         <Link to="/organize/new">
           <Button variant="primary">
@@ -100,24 +112,28 @@ export function Dashboard() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {rows.map((row) => (
-            <MembershipCard key={`${row.trek.slug}-${row.role}`} row={row} />
-          ))}
-        </div>
-      )}
+        <>
+          {hosted.length > 0 ? (
+            <section>
+              <SectionTitle icon={<Plus size={20} />}>
+                <span className="text-lg">Hosting ({hosted.length})</span>
+              </SectionTitle>
+              <p className="-mt-2 mb-3 text-sm text-muted">You organize these — manage plans, requests and expenses.</p>
+              <TripGrid rows={hosted} />
+            </section>
+          ) : null}
 
-      <SectionTitle icon={<Plus size={20} />}>
-        <span className="text-lg">Start organizing</span>
-      </SectionTitle>
-      <Link to="/organize/new" className="block">
-        <GlassCard className="press border-dashed hover:border-line-strong">
-          <p className="font-semibold text-ink">Create a new trip</p>
-          <p className="mt-1 text-sm text-ink-2">
-            Itinerary, packing lists, join links, Q&A and expenses — set it all up in minutes.
-          </p>
-        </GlassCard>
-      </Link>
+          {joined.length > 0 ? (
+            <section>
+              <SectionTitle icon={<Users size={20} />}>
+                <span className="text-lg">Joined ({joined.length})</span>
+              </SectionTitle>
+              <p className="-mt-2 mb-3 text-sm text-muted">Trips where you're a participant.</p>
+              <TripGrid rows={joined} />
+            </section>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

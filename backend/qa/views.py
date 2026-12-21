@@ -88,6 +88,8 @@ class ReplyViewSet(ModelViewSet):
             Question, pk=self.kwargs["question_pk"], trek__slug=self.kwargs["trek_slug"]
         )
         is_host = _is_host(self.request.user, self.kwargs["trek_slug"])
+        if not is_host and question.reply_policy == Question.ReplyPolicy.HOSTS_ONLY:
+            raise exceptions.PermissionDenied("The host allows only hosts to reply on this question.")
         serializer.save(question=question, is_answer=is_host)
 
     def partial_update(self, request, *args, **kwargs):

@@ -28,7 +28,7 @@ from .serializers import (
     SettlementCreateSerializer,
     SettlementSerializer,
 )
-from .services import compute_balances, create_expense, share_amount, simplify_debts
+from .services import compute_balances, create_expense, share_amount, simplify_debts, update_expense
 
 
 def _organizer(user, trek_slug: str) -> bool:
@@ -48,12 +48,12 @@ class ExpenseViewSet(ModelViewSet):
     ordering_fields = ("expense_date", "created_at", "amount")
 
     def get_permissions(self):
-        if self.action in ("list", "retrieve", "create"):
+        if self.action in ("list", "retrieve", "create", "partial_update", "update"):
             return [permissions.IsAuthenticated(), IsTrekMember()]
         return [permissions.IsAuthenticated(), IsTrekHost()]
 
     def get_serializer_class(self):
-        if self.action == "create":
+        if self.action in ("create", "update", "partial_update"):
             return ExpenseCreateSerializer
         return ExpenseSerializer
 
@@ -75,6 +75,30 @@ class ExpenseViewSet(ModelViewSet):
             ExpenseSerializer(expense, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
+
+    def partial_update(self, request, *args, **kwargs):
+        """PATCH — the payer (or a host) rewrites the expense; shares rebuilt."""
+        expense = self.get_object()
+        is_organizer = _organizer(request.user, self.kwargs["trek_slug"])
+        if not (is_organizer or expense.paid_by_id == request.user.pk):
+            raise exceptions.PermissionDenied("Only the payer or a host can edit this expense.")
+        serializer = ExpenseCreateSerializer(
+            expense, data=request.data, partial=True, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        # Fill defaults from the current expense so a partial patch works.
+        data.setdefault("amount", expense.amount)
+        data.setdefault("split_type", expense.split_type)
+        data.setdefault("category", expense.category)
+        data.setdefault("description", expense.description)
+        data.setdefault("notes", expense.notes)
+        data.setdefault("expense_date", expense.expense_date)
+        paid_by = data.pop("paid_by", None)
+        if paid_by is not None:
+            data["paid_by_id"] = paid_by
+        expense = update_expense(expense, request.user, data)
+        return Response(ExpenseSerializer(expense, context={"request": request}).data)
 
 
 @api_view(["GET"])
@@ -157,6 +181,87 @@ class SettlementViewSet(ModelViewSet):
             SettlementSerializer(settlement, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+@api_view(["GET"])
+def expense_stats(request, trek_slug: str):
+    """GET /treks/{slug}/expenses/stats/ — totals for the charts:
+    by member (paid vs share), by category and by date."""
+    trek = get_object_or_404(Trek, slug=trek_slug)
+    if not (
+        request.user.is_superuser
+        or TrekMember.objects.filter(trek=trek, user=request.user).exists()
+    ):
+        raise exceptions.PermissionDenied("You are not a participant of this trek.")
+
+    expenses = list(
+        Expense.objects.filter(trek=trek)
+        .select_related("paid_by", "paid_by__profile")
+        .prefetch_related("shares")
+    )
+
+    total = Decimal("0.00")
+    by_category: dict[str, Decimal] = {}
+    by_date: dict[str, Decimal] = {}
+    by_member: dict[int, dict] = {}
+    for expense in expenses:
+        total += expense.amount
+        by_category[expense.category] = by_category.get(expense.category, Decimal("0.00")) + expense.amount
+        day = str(expense.expense_date)
+        by_date[day] = by_date.get(day, Decimal("0.00")) + expense.amount
+        row = by_member.setdefault(
+            expense.paid_by_id,
+            {"user": {"user_id": expense.paid_by_id, "display_name": expense.paid_by.display_name, "avatar_url": getattr(expense.paid_by.profile, "avatar_url", None)}, "paid": Decimal("0.00"), "owed": Decimal("0.00")},
+        )
+        row["paid"] += expense.amount
+        for share in expense.shares.all():
+            if share.member_id == expense.paid_by_id:
+                continue
+            debtor = by_member.setdefault(
+                share.member_id,
+                {"user": None, "paid": Decimal("0.00"), "owed": Decimal("0.00")},
+            )
+            debtor["owed"] += share_amount(expense, share)
+        # the payer also owes their own share
+        own_share = sum(
+            share_amount(expense, share)
+            for share in expense.shares.all()
+            if share.member_id == expense.paid_by_id
+        )
+        row["owed"] += own_share
+
+    # Fill identities for members who only owe (no expenses paid).
+    member_rows = []
+    for user_id, row in by_member.items():
+        if row["user"] is None:
+            membership = trek.members.select_related("user", "user__profile").filter(user_id=user_id).first()
+            row["user"] = (
+                {"user_id": user_id, "display_name": membership.user.display_name, "avatar_url": getattr(membership.user.profile, "avatar_url", None)}
+                if membership
+                else {"user_id": user_id, "display_name": f"#{user_id}", "avatar_url": None}
+            )
+        member_rows.append(
+            {
+                "user": row["user"],
+                "paid": str(row["paid"]),
+                "owed": str(row["owed"]),
+            }
+        )
+    member_rows.sort(key=lambda row: -Decimal(row["paid"]))
+
+    return Response(
+        {
+            "total": str(total),
+            "count": len(expenses),
+            "by_category": [
+                {"category": key, "total": str(value)} for key, value in sorted(by_category.items())
+            ],
+            "by_date": [
+                {"date": key, "total": str(value)} for key, value in sorted(by_date.items())
+            ],
+            "by_member": member_rows,
+        }
+    )
 
 
 @api_view(["GET"])

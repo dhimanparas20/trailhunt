@@ -20,9 +20,10 @@ from django.core.files.base import ContentFile
 from checklists.models import GeneralItem, ItemCompletion, PersonalItem
 from core.crypto import lookup_hash
 from expenses.models import Expense, ExpenseShare, Settlement
+from interactions.models import DirectMessage, Poll, PollOption, PollVote, Reaction
 from itinerary.models import ItineraryDay
 from qa.models import Question, Reply
-from treks.models import Announcement, JoinRequest, Trek, TrekLink, TrekMember
+from treks.models import Announcement, JoinRequest, Trek, TrekLink, TrekMember, TripHighlight
 from treks.services import generate_join_code, generate_slug
 from users.models import HostReview, User
 
@@ -36,7 +37,8 @@ for model in [
     ExpenseShare, Expense, Settlement,
     ItineraryDay, Reply, Question,
     JoinRequest, Announcement, HostReview,
-    TrekLink, TrekMember, Trek,
+    TrekLink, TripHighlight, TrekMember, Trek,
+    Reaction, PollVote, PollOption, DirectMessage, Poll,
 ]:
     model.objects.all().delete()
 for email in [
@@ -128,7 +130,8 @@ print("  8 users created.")
 def make_trip(host, title, location, state, description, meeting_point,
               offset_days, days, difficulty, status, listed, cost, max_people,
               members, itinerary, shared, personal, links, announcements,
-              expenses, questions, cover_seed, past=False):
+              expenses, questions, cover_seed, past=False, kind="TREK", trip_type="",
+              cost_includes=None):
     """Create one trek-or-trip with everything.
 
     expenses: list of
@@ -149,6 +152,9 @@ def make_trip(host, title, location, state, description, meeting_point,
         start_date=start,
         end_date=start + timedelta(days=days - 1),
         difficulty=difficulty,
+        kind=kind,
+        trip_type=trip_type,
+        cost_includes=cost_includes or [],
         status=status,
         is_listed=listed,
         max_participants=max_people,
@@ -408,6 +414,8 @@ t6 = make_trip(
     [(dev, "I can't swim — is that okay?", "Totally. Life jackets + guide per raft."),
      (sanjay, "Bungee optional right?", "100%. Café crawl is the backup plan.")],
     "river-rafting-camp",
+    kind="TRIP", trip_type="Adventure",
+    cost_includes=["Rafting package", "Riverside camping", "Meals", "Bungee (optional)"],
 )
 
 t7 = make_trip(
@@ -435,6 +443,8 @@ t7 = make_trip(
     [(sanjay, "Can non-partiers skip the Sunburn night?", "Yes — beach night at Curlies instead, but entry is still in your cost estimate."),
      (isha, "Scooter license needed?", "Carry any license. Cops are lenient but fine without one.")],
     "beach-sunset-palm",
+    kind="TRIP", trip_type="Recreational",
+    cost_includes=["Villa stay", "Scooters", "Sunburn entry"],
 )
 
 t8 = make_trip(
@@ -458,6 +468,8 @@ t8 = make_trip(
      (meera, 1200, "FOOD", "Masala Chowk food walk — foodies squad", [rahul, dev, isha])],
     [(dev, "Is 3 days enough for Jaipur?", "Perfect for the classics. Come back for Abhaneri another time.")],
     "palace-fort-heritage",
+    kind="TRIP", trip_type="Recreational",
+    cost_includes=["Airbnb stay", "Fort tickets", "Food walk"],
 )
 
 t9 = make_trip(
@@ -482,6 +494,8 @@ t9 = make_trip(
      (isha, 3000, "FEES", "Kumarakom sanctuary + boat — birders only", [meera])],
     [(meera, "Houseboat AC at night?", "Yes, 9 PM to 6 AM, included.")],
     "houseboat-backwaters-palm",
+    kind="TRIP", trip_type="Recreational",
+    cost_includes=["Houseboat 1N", "Resort 2N", "Kerala meals"],
 )
 
 t10 = make_trip(
@@ -509,6 +523,8 @@ t10 = make_trip(
      (paras, 2200, "FOOD", "Kaza café day — only the early risers", [sanjay, isha])],
     [(sanjay, "AMS risk at Chandratal?", "Real. We dosed diamox from day 1 and slept low at Kaza first.")],
     "high-desert-mountains-road", past=True,
+    kind="TRIP", trip_type="Road trip",
+    cost_includes=["SUVs + fuel", "Homestays", "Permits"],
 )
 
 # Co-host demo: Rahul co-hosted the Spiti road trip (promoted by Paras).
@@ -528,6 +544,24 @@ JoinRequest.objects.get_or_create(trek=t1, user=sanjay, defaults={"message": "He
 JoinRequest.objects.get_or_create(trek=t1, user=isha, defaults={"message": "Would love to join this!"})
 JoinRequest.objects.get_or_create(trek=t6, user=kavya, defaults={"message": "Is the bungee included? Either way, count me in!"})
 print("  3 pending requests created.")
+
+print("Polls, DMs, reply policy…")
+from interactions.models import DirectMessage, Poll, PollOption, PollVote  # noqa: E402
+poll = Poll.objects.create(trek=t6, created_by=meera, question="Bungee jump on Day 3 — who's in?", allow_multiple=False)
+for order, text in enumerate(["Jumping!", "Watching, thanks", "Beach day instead"]):
+    PollOption.objects.create(poll=poll, text=text, sort_order=order)
+for option_text, voters in [("Jumping!", [rahul, dev]), ("Watching, thanks", [sanjay])]:
+    option = poll.options.get(text=option_text)
+    for voter in voters:
+        PollVote.objects.create(poll=poll, option=option, user=voter)
+DirectMessage.objects.create(trek=t6, sender=dev, recipient=meera, body="Hi! Do I need to carry my own life jacket or is it provided?")
+DirectMessage.objects.create(trek=t6, sender=meera, recipient=dev, body="Provided at the camp — just carry quick-dry clothes. See you at the jetty!")
+DirectMessage.objects.create(trek=t1, sender=dev, recipient=paras, body="First winter trek — any last-minute gear tips?")
+question_hosts_only = Question.objects.filter(trek=t1).first()
+if question_hosts_only:
+    question_hosts_only.reply_policy = "HOSTS_ONLY"
+    question_hosts_only.save(update_fields=["reply_policy"])
+print("  polls, DMs and reply policies seeded.")
 
 print("Reviews…")
 HostReview.objects.get_or_create(host=paras, author=meera, defaults={"rating": 5, "comment": "Paras runs the tightest trips. 10/10.", "host_reply": "Thanks!"})

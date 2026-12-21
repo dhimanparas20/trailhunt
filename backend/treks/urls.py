@@ -16,6 +16,7 @@ from .views import (
     TrekLinkViewSet,
     TrekMemberViewSet,
     TrekViewSet,
+    TripHighlightViewSet,
     join_via_code_view,
 )
 
@@ -29,6 +30,9 @@ router.register(
 )
 router.register(r"treks/(?P<trek_slug>[^/.]+)/members", TrekMemberViewSet, basename="trek-members")
 router.register(r"treks/(?P<trek_slug>[^/.]+)/links", TrekLinkViewSet, basename="trek-links")
+router.register(
+    r"treks/(?P<trek_slug>[^/.]+)/highlights", TripHighlightViewSet, basename="trek-highlights"
+)
 router.register(
     r"treks/(?P<trek_slug>[^/.]+)/announcements", AnnouncementViewSet, basename="trek-announcements"
 )

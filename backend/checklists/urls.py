@@ -6,6 +6,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     GeneralItemViewSet,
     PersonalItemViewSet,
+    checklist_progress,
     my_checklist,
     toggle_checklist_item,
 )
@@ -27,6 +28,11 @@ urlpatterns = router.urls + [
         "treks/<str:trek_slug>/checklist/",
         my_checklist,
         name="trek-my-checklist",
+    ),
+    path(
+        "treks/<str:trek_slug>/checklist/progress/",
+        checklist_progress,
+        name="trek-checklist-progress",
     ),
     path(
         "treks/<str:trek_slug>/checklist/<int:item_pk>/",

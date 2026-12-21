@@ -29,6 +29,7 @@ urlpatterns = [
     path("api/v1/", include("checklists.urls")),
     path("api/v1/", include("qa.urls")),
     path("api/v1/", include("expenses.urls")),
+    path("api/v1/", include("interactions.urls")),
     # OpenAPI
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),

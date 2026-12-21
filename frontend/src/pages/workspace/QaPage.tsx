@@ -1,14 +1,16 @@
-/** Q&A: ask the organizers, thread replies, organizer answers highlighted. */
+/** Q&A: ask the organizers, thread replies (host-only or open per question),
+ * organizer answers highlighted, emoji reactions on every reply. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ChatCircleDots, Chats, CheckCircle, SealCheck } from "@phosphor-icons/react";
+import { ChatCircleDots, Chats, CheckCircle, SealCheck, ShieldStar } from "@phosphor-icons/react";
 
 import * as content from "../../api/content";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
 import { formatDateTime } from "../../lib/format";
 import { useWorkspace } from "./TrekWorkspace";
+import { EmojiBar } from "../../components/Reactions";
 import { Avatar, Button, EmptyState, GlassCard, Skeleton, Textarea } from "../../components/ui";
 
 function ReplyRow({ slug, questionId, reply }: { slug: string; questionId: number; reply: content.Reply }) {
@@ -28,7 +30,7 @@ function ReplyRow({ slug, questionId, reply }: { slug: string; questionId: numbe
   });
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <li className={`flex gap-3 rounded-xl border p-4 ${reply.is_answer ? "border-on/30 bg-on/10" : "border-line bg-glass-2"}`}>
         <Avatar name={reply.author.display_name} url={reply.author.avatar_url} size={34} />
         <div className="min-w-0 flex-1">
@@ -42,37 +44,42 @@ function ReplyRow({ slug, questionId, reply }: { slug: string; questionId: numbe
             <span className="text-[11px] text-muted">{formatDateTime(reply.created_at)}</span>
           </div>
           <p className="mt-1 text-sm leading-relaxed text-ink-2">{reply.body}</p>
+          <div className="mt-2">
+            <EmojiBar slug={slug} target="reply" id={reply.id} reactions={reply.reactions} />
+          </div>
         </div>
       </li>
 
       <div className="pl-4">
-          {replying ? (
-            <div className="flex flex-col gap-2">
-              <Textarea
-                rows={2}
-                placeholder="Write a reply…"
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-              />
-              <div className="flex gap-2">
-                <Button variant="primary" className="min-h-9" busy={send.isPending} onClick={() => send.mutate()}>
-                  Reply
-                </Button>
-                <Button className="min-h-9" onClick={() => setReplying(false)}>
-                  Cancel
-                </Button>
-              </div>
+        {replying ? (
+          <div className="flex flex-col gap-2">
+            <Textarea
+              rows={2}
+              label=""
+              aria-label="Reply"
+              placeholder="Write a reply…"
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+            />
+            <div className="flex gap-2">
+              <Button variant="primary" className="min-h-9" busy={send.isPending} onClick={() => send.mutate()}>
+                Reply
+              </Button>
+              <Button className="min-h-9" onClick={() => setReplying(false)}>
+                Cancel
+              </Button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setReplying(true)}
-              className="press text-[13px] font-semibold text-accent hover:underline"
-            >
-              Reply
-            </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setReplying(true)}
+            className="press text-[13px] font-semibold text-accent hover:underline"
+          >
+            Reply
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -98,6 +105,19 @@ export function QaPage() {
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not post the question."),
   });
 
+  const setPolicy = useMutation({
+    mutationFn: ({ id, policy }: { id: number; policy: "MEMBERS" | "HOSTS_ONLY" }) =>
+      content.setReplyPolicy(slug, id, policy),
+    onSuccess: () => {
+      toast.success("Reply setting saved.");
+      void queryClient.invalidateQueries({ queryKey: ["questions", slug] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not save the setting."),
+  });
+
+  const canReply = (item: content.Question) =>
+    trek.is_host || trek.is_platform_admin || item.reply_policy === "MEMBERS";
+
   return (
     <div className="flex flex-col gap-6">
       <GlassCard>
@@ -106,6 +126,8 @@ export function QaPage() {
         </h2>
         <Textarea
           rows={3}
+          label=""
+          aria-label="Your question"
           placeholder="Gear doubts, travel plans, network questions — the organizers will answer here."
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
@@ -135,6 +157,25 @@ export function QaPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-ink">{item.author.display_name}</span>
                     <span className="text-[11px] text-muted">{formatDateTime(item.created_at)}</span>
+                    {item.reply_policy === "HOSTS_ONLY" ? (
+                      <span className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[10.5px] font-semibold text-muted">
+                        <ShieldStar size={11} /> hosts-only replies
+                      </span>
+                    ) : null}
+                    {trek.is_host || trek.is_platform_admin ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPolicy.mutate({
+                            id: item.id,
+                            policy: item.reply_policy === "HOSTS_ONLY" ? "MEMBERS" : "HOSTS_ONLY",
+                          })
+                        }
+                        className="press ml-auto rounded-full border border-line bg-glass-2 px-2.5 py-1 text-[11px] font-semibold text-ink-2 hover:text-ink"
+                      >
+                        {item.reply_policy === "HOSTS_ONLY" ? "Open replies to everyone" : "Restrict replies to hosts"}
+                      </button>
+                    ) : null}
                   </div>
                   <p className="mt-1.5 text-[15px] leading-relaxed text-ink">{item.body}</p>
                 </div>
@@ -150,13 +191,53 @@ export function QaPage() {
                 <OrganizerQuickReply slug={slug} questionId={item.id} />
               ) : (
                 <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
-                  <CheckCircle size={13} /> Waiting for an organizer to answer.
+                  <CheckCircle size={13} />
+                  {item.reply_policy === "HOSTS_ONLY" ? "Waiting for an organizer to answer." : "No answers yet — anyone on this trip can reply."}
                 </p>
               )}
+
+              {canReply(item) && item.replies.length > 0 ? (
+                <div className="mt-3">
+                  <QuestionReplyBox slug={slug} questionId={item.id} />
+                </div>
+              ) : null}
             </GlassCard>
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Inline reply box under a question (anyone allowed to reply). */
+function QuestionReplyBox({ slug, questionId }: { slug: string; questionId: number }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [body, setBody] = useState("");
+
+  const send = useMutation({
+    mutationFn: () => content.createReply(slug, questionId, body.trim()),
+    onSuccess: () => {
+      setBody("");
+      void queryClient.invalidateQueries({ queryKey: ["questions", slug] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not post the reply."),
+  });
+
+  return (
+    <div className="flex items-end gap-2">
+      <Textarea
+        rows={1}
+        label=""
+        aria-label="Reply to this question"
+        placeholder="Add a reply…"
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+        className="flex-1"
+      />
+      <Button className="min-h-10" busy={send.isPending} disabled={!body.trim()} onClick={() => send.mutate()}>
+        Send
+      </Button>
     </div>
   );
 }
@@ -180,6 +261,8 @@ function OrganizerQuickReply({ slug, questionId }: { slug: string; questionId: n
     <div className="mt-4 border-t border-line/60 pt-4">
       <Textarea
         rows={2}
+        label=""
+        aria-label="Answer as the organizer"
         placeholder="Answer as the organizer…"
         value={body}
         onChange={(event) => setBody(event.target.value)}

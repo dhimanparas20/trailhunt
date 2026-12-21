@@ -25,6 +25,7 @@ from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import exceptions, permissions, status
 from rest_framework.decorators import action, api_view
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.generics import ListAPIView, ListCreateAPIView
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
@@ -35,7 +36,7 @@ from core.permissions import IsTrekHost, IsTrekMember
 from core.throttling import DbScopedRateThrottle
 
 from .filters import PublicTrekFilter
-from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember
+from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember, TripHighlight
 from .serializers import (
     AnnouncementSerializer,
     JoinRequestSerializer,
@@ -45,6 +46,7 @@ from .serializers import (
     TrekMemberSerializer,
     TrekPublicSerializer,
     TrekWriteSerializer,
+    TripHighlightSerializer,
 )
 from .services import decide_join_request, join_via_code, request_join
 
@@ -167,7 +169,35 @@ class TrekViewSet(ModelViewSet):
         trek = self.get_object()
         if not (request.user.is_superuser or trek.created_by_id == request.user.pk):
             raise exceptions.PermissionDenied("Only the trek creator can delete it.")
+        if trek.status == Trek.Status.CONFIRMED:
+            raise exceptions.ValidationError(
+                {"status": "A confirmed trip cannot be deleted. Set it back to Planning (or Cancelled) first."}
+            )
         return super().destroy(request, *args, **kwargs)
+
+    @action(detail=True, methods=["get"])
+    def summary(self, request, **kwargs):
+        """GET /treks/{slug}/summary/ — lightweight counters for tab badges.
+
+        Members get unread chat messages; hosts also get open join requests.
+        """
+        trek = self.get_object()
+        if not (request.user.is_superuser or trek.members.filter(user=request.user).exists()):
+            raise exceptions.PermissionDenied("You are not a participant of this trek.")
+        from interactions.models import DirectMessage, Poll
+
+        unread = DirectMessage.objects.filter(
+            trek=trek, recipient=request.user, read_at__isnull=True
+        ).count()
+        data = {
+            "unread_messages": unread,
+            "open_polls": Poll.objects.filter(trek=trek, closed=False).count(),
+        }
+        if is_host_view(request.user, self):
+            data["pending_requests"] = trek.join_requests.filter(
+                status__in=["PENDING", "WAITLISTED"]
+            ).count()
+        return Response(data)
 
     def perform_create(self, serializer):
         trek = serializer.save()
@@ -351,6 +381,45 @@ class TrekLinkViewSet(ModelViewSet):
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
         serializer.save(trek=trek)
+
+
+class TripHighlightViewSet(ModelViewSet):
+    """Trip highlights: members read (and can download the files);
+    hosts manage. Max 5 images, 50 MB each."""
+
+    serializer_class = TripHighlightSerializer
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [permissions.IsAuthenticated(), IsTrekMember()]
+        return [permissions.IsAuthenticated(), IsTrekHost()]
+
+    def get_queryset(self):
+        return TripHighlight.objects.filter(trek__slug=self.kwargs["trek_slug"])
+
+    def _validate_image(self, image) -> None:
+        if image.size > TripHighlight.MAX_IMAGE_BYTES:
+            raise exceptions.ValidationError(
+                {"image": f"Image is too large ({image.size // (1024 * 1024)} MB) — the cap is 50 MB."}
+            )
+
+    def perform_create(self, serializer):
+        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        if trek.highlights.count() >= TripHighlight.MAX_COUNT:
+            raise exceptions.ValidationError(
+                {"image": f"Maximum {TripHighlight.MAX_COUNT} highlight images per trip."}
+            )
+        image = serializer.validated_data.get("image")
+        if image is not None:
+            self._validate_image(image)
+        serializer.save(trek=trek, created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        image = serializer.validated_data.get("image")
+        if image is not None:
+            self._validate_image(image)
+        serializer.save()
 
 
 class AnnouncementViewSet(ModelViewSet):

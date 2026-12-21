@@ -1,16 +1,19 @@
-/** My packing list: tick items, grouped by category, plus my carry assignments. */
+/** Checklist: my packing list (ticks, private items CRUD), shared items and —
+ * for hosts — everyone's packing progress on the host's templates. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Backpack, CheckCircle, Circle, Package } from "@phosphor-icons/react";
+import { Backpack, CheckCircle, Circle, Package, PencilSimple, Plus, TrashSimple, Users, X } from "@phosphor-icons/react";
 
 import * as content from "../../api/content";
-import type { ChecklistGroup, ChecklistItem } from "../../api/content";
+import type { ChecklistGroup, ChecklistItem, PersonalItem } from "../../api/content";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
 import { categoryLabel } from "../../lib/format";
 import { useWorkspace } from "./TrekWorkspace";
-import { Badge, EmptyState, GlassCard, SectionTitle, Skeleton } from "../../components/ui";
+import { Avatar, Badge, Button, EmptyState, GlassCard, Input, SectionTitle, Select, Skeleton } from "../../components/ui";
+
+const PERSONAL_CATEGORY_KEYS = ["CLOTHING", "FOOTWEAR", "TOILETRIES", "DOCUMENTS", "ELECTRONICS", "MEDS", "FOOD", "OTHER"];
 
 function ProgressRing({ packed, total }: { packed: number; total: number }) {
   const percent = total === 0 ? 0 : Math.round((packed / total) * 100);
@@ -39,7 +42,17 @@ function ProgressRing({ packed, total }: { packed: number; total: number }) {
   );
 }
 
-function ItemRow({ item, onToggle, busy }: { item: ChecklistItem; onToggle: () => void; busy: boolean }) {
+function ItemRow({
+  item,
+  onToggle,
+  busy,
+  actions,
+}: {
+  item: ChecklistItem;
+  onToggle: () => void;
+  busy: boolean;
+  actions?: React.ReactNode;
+}) {
   return (
     <li className={`press flex items-center gap-3 rounded-xl border px-4 py-3 ${item.checked ? "border-on/30 bg-on/10" : "border-line bg-glass-2"}`}>
       <button
@@ -57,19 +70,40 @@ function ItemRow({ item, onToggle, busy }: { item: ChecklistItem; onToggle: () =
       <span className={`flex-1 text-[15px] ${item.checked ? "text-muted line-through" : "text-ink"}`}>{item.name}</span>
       {item.member_specific ? <Badge tone="accent">for you</Badge> : null}
       {item.notes ? <span className="hidden text-xs text-muted sm:block">{item.notes}</span> : null}
+      {actions}
     </li>
   );
 }
 
 export function ChecklistPage() {
-  const { slug } = useWorkspace();
+  const { trek, slug } = useWorkspace();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [grouped, setGrouped] = useState(true);
+  const canManageShared = trek.is_host || trek.is_platform_admin;
 
   const { data, isLoading } = useQuery({
     queryKey: ["my-checklist", slug, grouped],
     queryFn: () => content.getMyChecklist(slug, grouped),
+  });
+
+  // My own private packing items (CRUD-able; never visible to the host).
+  const personal = useQuery({
+    queryKey: ["my-personal-items", slug],
+    queryFn: () => content.listPersonalItems(slug),
+  });
+
+  // All shared items with their done state, so the crew knows what's covered.
+  const shared = useQuery({
+    queryKey: ["all-shared-items", slug],
+    queryFn: () => content.listGeneralItems(slug),
+  });
+
+  // Hosts: who has packed the applies-to-all templates.
+  const progress = useQuery({
+    queryKey: ["checklist-progress", slug],
+    queryFn: () => content.getChecklistProgress(slug),
+    enabled: canManageShared,
   });
 
   const toggle = useMutation({
@@ -81,9 +115,17 @@ export function ChecklistPage() {
   const generalToggle = useMutation({
     mutationFn: ({ id, checked }: { id: number; checked: boolean }) =>
       content.updateGeneralItem(slug, id, { done: checked }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["my-checklist", slug] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["my-checklist", slug] });
+      void queryClient.invalidateQueries({ queryKey: ["all-shared-items", slug] });
+    },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the item."),
   });
+
+  const refreshPersonal = () => {
+    void queryClient.invalidateQueries({ queryKey: ["my-personal-items", slug] });
+    void queryClient.invalidateQueries({ queryKey: ["my-checklist", slug] });
+  };
 
   if (isLoading) {
     return (
@@ -99,6 +141,9 @@ export function ChecklistPage() {
   const flatItems: ChecklistItem[] = isGrouped
     ? (data.items as ChecklistGroup[]).flatMap((group) => group.items)
     : (data.items as ChecklistItem[]);
+
+  const myPrivate = (personal.data?.items ?? []).filter((item) => item.is_private);
+  const sharedItems = shared.data?.items ?? [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -116,11 +161,43 @@ export function ChecklistPage() {
         </div>
       </GlassCard>
 
+      {canManageShared && progress.data ? (
+        <GlassCard>
+          <SectionTitle icon={<Users size={20} />}>
+            <span className="text-lg">Who has packed ({progress.data.items.length})</span>
+          </SectionTitle>
+          <p className="-mt-2 mb-3 text-xs text-muted">
+            Based on the items you set for everyone. Members' private items are never shown to anyone.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {progress.data.items.map((row) => (
+              <div key={row.user_id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+                <Avatar name={row.display_name} url={row.avatar_url} size={34} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {row.display_name} {row.role === "HOST" ? "· host" : ""}
+                  </p>
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-line">
+                    <div
+                      className="h-full rounded-full bg-accent"
+                      style={{ width: `${row.total === 0 ? 100 : Math.round((row.packed / row.total) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+                <span className="tabular shrink-0 text-xs font-semibold text-ink-2">
+                  {row.packed}/{row.total}
+                </span>
+              </div>
+            ))}
+          </div>
+        </GlassCard>
+      ) : null}
+
       {flatItems.length === 0 ? (
         <EmptyState
           icon={<Backpack size={28} />}
           title="Nothing to pack yet"
-          note="The organizers haven't added personal items for this trip."
+          note="The organizers haven't added personal items for this trip — add your own below."
         />
       ) : isGrouped ? (
         <div className="flex flex-col gap-5">
@@ -158,36 +235,207 @@ export function ChecklistPage() {
         </ul>
       )}
 
-      {data.general_items.length > 0 ? (
+      <PrivateItems slug={slug} items={myPrivate} onChanged={refreshPersonal} />
+
+      {sharedItems.length > 0 ? (
         <section>
-          <SectionTitle icon={<Package size={20} />}>You're carrying</SectionTitle>
+          <SectionTitle icon={<Package size={20} />}>Shared items (who carries what)</SectionTitle>
+          <p className="-mt-2 mb-3 text-xs text-muted">
+            Ticked means it's already taken care of — visible to the whole crew.
+          </p>
           <ul className="flex flex-col gap-2">
-            {data.general_items.map((item) => (
-              <li
-                key={item.id}
-                className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${item.done ? "border-on/30 bg-on/10" : "border-line bg-glass-2"}`}
-              >
-                <button
-                  type="button"
-                  aria-label={item.done ? `Unmark ${item.name}` : `Mark ${item.name} as done`}
-                  aria-pressed={item.done}
-                  onClick={() => generalToggle.mutate({ id: item.id, checked: !item.done })}
-                  className={`press flex size-6 shrink-0 items-center justify-center rounded-full border ${
-                    item.done ? "border-on bg-on/20 text-on" : "border-line-strong text-muted hover:text-ink"
-                  }`}
+            {sharedItems.map((item) => {
+              const mineToCarry = data.general_items.some((entry) => entry.id === item.id);
+              const canToggle = canManageShared || mineToCarry;
+              return (
+                <li
+                  key={item.id}
+                  className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 ${item.done ? "border-on/30 bg-on/10" : "border-line bg-glass-2"}`}
                 >
-                  {item.done ? <CheckCircle size={16} weight="fill" /> : <Circle size={13} />}
-                </button>
-                <span className={`flex-1 text-[15px] ${item.done ? "text-muted line-through" : "text-ink"}`}>
-                  {item.name}
-                  {item.quantity ? <span className="ml-1.5 text-xs text-muted">({item.quantity})</span> : null}
-                </span>
-                {item.done && item.done_by_name ? <Badge tone="on">done</Badge> : null}
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    aria-label={item.done ? `Unmark ${item.name}` : `Mark ${item.name} as done`}
+                    aria-pressed={item.done}
+                    disabled={!canToggle || generalToggle.isPending}
+                    onClick={() => generalToggle.mutate({ id: item.id, checked: !item.done })}
+                    className={`press flex size-6 shrink-0 items-center justify-center rounded-full border ${
+                      item.done ? "border-on bg-on/20 text-on" : "border-line-strong text-muted hover:text-ink"
+                    } ${canToggle ? "" : "opacity-40"}`}
+                  >
+                    {item.done ? <CheckCircle size={16} weight="fill" /> : <Circle size={13} />}
+                  </button>
+                  <span className={`flex-1 text-[15px] ${item.done ? "text-muted line-through" : "text-ink"}`}>
+                    {item.name}
+                    {item.quantity ? <span className="ml-1.5 text-xs text-muted">({item.quantity})</span> : null}
+                  </span>
+                  {item.assigned_to_name ? (
+                    <Badge tone={mineToCarry ? "accent" : "muted"}>carried by {item.assigned_to_name.split(" ")[0]}</Badge>
+                  ) : null}
+                  {item.done ? <Badge tone="on">done{item.done_by_name ? ` · ${item.done_by_name.split(" ")[0]}` : ""}</Badge> : null}
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}
     </div>
+  );
+}
+
+/* ---------------------- my own private packing items --------------------- */
+
+function PrivateItems({
+  slug,
+  items,
+  onChanged,
+}: {
+  slug: string;
+  items: PersonalItem[];
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<PersonalItem | null>(null);
+  const [draft, setDraft] = useState({ name: "", category: "OTHER", notes: "" });
+
+  const create = useMutation({
+    mutationFn: () =>
+      content.createPersonalItem(slug, { ...draft, is_private: true, applies_to_all: false }),
+    onSuccess: () => {
+      toast.success("Added to your packing list.");
+      setAdding(false);
+      setDraft({ name: "", category: "OTHER", notes: "" });
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not add the item."),
+  });
+
+  const update = useMutation({
+    mutationFn: () => content.updatePersonalItem(slug, editing!.id, { ...draft, is_private: true }),
+    onSuccess: () => {
+      toast.success("Item updated.");
+      setEditing(null);
+      setDraft({ name: "", category: "OTHER", notes: "" });
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the item."),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => content.deletePersonalItem(slug, id),
+    onSuccess: () => {
+      toast.success("Item removed.");
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the item."),
+  });
+
+  const startEdit = (item: PersonalItem) => {
+    setEditing(item);
+    setAdding(false);
+    setDraft({ name: item.name, category: item.category, notes: item.notes });
+  };
+
+  const form = editing || adding;
+
+  return (
+    <section>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionTitle icon={<Backpack size={20} />}>
+          <span className="text-lg">My private packing list</span>
+        </SectionTitle>
+        {!form ? (
+          <Button
+            className="min-h-9 px-3.5"
+            onClick={() => {
+              setAdding(true);
+              setEditing(null);
+              setDraft({ name: "", category: "OTHER", notes: "" });
+            }}
+          >
+            <Plus size={15} /> Add my own item
+          </Button>
+        ) : null}
+      </div>
+      <p className="-mt-2 mb-3 text-xs text-muted">
+        Only you ever see these — hosts and other members can't. Great for meds, documents, that secret snack stash.
+      </p>
+
+      {form ? (
+        <GlassCard className="mb-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              label="Item"
+              placeholder="Power bank, ID card, Diamox…"
+              value={draft.name}
+              onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
+            />
+            <Select
+              label="Category"
+              value={draft.category}
+              onChange={(event) => setDraft((current) => ({ ...current, category: event.target.value }))}
+            >
+              {PERSONAL_CATEGORY_KEYS.map((key) => (
+                <option key={key} value={key}>
+                  {categoryLabel(key)}
+                </option>
+              ))}
+            </Select>
+            <Input
+              label="Notes (optional)"
+              className="sm:col-span-2"
+              placeholder="Where to buy it, reminders…"
+              value={draft.notes}
+              onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))}
+            />
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button onClick={() => { setAdding(false); setEditing(null); }}>
+              <X size={15} /> Cancel
+            </Button>
+            <Button
+              variant="primary"
+              busy={create.isPending || update.isPending}
+              disabled={!draft.name.trim()}
+              onClick={() => (editing ? update.mutate() : create.mutate())}
+            >
+              {editing ? <PencilSimple size={15} /> : <Plus size={15} />} {editing ? "Save item" : "Add item"}
+            </Button>
+          </div>
+        </GlassCard>
+      ) : null}
+
+      {items.length === 0 && !form ? (
+        <p className="text-sm text-muted">No private items yet — add anything the host's list doesn't cover.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center gap-3 rounded-xl border border-dashed border-line bg-glass-2 px-4 py-3">
+              <span className="flex-1 text-[15px] text-ink">
+                {item.name}
+                {item.notes ? <span className="ml-2 text-xs text-muted">{item.notes}</span> : null}
+              </span>
+              <Badge tone="muted">{categoryLabel(item.category)}</Badge>
+              <button
+                type="button"
+                aria-label={`Edit ${item.name}`}
+                onClick={() => startEdit(item)}
+                className="press rounded-lg p-1.5 text-muted hover:text-ink"
+              >
+                <PencilSimple size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label={`Remove ${item.name}`}
+                onClick={() => remove.mutate(item.id)}
+                className="press rounded-lg p-1.5 text-muted hover:text-danger"
+              >
+                <TrashSimple size={15} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

@@ -6,7 +6,7 @@ import { Plus } from "@phosphor-icons/react";
 
 import * as api from "../../api/auth";
 import { formatDateRange } from "../../lib/format";
-import { Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton, STATUS_TONES } from "../../components/ui";
+import { Badge, Button, EmptyState, GlassCard, Skeleton, STATUS_TONES } from "../../components/ui";
 
 export function OrganizeList() {
   const { data, isLoading } = useQuery({
@@ -68,12 +68,6 @@ export function OrganizeList() {
           ))}
         </div>
       )}
-
-      <SectionTitle>
-        <Link to="/organize/new" className="text-lg text-accent hover:underline">
-          + Start a new trip
-        </Link>
-      </SectionTitle>
     </div>
   );
 }

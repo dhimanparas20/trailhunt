@@ -86,25 +86,106 @@ class GeneralItemViewSet(ModelViewSet):
 
 
 class PersonalItemViewSet(ModelViewSet):
-    """Per-person packing items (organizer-managed; default-for-all or specific)."""
+    """Packing items: host templates (for all / one member) plus each
+    member's own private packing list.
+
+    - hosts: full management, but they never see members' private items.
+    - members: create/update/delete their OWN private items only.
+    """
 
     serializer_class = PersonalItemSerializer
-    permission_classes = [permissions.IsAuthenticated, IsTrekHost]
+    permission_classes = [permissions.IsAuthenticated, IsTrekMember]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
     filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
     filterset_fields = ("category", "applies_to_all")
     ordering_fields = ("category", "name", "created_at")
 
+    def _is_host(self) -> bool:
+        user = self.request.user
+        return user.is_superuser or TrekMember.objects.filter(
+            trek__slug=self.kwargs["trek_slug"], user=user, role=TrekMember.Role.HOST
+        ).exists()
+
     def get_queryset(self):
-        return PersonalItem.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related("member")
+        base = PersonalItem.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related("member")
+        user = self.request.user
+        if getattr(self, "swagger_fake_view", False) or self._is_host():
+            # Hosts see templates they coordinate — never members' private items.
+            return base.exclude(is_private=True)
+        return base.filter(Q(applies_to_all=True) | Q(member=user))
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context["trek_slug"] = self.kwargs.get("trek_slug")
+        context["request_user"] = self.request.user
         return context
 
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
-        serializer.save(trek=trek, created_by=self.request.user)
+        if self._is_host():
+            serializer.save(trek=trek, created_by=self.request.user)
+        else:
+            # Members may only add their own private packing items.
+            serializer.save(
+                trek=trek,
+                created_by=self.request.user,
+                is_private=True,
+                applies_to_all=False,
+                member=self.request.user,
+            )
+
+    def perform_update(self, serializer):
+        item = self.get_object()
+        if not self._is_host():
+            if not (item.is_private and item.member_id == self.request.user.pk):
+                raise exceptions.PermissionDenied("You can only edit your own packing items.")
+            serializer.save(is_private=True, applies_to_all=False, member=self.request.user)
+        else:
+            serializer.save()
+
+    def perform_destroy(self, instance):
+        if not self._is_host():
+            if not (instance.is_private and instance.member_id == self.request.user.pk):
+                raise exceptions.PermissionDenied("You can only remove your own packing items.")
+        instance.delete()
+
+
+@api_view(["GET"])
+def checklist_progress(request, trek_slug: str):
+    """GET /treks/{slug}/checklist/progress/ (hosts) — who has packed what.
+
+    Covers the host's applies-to-all templates only; members' private items
+    are never included.
+    """
+    trek = get_object_or_404(Trek, slug=trek_slug)
+    user = request.user
+    is_host = user.is_superuser or TrekMember.objects.filter(
+        trek=trek, user=user, role=TrekMember.Role.HOST
+    ).exists()
+    if not is_host:
+        raise exceptions.PermissionDenied("Only hosts can see packing progress.")
+
+    items = list(PersonalItem.objects.filter(trek=trek, applies_to_all=True))
+    item_ids = [item.pk for item in items]
+    completions = {}
+    for completion in ItemCompletion.objects.filter(item_id__in=item_ids, checked=True):
+        completions.setdefault(completion.user_id, set()).add(completion.item_id)
+
+    rows = []
+    for membership in trek.members.select_related("user", "user__profile"):
+        packed_ids = completions.get(membership.user_id, set())
+        rows.append(
+            {
+                "user_id": membership.user_id,
+                "display_name": membership.user.display_name,
+                "avatar_url": getattr(membership.user.profile, "avatar_url", None),
+                "role": membership.role,
+                "packed": len(packed_ids & set(item_ids)),
+                "total": len(item_ids),
+            }
+        )
+    rows.sort(key=lambda row: (row["role"] != "HOST", -(row["packed"] / row["total"] if row["total"] else 1), row["display_name"]))
+    return Response({"items": rows})
 
 
 @api_view(["GET"])

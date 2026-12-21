@@ -15,6 +15,7 @@ import {
   FlagBanner,
   HandTap,
   Image,
+  Images,
   Link as LinkIcon,
   Megaphone,
   PencilSimple,
@@ -62,9 +63,11 @@ const LINK_KINDS = ["WHATSAPP", "DRIVE", "MAPS", "OTHER"];
 const TABS = [
   { key: "overview", label: "Overview", icon: <Megaphone size={16} /> },
   { key: "requests", label: "Requests", icon: <HandTap size={16} /> },
+  { key: "highlights", label: "Highlights", icon: <Images size={16} /> },
   { key: "itinerary", label: "Itinerary", icon: <CalendarDots size={16} /> },
   { key: "lists", label: "Lists", icon: <FlagBanner size={16} /> },
   { key: "links", label: "Links", icon: <LinkIcon size={16} /> },
+  { key: "danger", label: "Danger", icon: <TrashSimple size={16} /> },
 ] as const;
 
 type TabKey = (typeof TABS)[number]["key"];
@@ -111,7 +114,7 @@ export function ManageTrek() {
   });
 
   const toggleVisibility = useMutation({
-    mutationFn: (patch: Partial<Record<"show_itinerary" | "show_announcements" | "show_shared_items" | "show_personal_items", boolean>>) =>
+    mutationFn: (patch: Partial<Record<"show_itinerary" | "show_announcements" | "show_shared_items" | "show_personal_items" | "show_highlights", boolean>>) =>
       api.updateTrek(slug, patch),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["trek", slug] });
@@ -392,7 +395,7 @@ export function ManageTrek() {
 
       {tab === "itinerary" ? (
         <div className="rise">
-          <ItineraryEditor slug={slug} days={days.data?.items ?? []} onChanged={() => invalidate(["itinerary-days", "trek"])} />
+          <ItineraryEditor slug={slug} days={days.data?.items ?? []} kind={data.kind} onChanged={() => invalidate(["itinerary-days", "trek"])} />
         </div>
       ) : null}
 
@@ -414,16 +417,49 @@ export function ManageTrek() {
         </div>
       ) : null}
 
-      {/* Danger zone (always at the bottom) */}
-      <GlassCard className="border-danger/30">
-        <p className="font-semibold text-danger">Delete this trip</p>
-        <p className="mt-1 text-sm text-ink-2">
-          Removes members, itineraries, checklists, Q&A and expense records. Cannot be undone.
-        </p>
-        <Button variant="danger" className="mt-3" onClick={() => setConfirmDelete(true)}>
-          <TrashSimple size={15} /> Delete trip
-        </Button>
-      </GlassCard>
+      {tab === "highlights" ? (
+        <div className="rise">
+          <HighlightsEditor
+            slug={slug}
+            showPublic={data.show_highlights}
+            onTogglePublic={() => toggleVisibility.mutate({ show_highlights: !data.show_highlights })}
+            onChanged={() => invalidate(["trek", "public-trek", "highlights"])}
+          />
+        </div>
+      ) : null}
+
+      {tab === "danger" ? (
+        <div className="rise flex flex-col gap-4">
+          {data.status === "CONFIRMED" ? (
+            <GlassCard className="border-warn/30">
+              <p className="font-semibold text-warn">Confirmed trips cannot be deleted</p>
+              <p className="mt-1 text-sm text-ink-2">
+                This trip is confirmed — members have locked plans around it. Set it back to <strong>Planning</strong> (or
+                Cancelled) from Edit details first, then come back here to delete.
+              </p>
+              <Link to={`/organize/${slug}/edit`} className="mt-3 inline-block">
+                <Button variant="secondary">
+                  <PencilSimple size={15} /> Edit details
+                </Button>
+              </Link>
+            </GlassCard>
+          ) : null}
+          <GlassCard className="border-danger/30">
+            <p className="font-semibold text-danger">Delete this trip</p>
+            <p className="mt-1 text-sm text-ink-2">
+              Removes members, itineraries, checklists, Q&A and expense records. Cannot be undone.
+            </p>
+            <Button
+              variant="danger"
+              className="mt-3"
+              disabled={data.status === "CONFIRMED"}
+              onClick={() => setConfirmDelete(true)}
+            >
+              <TrashSimple size={15} /> Delete trip
+            </Button>
+          </GlassCard>
+        </div>
+      ) : null}
 
       <ConfirmDialog
         open={confirmDelete}
@@ -594,7 +630,7 @@ interface DayDraft {
   distance_km: string;
 }
 
-function ItineraryEditor({ slug, days, onChanged }: { slug: string; days: content.ItineraryDay[]; onChanged: () => void }) {
+function ItineraryEditor({ slug, days, onChanged, kind }: { slug: string; days: content.ItineraryDay[]; onChanged: () => void; kind: string }) {
   const toast = useToast();
   const [draft, setDraft] = useState<DayDraft>({
     day_number: String(days.length + 1),
@@ -764,10 +800,12 @@ function ItineraryEditor({ slug, days, onChanged }: { slug: string; days: conten
           <Input label="Title" placeholder="Sankri → Juda ka Talab" value={draft.title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} />
           <Textarea label="Description (markdown)" rows={3} className="sm:col-span-2" value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} />
           <Input label="Stay" placeholder="Camp / homestay" value={draft.stay} onChange={(event) => setDraft((current) => ({ ...current, stay: event.target.value }))} />
-          <div className="grid grid-cols-2 gap-2">
-            <Input label="Altitude (m)" type="number" value={draft.altitude_m} onChange={(event) => setDraft((current) => ({ ...current, altitude_m: event.target.value }))} />
-            <Input label="Distance (km)" type="number" step="0.1" value={draft.distance_km} onChange={(event) => setDraft((current) => ({ ...current, distance_km: event.target.value }))} />
-          </div>
+          {kind === "TREK" ? (
+            <div className="grid grid-cols-2 gap-2">
+              <Input label="Altitude (m)" type="number" value={draft.altitude_m} onChange={(event) => setDraft((current) => ({ ...current, altitude_m: event.target.value }))} />
+              <Input label="Distance (km)" type="number" step="0.1" value={draft.distance_km} onChange={(event) => setDraft((current) => ({ ...current, distance_km: event.target.value }))} />
+            </div>
+          ) : null}
           <div className="sm:col-span-2 sm:justify-self-end">
             <Button variant="primary" busy={create.isPending} disabled={!draft.title.trim()} onClick={() => create.mutate()}>
               <Plus size={15} /> Add day
@@ -955,6 +993,159 @@ function ChecklistEditor({
           </div>
         </div>
       </div>
+    </section>
+  );
+}
+
+/* ----------------------------- Highlights editor -------------------------- */
+
+function HighlightsEditor({
+  slug,
+  showPublic,
+  onTogglePublic,
+  onChanged,
+}: {
+  slug: string;
+  showPublic: boolean;
+  onTogglePublic: () => void;
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const [caption, setCaption] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const highlights = useQuery({ queryKey: ["highlights", slug], queryFn: () => api.listHighlights(slug) });
+
+  const upload = useMutation({
+    mutationFn: (file: File) => {
+      if (file.size > 50 * 1024 * 1024) {
+        throw new Error("Image is over the 50 MB cap — compress it first.");
+      }
+      if (!/\.(png|jpe?g|webp|gif|heic)$/i.test(file.name)) {
+        throw new Error("Only PNG, JPG, WebP, GIF or HEIC images.");
+      }
+      setUploading(true);
+      return api.createHighlight(slug, file, caption.trim());
+    },
+    onSuccess: () => {
+      toast.success("Highlight added.");
+      setCaption("");
+      setUploading(false);
+      onChanged();
+      void highlights.refetch();
+    },
+    onError: (error) => {
+      setUploading(false);
+      toast.error(error instanceof Error ? error.message : "Could not upload the image.");
+    },
+  });
+
+  const editCaption = useMutation({
+    mutationFn: ({ id, text }: { id: number; text: string }) => api.updateHighlight(slug, id, { caption: text }),
+    onSuccess: () => {
+      toast.success("Caption saved.");
+      onChanged();
+      void highlights.refetch();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not save the caption."),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteHighlight(slug, id),
+    onSuccess: () => {
+      toast.success("Highlight removed.");
+      onChanged();
+      void highlights.refetch();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the image."),
+  });
+
+  const items = highlights.data?.items ?? [];
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div>
+        <SectionTitle icon={<Images size={20} />}>
+          <span className="text-lg">Trip highlights</span>
+        </SectionTitle>
+        <p className="-mt-2 text-xs text-muted">
+          Up to 5 showcase images ({items.length}/5 used). Members see them in the workspace carousel and can download
+          them; the toggle below decides whether the public preview shows them too. Max 50 MB per image.
+        </p>
+      </div>
+
+      <label className="press flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+        <input
+          type="checkbox"
+          checked={showPublic}
+          onChange={onTogglePublic}
+          className="size-4 accent-[#2dd4bf]"
+        />
+        <span className="flex-1 text-sm text-ink-2">
+          Show highlights publicly
+          <span className="block text-xs text-muted">
+            On: anyone viewing the trip page sees them. Off: members only.
+          </span>
+        </span>
+        <Badge tone={showPublic ? "on" : "muted"}>{showPublic ? "public" : "members only"}</Badge>
+      </label>
+
+      <GlassCard className="flex flex-col gap-3">
+        <Input
+          label="Caption (optional)"
+          placeholder="Summit sunrise, Day 3 waterfall…"
+          value={caption}
+          onChange={(event) => setCaption(event.target.value)}
+        />
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0] ?? null;
+            if (file) upload.mutate(file);
+            if (inputRef.current) inputRef.current.value = "";
+          }}
+        />
+        <Button
+          variant="primary"
+          disabled={uploading || items.length >= 5}
+          onClick={() => inputRef.current?.click()}
+        >
+          <Plus size={15} /> {uploading ? "Uploading…" : items.length >= 5 ? "Limit reached (5)" : "Add highlight image"}
+        </Button>
+      </GlassCard>
+
+      {items.length === 0 ? (
+        <p className="text-sm text-muted">No highlights yet — the workspace carousel appears once you add the first one.</p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {items.map((highlight) => (
+            <GlassCard key={highlight.id} className="overflow-hidden p-0!">
+              <img src={highlight.image_url} alt={highlight.caption || "Highlight"} className="h-44 w-full object-cover" />
+              <div className="flex items-center gap-2 p-3">
+                <input
+                  type="text"
+                  aria-label="Highlight caption"
+                  placeholder="Add a caption…"
+                  defaultValue={highlight.caption}
+                  onBlur={(event) => {
+                    if (event.target.value.trim() !== highlight.caption) {
+                      editCaption.mutate({ id: highlight.id, text: event.target.value.trim() });
+                    }
+                  }}
+                  className="min-w-0 flex-1 rounded-lg border border-line bg-glass-2 px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                />
+                <Button variant="danger" className="min-h-9 px-2.5" aria-label="Remove highlight" onClick={() => remove.mutate(highlight.id)}>
+                  <TrashSimple size={15} />
+                </Button>
+              </div>
+            </GlassCard>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

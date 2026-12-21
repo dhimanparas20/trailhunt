@@ -22,11 +22,29 @@ class AuthorField(serializers.Field):
 
 class ReplySerializer(serializers.ModelSerializer):
     author = AuthorField(read_only=True)
+    reactions = serializers.SerializerMethodField()
 
     class Meta:
         model = Reply
-        fields = ("id", "author", "body", "is_answer", "created_at")
-        read_only_fields = ("id", "author", "is_answer", "created_at")
+        fields = ("id", "author", "body", "is_answer", "reactions", "created_at")
+        read_only_fields = ("id", "author", "is_answer", "reactions", "created_at")
+
+    def get_reactions(self, obj) -> list[dict]:
+        request = self.context.get("request")
+        me = getattr(getattr(request, "user", None), "pk", None)
+        from interactions.models import Reaction
+
+        rows: dict[str, dict] = {}
+        for reaction in Reaction.objects.filter(
+            content_type__model="reply", object_id=obj.pk
+        ).select_related("user"):
+            bucket = rows.setdefault(
+                reaction.emoji, {"emoji": reaction.emoji, "count": 0, "mine": False}
+            )
+            bucket["count"] += 1
+            if reaction.user_id == me:
+                bucket["mine"] = True
+        return list(rows.values())
 
     def create(self, validated: dict) -> Reply:
         validated["author"] = self.context["request"].user
@@ -40,7 +58,16 @@ class QuestionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        fields = ("id", "author", "body", "is_hidden", "replies", "reply_count", "created_at")
+        fields = (
+            "id",
+            "author",
+            "body",
+            "is_hidden",
+            "reply_policy",
+            "replies",
+            "reply_count",
+            "created_at",
+        )
         read_only_fields = ("id", "author", "is_hidden", "created_at")
 
     def get_replies(self, obj) -> list:

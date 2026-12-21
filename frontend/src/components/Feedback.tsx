@@ -59,12 +59,12 @@ export function FeedbackButton() {
 
   return (
     <>
-      {/* Floating button */}
+      {/* Floating button — raised above the workspace's mobile bottom nav */}
       <button
         type="button"
         aria-label="Send feedback"
         onClick={() => setOpen(true)}
-        className="press fixed bottom-[calc(env(safe-area-inset-bottom)+20px)] right-4 z-40 flex size-13 items-center justify-center rounded-2xl border border-accent/30 bg-accent/20 text-accent backdrop-blur-xl hover:bg-accent/30"
+        className="press fixed bottom-[calc(env(safe-area-inset-bottom)+84px)] right-4 z-40 flex items-center justify-center rounded-2xl border border-accent/30 bg-accent/20 text-accent backdrop-blur-xl hover:bg-accent/30 md:bottom-[calc(env(safe-area-inset-bottom)+20px)]"
         style={{ width: 52, height: 52 }}
       >
         <Bug size={22} />

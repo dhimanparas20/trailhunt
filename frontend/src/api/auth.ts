@@ -102,6 +102,8 @@ export interface TrekPublic {
   state: string;
   start_date: string | null;
   end_date: string | null;
+  kind: "TREK" | "TRIP";
+  trip_type: string;
   difficulty: "EASY" | "MODERATE" | "HARD" | "EXTREME";
   status: "DRAFT" | "PLANNING" | "CONFIRMED" | "ONGOING" | "COMPLETED" | "CANCELLED";
   cost_estimate: string | null;
@@ -116,12 +118,22 @@ export interface TrekPublic {
   review_count: number;
 }
 
+/** One host-curated showcase image (view + download for members). */
+export interface TripHighlight {
+  id: number;
+  image_url: string;
+  caption: string;
+  created_at: string;
+}
+
 /** Public trip preview: host-chosen sections (visibility toggles). */
 export interface PublicTrekDetail extends TrekPublic {
   show_itinerary: boolean;
   show_announcements: boolean;
   show_shared_items: boolean;
   show_personal_items: boolean;
+  show_highlights: boolean;
+  cost_includes: string[];
   links: (TrekLink & { is_public?: boolean })[];
   announcements: { id: number; author_name: string; author_avatar: string | null; body: string; created_at: string }[];
   itinerary_days: {
@@ -135,6 +147,7 @@ export interface PublicTrekDetail extends TrekPublic {
   }[];
   shared_items: { name: string; category: string; quantity: string; notes: string; done: boolean }[];
   personal_items: { name: string; category: string; notes: string }[];
+  highlights: TripHighlight[];
 }
 
 export interface TrekLink {
@@ -150,10 +163,13 @@ export interface TrekDetail extends TrekPublic {
   meeting_point: string;
   is_listed: boolean;
   is_full: boolean;
+  cost_includes: string[];
   show_itinerary: boolean;
   show_announcements: boolean;
   show_shared_items: boolean;
   show_personal_items: boolean;
+  show_highlights: boolean;
+  highlights: TripHighlight[];
   view_count: number;
   share_count: number;
   links: TrekLink[];
@@ -206,6 +222,8 @@ export interface TrekWrite {
   meeting_point?: string;
   start_date?: string | null;
   end_date?: string | null;
+  kind?: "TREK" | "TRIP";
+  trip_type?: string;
   difficulty?: string;
   status?: string;
   is_listed?: boolean;
@@ -213,8 +231,10 @@ export interface TrekWrite {
   show_announcements?: boolean;
   show_shared_items?: boolean;
   show_personal_items?: boolean;
+  show_highlights?: boolean;
   max_participants?: number | null;
   cost_estimate?: number | string | null;
+  cost_includes?: string[];
   currency?: string;
 }
 
@@ -244,6 +264,35 @@ export function updateTrek(slug: string, payload: Partial<TrekWrite>, coverImage
 
 export function deleteTrek(slug: string) {
   return api<void>(`/api/v1/treks/${slug}/`, { method: "DELETE" });
+}
+
+export function getTrekSummary(slug: string) {
+  return api<{
+    unread_messages: number;
+    open_polls: number;
+    pending_requests?: number;
+  }>(`/api/v1/treks/${slug}/summary/`);
+}
+
+/* ------------------------------- highlights ------------------------------- */
+
+export function listHighlights(slug: string) {
+  return api<Page<TripHighlight>>(`/api/v1/treks/${slug}/highlights/`);
+}
+
+export function createHighlight(slug: string, image: File, caption: string) {
+  const formData = new FormData();
+  formData.append("image", image);
+  formData.append("caption", caption);
+  return api<TripHighlight>(`/api/v1/treks/${slug}/highlights/`, { method: "POST", formData });
+}
+
+export function updateHighlight(slug: string, id: number, patch: { caption?: string }) {
+  return api<TripHighlight>(`/api/v1/treks/${slug}/highlights/${id}/`, { method: "PATCH", body: patch });
+}
+
+export function deleteHighlight(slug: string, id: number) {
+  return api<void>(`/api/v1/treks/${slug}/highlights/${id}/`, { method: "DELETE" });
 }
 
 export function joinViaCode(code: string) {

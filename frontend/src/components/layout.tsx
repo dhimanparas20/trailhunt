@@ -4,9 +4,10 @@
  */
 
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Compass, MagnifyingGlass, Mountains, Plus, SignIn, UserCircle } from "@phosphor-icons/react";
+import { Compass, MagnifyingGlass, Mountains, Plus, SignIn, UserCircle, Warning } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
+import { MONEY_SAFETY_NOTICE } from "../lib/format";
 import { Avatar, Button } from "./ui";
 
 const NAV_LINKS = [
@@ -83,7 +84,11 @@ export function Shell({ children, className = "" }: { children: React.ReactNode;
       <TopNav />
       <main className={`mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-24 ${className}`}>{children}</main>
       <footer className="border-t border-line/60 py-6 text-center text-xs text-muted">
-        TrailHunt — hunt your next trail, together.
+        <p className="mx-auto max-w-2xl px-4 leading-relaxed">
+          <Warning size={12} className="mr-1 inline text-warn" />
+          {MONEY_SAFETY_NOTICE}
+        </p>
+        <p className="mt-3">TrailHunt — hunt your next trail, together.</p>
       </footer>
     </div>
   );

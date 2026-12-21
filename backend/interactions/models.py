@@ -1,0 +1,118 @@
+"""Interaction models: WhatsApp-style polls, host↔member direct chat,
+and emoji reactions attachable to any chat/Q&A object.
+
+Everything is trek-scoped: only members of the trek in the URL reach these.
+"""
+
+from django.conf import settings
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
+from django.db import models
+
+
+class Poll(models.Model):
+    """A group poll; any member can create one (WhatsApp-style)."""
+
+    trek = models.ForeignKey("treks.Trek", on_delete=models.CASCADE, related_name="polls")
+    question = models.CharField(max_length=240)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="polls_created")
+    allow_multiple = models.BooleanField(default=False)
+    closed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        verbose_name = "poll"
+        verbose_name_plural = "polls"
+
+    def __str__(self):
+        return f"Poll on {self.trek.title}: {self.question[:40]}"
+
+
+class PollOption(models.Model):
+    poll = models.ForeignKey(Poll, on_delete=models.CASCADE, related_name="options")
+    text = models.CharField(max_length=120)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ("sort_order", "id")
+        verbose_name = "poll option"
+        verbose_name_plural = "poll options"
+
+    def __str__(self):
+        return f"{self.text} @ {self.poll.question[:30]}"
+
+
+class PollVote(models.Model):
+    """One member's vote for one option (multi-vote polls add several rows)."""
+
+    poll = models.ForeignKey(Poll, on_delete=models.CASCADE, related_name="votes")
+    option = models.ForeignKey(PollOption, on_delete=models.CASCADE, related_name="votes")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="poll_votes")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("option", "user"), name="unique_vote_per_option_user"),
+        ]
+        verbose_name = "poll vote"
+        verbose_name_plural = "poll votes"
+
+    def __str__(self):
+        return f"{self.user.display_name} → {self.option.text}"
+
+
+class DirectMessage(models.Model):
+    """A private 1:1 message between a member and a host of the trek."""
+
+    trek = models.ForeignKey("treks.Trek", on_delete=models.CASCADE, related_name="direct_messages")
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="dm_sent")
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="dm_received")
+    body = models.TextField(max_length=1000)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at",)
+        indexes = [
+            models.Index(fields=("trek", "sender", "recipient")),
+            models.Index(fields=("trek", "recipient", "read_at")),
+        ]
+        verbose_name = "direct message"
+        verbose_name_plural = "direct messages"
+
+    def __str__(self):
+        return f"DM {self.sender.display_name} → {self.recipient.display_name}"
+
+
+class Reaction(models.Model):
+    """An emoji reaction (toggle per user+emoji) on any trek-scoped object."""
+
+    class Emoji(models.TextChoices):
+        HEART = "HEART", "❤️ Heart"
+        LIKE = "LIKE", "👍 Like"
+        CRY = "CRY", "😢 Cry"
+        SAD = "SAD", "🙁 Sad"
+        WOW = "WOW", "😮 Wow"
+        ANGRY = "ANGRY", "😡 Angry"
+
+    trek = models.ForeignKey("treks.Trek", on_delete=models.CASCADE, related_name="reactions")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reactions")
+    emoji = models.CharField(max_length=8, choices=Emoji.choices)
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    object_id = models.PositiveIntegerField()
+    target = GenericForeignKey("content_type", "object_id")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("user", "content_type", "object_id", "emoji"),
+                name="unique_reaction_per_user_target_emoji",
+            ),
+        ]
+        verbose_name = "reaction"
+        verbose_name_plural = "reactions"
+
+    def __str__(self):
+        return f"{self.user.display_name} {self.emoji} on {self.content_type}"

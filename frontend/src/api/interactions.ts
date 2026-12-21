@@ -1,0 +1,114 @@
+/**
+ * Interactions API: polls, host↔member private chat, emoji reactions.
+ * All endpoints are trek-scoped and require membership.
+ */
+
+import { api } from "./client";
+
+export type EmojiKey = "HEART" | "LIKE" | "CRY" | "SAD" | "WOW" | "ANGRY";
+
+export const EMOJIS: { key: EmojiKey; symbol: string; label: string }[] = [
+  { key: "HEART", symbol: "❤️", label: "Heart" },
+  { key: "LIKE", symbol: "👍", label: "Like" },
+  { key: "CRY", symbol: "😢", label: "Cry" },
+  { key: "SAD", symbol: "🙁", label: "Sad" },
+  { key: "WOW", symbol: "😮", label: "Wow" },
+  { key: "ANGRY", symbol: "😡", label: "Angry" },
+];
+
+export interface PollVoteEntry {
+  user: { user_id: number; display_name: string; avatar_url: string | null };
+  mine: boolean;
+}
+
+export interface PollOption {
+  id: number;
+  text: string;
+  sort_order: number;
+  votes: PollVoteEntry[];
+}
+
+export interface Poll {
+  id: number;
+  question: string;
+  allow_multiple: boolean;
+  closed: boolean;
+  created_by: { user_id: number; display_name: string; avatar_url: string | null };
+  options: PollOption[];
+  my_votes: number[];
+  created_at: string;
+}
+
+export function listPolls(slug: string) {
+  return api<{ items: Poll[] }>(`/api/v1/treks/${slug}/polls/`);
+}
+
+export function createPoll(
+  slug: string,
+  payload: { question: string; options: string[]; allow_multiple: boolean },
+) {
+  return api<Poll>(`/api/v1/treks/${slug}/polls/`, { method: "POST", body: payload });
+}
+
+export function votePoll(slug: string, pollId: number, optionIds: number[]) {
+  return api<Poll>(`/api/v1/treks/${slug}/polls/${pollId}/vote/`, {
+    method: "POST",
+    body: { option_ids: optionIds },
+  });
+}
+
+export function closePoll(slug: string, pollId: number) {
+  return api<Poll>(`/api/v1/treks/${slug}/polls/${pollId}/close/`, { method: "POST" });
+}
+
+export function deletePoll(slug: string, pollId: number) {
+  return api<void>(`/api/v1/treks/${slug}/polls/${pollId}/`, { method: "DELETE" });
+}
+
+/* ---------------------------------- chat ---------------------------------- */
+
+export interface DirectMessage {
+  id: number;
+  sender: { user_id: number; display_name: string; avatar_url: string | null };
+  body: string;
+  reactions: { emoji: string; count: number; mine: boolean }[];
+  created_at: string;
+}
+
+export interface Conversation {
+  user: { user_id: number; display_name: string; avatar_url: string | null };
+  unread: number;
+  last_message: string;
+  last_message_at: string | null;
+}
+
+export function listConversations(slug: string) {
+  return api<{ items: Conversation[] }>(`/api/v1/treks/${slug}/chat/`);
+}
+
+export function getThread(slug: string, userPk: number) {
+  return api<{ partner: Conversation["user"]; items: DirectMessage[] }>(
+    `/api/v1/treks/${slug}/chat/${userPk}/`,
+  );
+}
+
+export function sendMessage(slug: string, userPk: number, body: string) {
+  return api<DirectMessage>(`/api/v1/treks/${slug}/chat/${userPk}/`, {
+    method: "POST",
+    body: { body },
+  });
+}
+
+/* -------------------------------- reactions ------------------------------- */
+
+export function toggleReaction(
+  slug: string,
+  target: "reply" | "message",
+  id: number,
+  emoji: EmojiKey,
+) {
+  return api<{ removed: boolean }>(`/api/v1/treks/${slug}/react/`, {
+    method: "POST",
+    body: { target, id, emoji },
+  });
+}

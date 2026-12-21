@@ -68,6 +68,13 @@ class Trek(models.Model):
         HARD = "HARD", "Hard"
         EXTREME = "EXTREME", "Extreme"
 
+    class Kind(models.TextChoices):
+        """Trips are the general case; treks additionally carry difficulty,
+        altitude and distance data."""
+
+        TREK = "TREK", "Trek"
+        TRIP = "TRIP", "Trip"
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="treks_created"
     )
@@ -80,6 +87,9 @@ class Trek(models.Model):
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True)
     difficulty = models.CharField(max_length=12, choices=Difficulty.choices, default=Difficulty.EASY)
+    # Trek vs general trip; trips carry a free-form type (cycling, road, family…).
+    kind = models.CharField(max_length=8, choices=Kind.choices, default=Kind.TRIP)
+    trip_type = models.CharField(max_length=60, blank=True, default="")
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PLANNING)
     # Publicly listed treks appear in the browse section and accept join
     # requests from anyone; unlisted treks are join-link only.
@@ -89,10 +99,14 @@ class Trek(models.Model):
     show_announcements = models.BooleanField(default=True)
     show_shared_items = models.BooleanField(default=True)
     show_personal_items = models.BooleanField(default=True)
+    show_highlights = models.BooleanField(default=True)
     max_participants = models.PositiveIntegerField(null=True, blank=True)
     join_code = models.CharField(max_length=12, unique=True, db_index=True, editable=False)
     cost_estimate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     currency = models.CharField(max_length=3, default="INR")
+    # Optional human-readable breakdown of what cost_estimate covers
+    # (["travel", "stay", "food"]…), edited from the trip form.
+    cost_includes = models.JSONField(default=list, blank=True)
     cover_image = models.ImageField(upload_to="treks/covers/", blank=True, null=True)
     # Host analytics (fire-and-forget counters).
     view_count = models.PositiveIntegerField(default=0, db_index=True)
@@ -262,3 +276,29 @@ class Announcement(models.Model):
 
     def __str__(self) -> str:
         return f"Announcement on {self.trek.title} by {self.author.display_name}"
+
+
+class TripHighlight(models.Model):
+    """Up to 5 showcase images per trip, curated by the host.
+
+    Members always see them in the workspace (and can download the files);
+    the trek-level ``show_highlights`` flag decides whether they also appear
+    on the public preview page.
+    """
+
+    MAX_COUNT = 5
+    MAX_IMAGE_BYTES = 50 * 1024 * 1024  # 50 MB
+
+    trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="highlights")
+    image = models.ImageField(upload_to="treks/highlights/")
+    caption = models.CharField(max_length=160, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at", "id")
+        verbose_name = "trip highlight"
+        verbose_name_plural = "trip highlights"
+
+    def __str__(self):
+        return f"Highlight #{self.pk} @ {self.trek.title}"

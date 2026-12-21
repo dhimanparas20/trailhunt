@@ -84,14 +84,53 @@ class HostManagementTests(APITestBase):
             PersonalItem.objects.filter(trek=self.trek, name="Water bottle", applies_to_all=True).exists()
         )
 
-    def test_member_cannot_manage_personal_items(self):
+    def test_member_creates_only_private_items(self):
+        """Members may add their own private packing items — and nothing else."""
         self.add_member(self.participant)
         self.authenticate(self.participant)
         response = self.client.post(
             f"/api/v1/treks/{self.trek.slug}/personal-items/",
-            {"name": "Sneaky item"},
+            {"name": "My secret snack"},
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        item = PersonalItem.objects.get(name="My secret snack")
+        self.assertTrue(item.is_private)
+        self.assertEqual(item.member, self.participant)
+        self.assertEqual(item.created_by, self.participant)
+
+        # They cannot touch the host's applies-to-all templates.
+        template = PersonalItem.objects.create(
+            trek=self.trek,
+            name="Host template",
+            applies_to_all=True,
+            created_by=self.host,
+        )
+        response = self.client.delete(
+            f"/api/v1/treks/{self.trek.slug}/personal-items/{template.pk}/"
         )
         self.assertEqual(response.status_code, 403)
+
+    def test_private_items_are_invisible_to_hosts(self):
+        self.add_member(self.participant)
+        PersonalItem.objects.create(
+            trek=self.trek,
+            name="Hidden meds",
+            category=PersonalItem.Category.MEDS,
+            applies_to_all=False,
+            is_private=True,
+            member=self.participant,
+            created_by=self.participant,
+        )
+        # The host list excludes members' private items…
+        self.authenticate(self.host)
+        response = self.client.get(f"/api/v1/treks/{self.trek.slug}/personal-items/?page_size=100")
+        names = [row["name"] for row in response.data["items"]]
+        self.assertNotIn("Hidden meds", names)
+        # …and the member still sees their own.
+        self.authenticate(self.participant)
+        response = self.client.get(f"/api/v1/treks/{self.trek.slug}/personal-items/?page_size=100")
+        names = [row["name"] for row in response.data["items"]]
+        self.assertIn("Hidden meds", names)
 
 
 class GeneralItemTests(APITestBase):

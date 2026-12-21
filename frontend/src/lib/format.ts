@@ -27,13 +27,14 @@ export function formatDateTime(value?: string | null): string {
   });
 }
 
-export function formatMoney(amount?: string | number | null, currency = "INR"): string {
+export function formatMoney(amount?: string | number | null, _currency?: string): string {
   if (amount === null || amount === undefined || amount === "") return "—";
   try {
     const value = typeof amount === "string" ? Number.parseFloat(amount) : amount;
+    // India-first: always the rupee, regardless of any stored currency code.
     return new Intl.NumberFormat("en-IN", {
       style: "currency",
-      currency,
+      currency: "INR",
       maximumFractionDigits: 0,
     }).format(value);
   } catch {
@@ -77,6 +78,29 @@ export const CATEGORY_LABELS: Record<string, string> = {
 export function categoryLabel(key: string): string {
   return CATEGORY_LABELS[key] ?? key;
 }
+
+/* Trip kinds + trip types (treks keep the difficulty badge instead). */
+
+export const KIND_LABELS: Record<string, string> = {
+  TREK: "Trek",
+  TRIP: "Trip",
+};
+
+export const TRIP_TYPES = [
+  { value: "Cycling", label: "Cycling tour" },
+  { value: "Road trip", label: "Road trip" },
+  { value: "Recreational", label: "Recreational" },
+  { value: "Adventure", label: "Adventure" },
+  { value: "International", label: "International" },
+  { value: "Family", label: "Family trip" },
+  { value: "Other", label: "Other (write your own)" },
+];
+
+/** Safety notice shown across the site and before joining a trip. */
+export const MONEY_SAFETY_NOTICE =
+  "Never pay anyone in advance without verifying the host in person or over a video call. " +
+  "TrailHunt is a planning tool only — it does not process payments and is not responsible for " +
+  "any money exchanged between members. If a deal looks too good to be true, it is.";
 
 export const LINK_LABELS: Record<string, { label: string; icon: "whatsapp-logo" | "hard-drive" | "map-pin" | "link" }> = {
   WHATSAPP: { label: "WhatsApp group", icon: "whatsapp-logo" },
