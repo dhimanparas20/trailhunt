@@ -48,6 +48,9 @@ services:
       # in sync by the entrypoint's `uv sync` — dependency changes only need a
       # container restart, never an image rebuild.
       - be_venv:/opt/venv
+      # Media (uploads) on a Linux volume — the /mnt/d bind mount rejects
+      # chmod (drvfs), which made cover/avatar/review uploads 500.
+      - be_media:/workspace/media
     ports:
       # 8001 on the host (8000 is taken by another local stack);
       # inside the network the BE is always be:8000.
@@ -90,3 +93,4 @@ volumes:
   pgdata:
   fe_node_modules:
   be_venv:
+  be_media:

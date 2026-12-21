@@ -263,10 +263,13 @@ class TrekLinkViewSet(ModelViewSet):
         serializer.save(trek=trek)
 
 
-class AnnouncementViewSet(ReadOnlyModelViewSet):
-    """Announcements: members read, hosts write/remove."""
+class AnnouncementViewSet(ModelViewSet):
+    """Announcements: members read, hosts create/remove."""
 
     serializer_class = AnnouncementSerializer
+    pagination_class = StandardPagination
+    filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
+    ordering_fields = ("created_at",)
 
     def get_permissions(self):
         if self.action in ("list", "retrieve"):
@@ -280,12 +283,7 @@ class AnnouncementViewSet(ReadOnlyModelViewSet):
 
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
-        serializer.save(trek=trek)
-
-    def destroy(self, request, *args, **kwargs):
-        if not is_host_view(request.user, self):
-            raise exceptions.PermissionDenied("Only trek hosts can delete announcements.")
-        return super().destroy(request, *args, **kwargs)
+        serializer.save(trek=trek, author=self.request.user)
 
 
 class MeTreksView(ListAPIView):
