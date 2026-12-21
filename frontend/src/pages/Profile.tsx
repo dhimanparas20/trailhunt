@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  BellRinging,
   Desktop,
   FirstAid,
   Heartbeat,
@@ -67,7 +68,8 @@ const TABS = [
   { key: "fitness", label: "Fitness", icon: <Star size={16} /> },
   { key: "safety", label: "Safety", icon: <FirstAid size={16} /> },
   { key: "links", label: "Links", icon: <LinkSimple size={16} /> },
-  { key: "settings", label: "Settings", icon: <Desktop size={16} /> },
+  { key: "notifications", label: "Notifications", icon: <BellRinging size={16} /> },
+  { key: "settings", label: "Appearance", icon: <Desktop size={16} /> },
 ] as const;
 
 type TabKey = (typeof TABS)[number]["key"];
@@ -521,8 +523,11 @@ export function Profile() {
               across both light and dark themes.
             </p>
           </GlassCard>
+        </div>
+      ) : null}
 
-          {/* Browser notifications: master + per-event, role-aware groups. */}
+      {tab === "notifications" ? (
+        <div className="rise">
           <NotificationsCard />
         </div>
       ) : null}
