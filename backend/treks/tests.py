@@ -244,3 +244,84 @@ class DecisionNoteTests(APITestBase):
         rows = response.json()["items"]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["open_requests"], 2)
+
+
+class BrowseFilterTests(APITestBase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from decimal import Decimal
+
+        # Give the host a searchable public display name (profiles default to
+        # a fallback computed at read time, which search cannot see).
+        profile = cls.host.profile
+        profile.display_name = "TrailHost Paras"
+        profile.save(update_fields=["display_name"])
+
+        cls.sikkim = create_trek(
+            cls.host,
+            {
+                "title": "Goecha La Trail",
+                "location": "Yuksom, Sikkim",
+                "state": "Sikkim",
+                "cost_estimate": Decimal("12500.00"),
+                "is_listed": True,
+            },
+        )
+
+    def test_state_filter(self):
+        response = self.client.get("/api/v1/treks/public/", {"state": "Sikkim"})
+        titles = [item["title"] for item in response.json()["items"]]
+        self.assertEqual(titles, ["Goecha La Trail"])
+
+    def test_budget_filter(self):
+        # Above the ceiling: excluded.
+        response = self.client.get("/api/v1/treks/public/", {"max_cost": "10000"})
+        titles = [item["title"] for item in response.json()["items"]]
+        self.assertNotIn("Goecha La Trail", titles)
+        # Within range: included.
+        response = self.client.get("/api/v1/treks/public/", {"min_cost": "10000", "max_cost": "20000"})
+        titles = [item["title"] for item in response.json()["items"]]
+        self.assertIn("Goecha La Trail", titles)
+
+    def test_search_matches_host_name(self):
+        # Search matches the host's public display name.
+        response = self.client.get("/api/v1/treks/public/", {"q": "TrailHost"})
+        titles = [item["title"] for item in response.json()["items"]]
+        self.assertIn("Goecha La Trail", titles)
+
+    def test_cards_expose_rating_summary(self):
+        response = self.client.get("/api/v1/treks/public/", {"state": "Sikkim"})
+        item = response.json()["items"][0]
+        self.assertIsNone(item["avg_rating"])
+        self.assertEqual(item["review_count"], 0)
+
+class TrekReviewTests(APITestBase):
+    def test_public_list_and_participant_create(self):
+        list_url = f"/api/v1/treks/{self.trek.slug}/reviews/"
+        # Anonymous visitors can read.
+        self.assertEqual(self.client.get(list_url).status_code, 200)
+
+        # Strangers cannot review.
+        self.authenticate(self.other)
+        denied = self.client.post(list_url, {"rating": "5", "comment": "nice"})
+        self.assertEqual(denied.status_code, 403)
+
+        # A participant can; the public card reflects the rating.
+        self.add_member(self.participant)
+        self.authenticate(self.participant)
+        created = self.client.post(list_url, {"rating": "4", "comment": "Solid plan"})
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["rating"], 4)
+
+        card = self.client.get(f"/api/v1/treks/public/{self.trek.slug}/").json()
+        self.assertEqual(card["avg_rating"], "4.0")
+        self.assertEqual(card["review_count"], 1)
+
+        # The trek host replies once.
+        review_id = created.json()["id"]
+        self.authenticate(self.host)
+        reply = self.client.post(f"/api/v1/reviews/{review_id}/reply/", {"reply": "Glad you liked it"})
+        self.assertEqual(reply.status_code, 200)
+        again = self.client.post(f"/api/v1/reviews/{review_id}/reply/", {"reply": "again"})
+        self.assertEqual(again.status_code, 400)

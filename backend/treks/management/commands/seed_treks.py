@@ -132,6 +132,7 @@ class Command(BaseCommand):
                 "sunrise from 12,500 ft. Beginner-friendly but cold; pack warm layers."
             ),
             location="Uttarkashi, Uttarakhand",
+            state="Uttarakhand",
             meeting_point="Dehradun Railway Station, 6:00 AM",
             start_date=date.today() + timedelta(days=42),
             end_date=date.today() + timedelta(days=46),
@@ -269,6 +270,25 @@ class Command(BaseCommand):
             amount=Decimal("500.00"), note="Partial payback for the cab",
             created_by=rahul,
         )
+        # Demo reviews: one for the trek, one for the host.
+        from users.models import HostReview
+
+        HostReview.objects.get_or_create(
+            trek=trek,
+            author=rahul,
+            defaults={
+                "rating": 5,
+                "comment": "Sunrise from the summit flag was worth every frozen toe. Book it.",
+            },
+        )
+        HostReview.objects.get_or_create(
+            host=paras,
+            author=meera,
+            defaults={
+                "rating": 5,
+                "comment": "Paras keeps the group tight and the plans honest. Best-organized treks I've joined.",
+            },
+        )
         return trek
 
     def _seed_brahmatal(self, paras, arjun) -> None:
@@ -277,6 +297,7 @@ class Command(BaseCommand):
             title="Brahmatal Frozen Lake Trek",
             description="A quieter winter trail with two frozen lakes and big Mt. Trishul views.",
             location="Chamoli, Uttarakhand",
+            state="Uttarakhand",
             meeting_point="Kathgodam Railway Station, 7:00 AM",
             start_date=date.today() + timedelta(days=84),
             end_date=date.today() + timedelta(days=88),
@@ -314,6 +335,7 @@ class Command(BaseCommand):
             title="Hampta Pass Crossing",
             description="Draft plan: classic crossover from Kullu valley into Lahaul. Dates not fixed yet.",
             location="Manali, Himachal Pradesh",
+            state="Himachal Pradesh",
             start_date=date.today() + timedelta(days=150),
             end_date=date.today() + timedelta(days=155),
             difficulty=Trek.Difficulty.MODERATE,

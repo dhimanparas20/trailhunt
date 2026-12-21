@@ -8,6 +8,7 @@ from .host_views import (
     delete_my_link,
     host_profile,
     reply_to_review,
+    trek_reviews,
 )
 from .views import ChangePasswordView, GoogleAuthView, MeView, RegisterView
 
@@ -22,4 +23,6 @@ urlpatterns = [
     path("reviews/<int:review_id>/reply/", reply_to_review, name="host-review-reply"),
     path("users/me/links/", MyHostLinksView.as_view(), name="my-host-links"),
     path("users/me/links/<int:pk>/", delete_my_link, name="my-host-link-delete"),
+    # Trek-level reviews
+    path("treks/<str:slug>/reviews/", trek_reviews, name="trek-reviews"),
 ]

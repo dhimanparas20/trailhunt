@@ -6,11 +6,14 @@ from .models import Trek
 
 
 class PublicTrekFilter(dfilters.FilterSet):
-    """?difficulty=HARD&status=PLANNING on /treks/public/."""
+    """?difficulty=HARD&status=PLANNING&state=Uttarakhand&min_cost=&max_cost= on /treks/public/."""
 
     difficulty = dfilters.ChoiceFilter(choices=Trek.Difficulty.choices)
     status = dfilters.ChoiceFilter(choices=Trek.Status.choices)
+    state = dfilters.ChoiceFilter(choices=Trek.IndianState.choices)
+    min_cost = dfilters.NumberFilter(field_name="cost_estimate", lookup_expr="gte")
+    max_cost = dfilters.NumberFilter(field_name="cost_estimate", lookup_expr="lte")
 
     class Meta:
         model = Trek
-        fields = ("difficulty", "status")
+        fields = ("difficulty", "status", "state", "min_cost", "max_cost")

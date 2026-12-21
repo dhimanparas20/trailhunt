@@ -1,0 +1,78 @@
+# MST Treks — Backend (BE)
+
+Django 6 + DRF API for the trek portal. Hosts create treks, participants join,
+everyone's data stays encrypted where it matters. Postgres via compose, no caching
+(by design), DB-backed rate limiting, optional S3/CloudFront media.
+
+**Admin (super admin):** `http://localhost:8001/admin/` — including the platform
+analytics dashboard at `/admin/analytics/` and per-trek QR join codes.
+
+## Apps
+
+| App | What lives there |
+|---|---|
+| `core` | settings (`settings.py`, prod mode via `PROD_ENV`), DB throttling, Fernet crypto + keyed lookup hashes, presigned media URLs, permissions, analytics admin view |
+| `users` | custom email-login `User` (encrypted email + `email_hash` lookups), `UserProfile` (bio, avatar, encrypted phone/emergency), public `ProfileLink`, `HostReview` (host + trek reviews, images, replies) |
+| `treks` | `Trek` (state/dates/seats/cost/status/listed), `TrekMember` (HOST/PARTICIPANT), `JoinRequest` (pending/waitlisted/approved/rejected + notes), `TrekLink`, `Announcement` |
+| `itinerary` | day-by-day plan + uploaded `.md`/`.pdf` files (authenticated download) |
+| `checklists` | shared items with carry assignments, per-person packing items, tick completions |
+| `qa` | questions + threaded replies (host answers highlighted) |
+| `expenses` | equal/weights/exact splits, balances, fewest-transfer settlement, CSV export |
+
+## Everyday commands (WSL)
+
+```bash
+cd /mnt/d/0Coding/mst-treks
+
+# Live stack
+docker compose up -d --build          # be + fe + postgres
+docker compose logs -f be             # /ping/ spam is filtered; failures still show
+
+# Django (inside the BE container — entry point always runs migrate on boot)
+docker compose exec be python manage.py shell          # IPython: rich, autoreload,
+                                                       # persistent history, cls(),
+                                                       # drop_treks(yes=True), wipe_trek(...)
+docker compose exec be python manage.py seed_treks --clear
+docker compose exec be python manage.py createsuperuser
+
+# Host-side (uv)
+cd backend && uv sync
+DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test   # 66 tests
+uv run ruff check .
+```
+
+## Demo logins (after `seed_treks`)
+
+Password `msttreks123` — super admin `admin@mst-treks.local`, host
+`paras@example.com`, participants `rahul@` / `meera@` / `arjun@example.com`.
+
+## API in one page
+
+- Swagger: `http://localhost:8001/api/docs/` · ReDoc: `/api/redoc/` · health: `/ping/`
+- Auth: `POST /api/v1/auth/register/`, `POST /api/v1/auth/google/` (ID token),
+  `POST /api/token/` + `refresh/` (JWT 15 min access, 7 day refresh, rotation + blacklist)
+- Every list returns `{items, page, page_size, total, pages, next, previous}`;
+  `?q=` search, `?sort=-created_at,title`, django-filter fields, `page_size` max 100.
+- Errors are `{message, errors}`.
+- Full endpoint table: `AGENTS.md` § Endpoints.
+
+## Environment
+
+Copy `.env.sample` → `.env` (gitignored). Highlights:
+
+| Var | Meaning |
+|---|---|
+| `PROD_ENV` | `true` → secure cookies/HSTS, manifest statics, JSON logs, required secrets |
+| `DJANGO_USE_S3` + `AWS_*` | serve static+media from S3/CloudFront; presigned URLs until the CloudFront domain is live |
+| `DATA_ENCRYPTION_KEY` / `EMAIL_HASH_KEY` | Fernet key + HMAC secret (empty in dev = derived fallback; prod refuses to start) |
+| `GOOGLE_CLIENT_ID` | enables Google sign-in (same value in `frontend/.env`) |
+| `POSTGRES_*` | shared with the compose postgres service |
+
+## Security model (short version)
+
+Emails, phones, emergency contacts and public link values are **encrypted at rest**
+(Fernet); uniqueness/lookups go through keyed SHA-256 hashes. Passwords use Django's
+salted PBKDF2. Member-facing serializers never expose other users' private data.
+Review images (and any our-bucket media) are served through short-lived **signed
+URLs** when S3 is on. Rate limits live in Postgres (no Redis in this project) with
+hashed identifiers. See `AGENTS.md` for the full rules.

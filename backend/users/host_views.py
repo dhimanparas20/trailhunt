@@ -223,12 +223,93 @@ def create_review(request, host_id: int):
     )
 
 
+def _can_review_trek(user: User, trek: Trek) -> bool:
+    """True when ``user`` is a participant (not the host) of ``trek``."""
+    return TrekMember.objects.filter(
+        user=user, trek=trek, role=TrekMember.Role.PARTICIPANT
+    ).exists()
+
+
+@api_view(["GET", "POST"])
+@permission_classes([permissions.AllowAny])
+def trek_reviews(request, slug: str):
+    """GET /api/v1/treks/{slug}/reviews/ — public list.
+
+    POST — participants only: rate the trek (stars + comment + photos).
+    """
+    trek = get_object_or_404(Trek, slug=slug)
+    if request.method == "GET":
+        reviews = (
+            HostReview.objects.filter(trek=trek)
+            .select_related("author", "author__profile")
+            .prefetch_related("images")[:20]
+        )
+        return Response(
+            {
+                "items": HostReviewSerializer(reviews, many=True).data,
+                "page": 1,
+                "page_size": 20,
+                "total": HostReview.objects.filter(trek=trek).count(),
+                "pages": 1,
+                "next": None,
+                "previous": None,
+            }
+        )
+
+    caller = request.user
+    if not caller.is_authenticated:
+        raise exceptions.NotAuthenticated("Sign in to review this trek.")
+    if not _can_review_trek(caller, trek):
+        raise exceptions.PermissionDenied("Only participants of this trek can review it.")
+
+    try:
+        rating = int(request.data.get("rating", "0"))
+    except (TypeError, ValueError):
+        raise exceptions.ValidationError({"rating": "Rating must be 1-5."}) from None
+    if not 1 <= rating <= 5:
+        raise exceptions.ValidationError({"rating": "Rating must be 1-5."})
+
+    review, created = HostReview.objects.update_or_create(
+        trek=trek,
+        author=caller,
+        defaults={
+            "rating": rating,
+            "comment": (request.data.get("comment") or "").strip(),
+            "is_anonymous": str(request.data.get("is_anonymous", "")).lower() in ("true", "1"),
+        },
+    )
+    if not created:
+        review.images.all().delete()
+    for image in request.FILES.getlist("images")[:MAX_REVIEW_IMAGES]:
+        if image.size > MAX_IMAGE_MB * 1024 * 1024:
+            raise exceptions.ValidationError({"images": f"Each image must be under {MAX_IMAGE_MB} MB."})
+        HostReviewImage.objects.create(review=review, image=image)
+
+    logger.info("Trek review for slug=%s by user_id=%s rating=%s", slug, caller.pk, rating)
+    return Response(
+        HostReviewSerializer(review).data,
+        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+    )
+
+
 @api_view(["POST"])
 def reply_to_review(request, review_id: int):
-    """POST /api/v1/reviews/<id>/reply/ — the host replies once."""
-    review = get_object_or_404(HostReview.objects.select_related("host"), pk=review_id)
-    if review.host.pk != request.user.pk:
-        raise exceptions.PermissionDenied("Only the reviewed host can reply.")
+    """POST /api/v1/reviews/<id>/reply/ — the reviewed side replies once.
+
+    Host reviews: the reviewed host. Trek reviews: the trek's host.
+    """
+    review = get_object_or_404(HostReview.objects.select_related("host", "trek"), pk=review_id)
+    if review.host is not None:
+        if review.host.pk != request.user.pk:
+            raise exceptions.PermissionDenied("Only the reviewed host can reply.")
+    elif review.trek is not None:
+        is_trek_host = TrekMember.objects.filter(
+            trek=review.trek, user=request.user, role=TrekMember.Role.HOST
+        ).exists()
+        if not (is_trek_host or request.user.is_superuser):
+            raise exceptions.PermissionDenied("Only the trek's host can reply.")
+    else:
+        raise exceptions.NotFound("Review not found.")
     if review.host_reply:
         raise exceptions.ValidationError("This review already has a reply.")
     reply = (request.data.get("reply") or "").strip()

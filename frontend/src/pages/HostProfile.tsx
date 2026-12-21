@@ -23,7 +23,7 @@ import { useToast } from "../components/Toast";
 import { ApiError } from "../api/client";
 import { formatDate } from "../lib/format";
 import { TrekCard } from "./Landing";
-import { Avatar, Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton, Textarea } from "../components/ui";
+import { Avatar, Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton, StarRow, Textarea } from "../components/ui";
 
 const LINK_META: Record<HostLinkKind, { label: string; icon: React.ReactNode; href: (value: string) => string }> = {
   WEBSITE: { label: "Website", icon: <Globe size={17} />, href: (v) => (v.startsWith("http") ? v : `https://${v}`) },
@@ -36,20 +36,7 @@ const LINK_META: Record<HostLinkKind, { label: string; icon: React.ReactNode; hr
   OTHER: { label: "Link", icon: <Globe size={17} />, href: (v) => (v.startsWith("http") ? v : `https://${v}`) },
 };
 
-export function StarRow({ rating, size = 15 }: { rating: number; size?: number }) {
-  return (
-    <span className="inline-flex items-center gap-0.5" aria-label={`${rating} out of 5 stars`}>
-      {[1, 2, 3, 4, 5].map((slot) => (
-        <Star
-          key={slot}
-          size={size}
-          weight={slot <= rating ? "fill" : "regular"}
-          className={slot <= rating ? "text-warn" : "text-muted"}
-        />
-      ))}
-    </span>
-  );
-}
+// StarRow now lives in components/ui.tsx (shared with the trek review UI).
 
 function ReviewForm({ hostId, onDone }: { hostId: number; onDone: () => void }) {
   const toast = useToast();

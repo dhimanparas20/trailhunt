@@ -1,6 +1,7 @@
 /** Browse public treks: filters, search and sort live in the query string. */
 
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { MagnifyingGlass, SlidersHorizontal } from "@phosphor-icons/react";
 
@@ -10,18 +11,65 @@ import { EmptyState, Input, Pagination, Select, Skeleton } from "../components/u
 
 const DEFAULT_SORT = "start_date";
 
+const INDIAN_STATES = [
+  "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
+  "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
+  "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
+  "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh",
+  "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
+  "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh",
+  "Lakshadweep", "Puducherry",
+];
+
+/** Budget presets → min_cost / max_cost params. */
+const BUDGETS: { key: string; label: string; min?: string; max?: string }[] = [
+  { key: "", label: "Any budget" },
+  { key: "under-2500", label: "Under ₹2.5k", max: "2500" },
+  { key: "2500-5000", label: "₹2.5k – ₹5k", min: "2500", max: "5000" },
+  { key: "5000-10000", label: "₹5k – ₹10k", min: "5000", max: "10000" },
+  { key: "10000-plus", label: "₹10k +", min: "10000" },
+];
+
 export function Browse() {
   const [params, setParams] = useSearchParams();
 
   const q = params.get("q") ?? "";
   const difficulty = params.get("difficulty") ?? "";
   const status = params.get("status") ?? "";
+  const state = params.get("state") ?? "";
+  const budget = params.get("budget") ?? "";
   const sort = params.get("sort") ?? DEFAULT_SORT;
   const page = Number(params.get("page") ?? "1");
 
+  const budgetPreset = BUDGETS.find((option) => option.key === budget);
+
+  // Debounce the free-text search (also matches host display names server-side).
+  const [searchInput, setSearchInput] = useState(q);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (searchInput === q) return;
+      const next = new URLSearchParams(params);
+      if (searchInput) next.set("q", searchInput);
+      else next.delete("q");
+      next.delete("page");
+      setParams(next, { replace: true });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, params, q, setParams]);
+
   const { data, isLoading } = useQuery({
-    queryKey: ["public-treks", q, difficulty, status, sort, page],
-    queryFn: () => api.listPublicTreks({ q, difficulty, status, sort, page }),
+    queryKey: ["public-treks", q, difficulty, status, state, budget, sort, page],
+    queryFn: () =>
+      api.listPublicTreks({
+        q,
+        difficulty,
+        status,
+        state,
+        min_cost: budgetPreset?.min,
+        max_cost: budgetPreset?.max,
+        sort,
+        page,
+      }),
   });
 
   const update = (patch: Record<string, string>) => {
@@ -38,34 +86,71 @@ export function Browse() {
     <div className="flex flex-col gap-6">
       <header>
         <h1 className="text-2xl font-bold tracking-tight text-ink">Browse treks</h1>
-        <p className="mt-1 text-sm text-ink-2">Publicly listed treks from the community. Join links open more.</p>
+        <p className="mt-1 text-sm text-ink-2">
+          Publicly listed treks from the community — search titles, regions or host names. Join links open more.
+        </p>
       </header>
 
       <form
-        className="glass flex flex-col gap-3 rounded-2xl border border-line p-4 sm:flex-row sm:items-end"
+        className="glass grid grid-cols-2 gap-3 rounded-2xl border border-line p-4 sm:flex sm:flex-wrap sm:items-end"
         onSubmit={(event) => event.preventDefault()}
       >
         <Input
           label="Search"
           icon={<MagnifyingGlass size={16} />}
-          placeholder="Title, region, description…"
-          value={q}
-          onChange={(event) => update({ q: event.target.value })}
-          className="flex-1"
+          placeholder="Trek, region or host name…"
+          value={searchInput}
+          onChange={(event) => setSearchInput(event.target.value)}
+          className="col-span-2 sm:flex-1"
         />
-        <Select label="Difficulty" value={difficulty} onChange={(event) => update({ difficulty: event.target.value })} className="sm:w-40">
+        <Select
+          label="Difficulty"
+          value={difficulty}
+          onChange={(event) => update({ difficulty: event.target.value })}
+          className="sm:w-36"
+        >
           <option value="">Any</option>
           <option value="EASY">Easy</option>
           <option value="MODERATE">Moderate</option>
           <option value="HARD">Hard</option>
           <option value="EXTREME">Extreme</option>
         </Select>
-        <Select label="Status" value={status} onChange={(event) => update({ status: event.target.value })} className="sm:w-40">
+        <Select
+          label="Status"
+          value={status}
+          onChange={(event) => update({ status: event.target.value })}
+          className="sm:w-36"
+        >
           <option value="">Any</option>
           <option value="PLANNING">Planning</option>
           <option value="CONFIRMED">Confirmed</option>
           <option value="ONGOING">Ongoing</option>
           <option value="COMPLETED">Completed</option>
+        </Select>
+        <Select
+          label="State"
+          value={state}
+          onChange={(event) => update({ state: event.target.value })}
+          className="col-span-2 sm:w-52"
+        >
+          <option value="">All states & UTs</option>
+          {INDIAN_STATES.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </Select>
+        <Select
+          label="Budget"
+          value={budget}
+          onChange={(event) => update({ budget: event.target.value })}
+          className="col-span-2 sm:w-40"
+        >
+          {BUDGETS.map((option) => (
+            <option key={option.key || "any"} value={option.key}>
+              {option.label}
+            </option>
+          ))}
         </Select>
         <Select
           label={
@@ -75,7 +160,7 @@ export function Browse() {
           }
           value={sort}
           onChange={(event) => update({ sort: event.target.value })}
-          className="sm:w-44"
+          className="col-span-2 sm:w-40"
         >
           <option value="start_date">Start date</option>
           <option value="-created_at">Newest first</option>
@@ -86,7 +171,7 @@ export function Browse() {
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2, 3, 4, 5].map((key) => (
-            <Skeleton key={key} className="h-56" />
+            <Skeleton key={key} className="h-72" />
           ))}
         </div>
       ) : (data?.items.length ?? 0) === 0 ? (

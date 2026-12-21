@@ -31,6 +31,8 @@ class TrekPublicSerializer(serializers.ModelSerializer):
     member_count = serializers.SerializerMethodField()
     spots_left = serializers.SerializerMethodField()
     cover_image_url = serializers.SerializerMethodField()
+    avg_rating = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Trek
@@ -39,6 +41,7 @@ class TrekPublicSerializer(serializers.ModelSerializer):
             "title",
             "description",
             "location",
+            "state",
             "start_date",
             "end_date",
             "difficulty",
@@ -51,6 +54,8 @@ class TrekPublicSerializer(serializers.ModelSerializer):
             "host_avatar",
             "member_count",
             "spots_left",
+            "avg_rating",
+            "review_count",
         )
 
     def get_host_avatar(self, obj) -> str | None:
@@ -65,6 +70,19 @@ class TrekPublicSerializer(serializers.ModelSerializer):
 
     def get_cover_image_url(self, obj) -> str | None:
         return obj.cover_image_url
+
+    def get_avg_rating(self, obj) -> str | None:
+        # Prefer the annotated aggregate on list querysets.
+        value = getattr(obj, "avg_rating_ann", None)
+        if value is not None:
+            return f"{value:.1f}"
+        reviews = obj.reviews.all()
+        if not reviews:
+            return None
+        return f"{sum(review.rating for review in reviews) / len(reviews):.1f}"
+
+    def get_review_count(self, obj) -> int:
+        return obj.review_count_ann if hasattr(obj, "review_count_ann") else obj.reviews.count()
 
 
 class TrekDetailSerializer(TrekPublicSerializer):
@@ -140,6 +158,7 @@ class TrekWriteSerializer(serializers.ModelSerializer):
             "title",
             "description",
             "location",
+            "state",
             "meeting_point",
             "start_date",
             "end_date",

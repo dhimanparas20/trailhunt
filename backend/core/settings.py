@@ -396,3 +396,15 @@ LOGGING = {
     },
     "root": {"handlers": ["console"], "level": env_str("LOG_LEVEL", "INFO")},
 }
+
+# Silence successful /ping/ healthchecks in gunicorn's access log. The dev
+# compose path starts gunicorn with CLI flags (it never loads
+# core/gunicorn.conf.py), so attach the filter here — settings import in
+# every worker — as well as in the conf file for the production path.
+import logging as _logging  # noqa: E402
+
+from core.logging_filters import SkipPingAccessFilter  # noqa: E402
+
+_gunicorn_access_logger = _logging.getLogger("gunicorn.access")
+if not any(isinstance(f, SkipPingAccessFilter) for f in _gunicorn_access_logger.filters):
+    _gunicorn_access_logger.addFilter(SkipPingAccessFilter())

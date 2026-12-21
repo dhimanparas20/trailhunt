@@ -90,6 +90,11 @@ export function TrekCard({ trek }: { trek: api.TrekPublic }) {
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={STATUS_TONES[trek.status] ?? "muted"}>{trek.status}</Badge>
             {trek.cost_estimate ? <Badge tone="accent">{formatMoney(trek.cost_estimate, trek.currency)}</Badge> : null}
+            {trek.avg_rating ? (
+              <Badge tone="warn">
+                ★ {trek.avg_rating} ({trek.review_count})
+              </Badge>
+            ) : null}
             {trek.spots_left !== null && trek.spots_left > 0 ? (
               <Badge tone="info">{trek.spots_left} spots</Badge>
             ) : null}

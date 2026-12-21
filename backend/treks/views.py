@@ -19,7 +19,7 @@ Endpoint map (all under /api/v1/):
 
 import logging
 
-from django.db.models import Count
+from django.db.models import Avg, Count
 from django.db.models import Q as ModelsQ
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
@@ -72,7 +72,8 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, SafeOrderingFilter, SafeSearchFilter]
     filterset_class = PublicTrekFilter
-    search_fields = ("title", "location", "description")
+    # q= searches title, location, description AND the host's display name.
+    search_fields = ("title", "location", "description", "created_by__profile__display_name")
     ordering_fields = ("start_date", "created_at", "title")
 
     def get_queryset(self):
@@ -80,7 +81,10 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
             Trek.objects.filter(is_listed=True)
             .exclude(status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED])
             .select_related("created_by", "created_by__profile")
-            .annotate(member_count_ann=Count("members"))
+            # distinct=True: multiple reverse joins would inflate plain Count.
+            .annotate(member_count_ann=Count("members", distinct=True))
+            .annotate(avg_rating_ann=Avg("reviews__rating"))
+            .annotate(review_count_ann=Count("reviews", distinct=True))
         )
 
 
@@ -296,11 +300,12 @@ class MeTreksView(ListAPIView):
             TrekMember.objects.filter(user=self.request.user)
             .select_related("trek", "trek__created_by", "trek__created_by__profile")
             .annotate(
-                member_count_ann=Count("trek__members"),
+                member_count_ann=Count("trek__members", distinct=True),
                 # Open join requests for this trek (pending + waitlisted), so
                 # hosts see a badge on their dashboards.
                 open_requests=Count(
                     "trek__join_requests",
+                    distinct=True,
                     filter=ModelsQ(trek__join_requests__status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED]),
                 ),
             )

@@ -90,6 +90,7 @@ export interface TrekPublic {
   title: string;
   description: string;
   location: string;
+  state: string;
   start_date: string | null;
   end_date: string | null;
   difficulty: "EASY" | "MODERATE" | "HARD" | "EXTREME";
@@ -102,6 +103,8 @@ export interface TrekPublic {
   host_avatar: string | null;
   member_count: number;
   spots_left: number | null;
+  avg_rating: string | null;
+  review_count: number;
 }
 
 export interface TrekLink {
@@ -134,6 +137,9 @@ export interface MyTrek {
 export function listPublicTreks(params: {
   difficulty?: string;
   status?: string;
+  state?: string;
+  min_cost?: string;
+  max_cost?: string;
   q?: string;
   sort?: string;
   page?: number;
@@ -157,6 +163,7 @@ export interface TrekWrite {
   title: string;
   description?: string;
   location?: string;
+  state?: string;
   meeting_point?: string;
   start_date?: string | null;
   end_date?: string | null;

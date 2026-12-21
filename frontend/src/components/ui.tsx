@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
-import { CaretLeft, CaretRight } from "@phosphor-icons/react";
+import { CaretLeft, CaretRight, Star as StarIcon } from "@phosphor-icons/react";
 
 /* --------------------------------- Button -------------------------------- */
 
@@ -183,6 +183,21 @@ export const DIFFICULTY_TONES: Record<string, BadgeTone> = {
 };
 
 /* ---------------------------------- Stat ---------------------------------- */
+
+export function StarRow({ rating, size = 15 }: { rating: number; size?: number }) {
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-label={`${rating} out of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((slot) => (
+        <StarIcon
+          key={slot}
+          size={size}
+          weight={slot <= rating ? "fill" : "regular"}
+          className={slot <= rating ? "text-warn" : "text-muted"}
+        />
+      ))}
+    </span>
+  );
+}
 
 export function Stat({ label, value, icon }: { label: string; value: string | number; icon?: ReactNode }) {
   return (

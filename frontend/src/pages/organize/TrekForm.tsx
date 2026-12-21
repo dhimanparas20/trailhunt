@@ -14,6 +14,7 @@ const EMPTY = {
   title: "",
   description: "",
   location: "",
+  state: "",
   meeting_point: "",
   start_date: "",
   end_date: "",
@@ -48,6 +49,7 @@ export function TrekForm() {
       title: trek.title,
       description: trek.description,
       location: trek.location,
+      state: trek.state ?? "",
       meeting_point: trek.meeting_point,
       start_date: trek.start_date ?? "",
       end_date: trek.end_date ?? "",
@@ -67,6 +69,7 @@ export function TrekForm() {
         title: form.title.trim(),
         description: form.description.trim(),
         location: form.location.trim(),
+        state: form.state,
         meeting_point: form.meeting_point.trim(),
         start_date: form.start_date || null,
         end_date: form.end_date || null,
@@ -121,6 +124,22 @@ export function TrekForm() {
         />
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Location / region" placeholder="Uttarkashi, Uttarakhand" value={form.location} onChange={set("location")} />
+          <Select label="State / UT" value={form.state} onChange={set("state")}>
+            <option value="">Not set</option>
+            {[
+              "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
+              "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
+              "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
+              "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh",
+              "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
+              "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh",
+              "Lakshadweep", "Puducherry",
+            ].map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </Select>
           <Input label="Meeting point" placeholder="Dehradun station, 6 AM" value={form.meeting_point} onChange={set("meeting_point")} />
           <Input label="Start date" type="date" value={form.start_date} onChange={set("start_date")} />
           <Input label="End date" type="date" value={form.end_date} onChange={set("end_date")} />

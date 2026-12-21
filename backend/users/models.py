@@ -137,12 +137,18 @@ class ProfileLink(models.Model):
 
 
 class HostReview(models.Model):
-    """A participant's star review of a host, with an optional host reply."""
+    """A participant's star review — of a host or of a trek.
 
-    host = models.ForeignKey(User, on_delete=models.CASCADE, related_name="host_reviews_received")
+    Exactly one of ``host`` / ``trek`` is set (constraint below). One review
+    per author per target; the reviewed side may reply once.
+    """
+
+    host = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="host_reviews_received", null=True, blank=True
+    )
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name="host_reviews_written")
     trek = models.ForeignKey(
-        "treks.Trek", on_delete=models.SET_NULL, null=True, blank=True, related_name="host_reviews"
+        "treks.Trek", on_delete=models.CASCADE, related_name="reviews", null=True, blank=True
     )
     rating = models.PositiveSmallIntegerField()
     comment = models.TextField(blank=True)
@@ -154,17 +160,32 @@ class HostReview(models.Model):
     class Meta:
         ordering = ("-created_at",)
         constraints = [
-            models.UniqueConstraint(fields=("host", "author"), name="one_review_per_host_per_author"),
+            models.UniqueConstraint(
+                fields=("host", "author"),
+                condition=models.Q(host__isnull=False),
+                name="one_review_per_host_per_author",
+            ),
+            models.UniqueConstraint(
+                fields=("trek", "author"),
+                condition=models.Q(trek__isnull=False),
+                name="one_review_per_trek_per_author",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(host__isnull=False) & models.Q(trek__isnull=True))
+                | (models.Q(host__isnull=True) & models.Q(trek__isnull=False)),
+                name="review_targets_exactly_one_side",
+            ),
             models.CheckConstraint(
                 condition=models.Q(rating__gte=1) & models.Q(rating__lte=5),
                 name="review_rating_between_1_and_5",
             ),
         ]
-        verbose_name = "host review"
-        verbose_name_plural = "host reviews"
+        verbose_name = "review"
+        verbose_name_plural = "reviews"
 
     def __str__(self) -> str:
-        return f"{self.rating}★ for {self.host.display_name} by {self.author.display_name}"
+        target = self.host.display_name if self.host else (self.trek.title if self.trek else "?")
+        return f"{self.rating}★ for {target} by {self.author.display_name}"
 
 
 class HostReviewImage(models.Model):
