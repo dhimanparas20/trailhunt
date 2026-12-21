@@ -8,10 +8,15 @@ from .models import GeneralItem, PersonalItem
 
 
 class GeneralItemSerializer(serializers.ModelSerializer):
-    """Shared item; ``assigned_to`` is a trek member's user id."""
+    """Shared item; ``assigned_to`` is a trek member's USER id.
 
-    assigned_to = serializers.PrimaryKeyRelatedField(
-        queryset=TrekMember.objects.all(), required=False, allow_null=True
+    The FE member APIs speak user ids (``user_id`` on member rows), so this
+    serializer accepts a user id and resolves it to the TrekMember row of the
+    trek in the URL context.
+    """
+
+    assigned_to = serializers.IntegerField(
+        write_only=True, required=False, allow_null=True, min_value=1
     )
     assigned_to_user_id = serializers.IntegerField(source="assigned_to.user_id", read_only=True, default=None)
     assigned_to_name = serializers.CharField(source="assigned_to.user.display_name", read_only=True, default="")
@@ -34,14 +39,16 @@ class GeneralItemSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("id", "created_at", "assigned_to_user_id", "assigned_to_name", "done_by_name")
 
-    def validate_assigned_to(self, membership):
-        if membership is None:
-            return membership
+    def validate_assigned_to(self, user_id) -> int | None:
+        """Resolve a user id to this trek's TrekMember pk (or None)."""
+        if user_id is None:
+            return None
         trek_slug = self.context.get("trek_slug")
         if trek_slug is None and self.instance is not None:
             trek_slug = self.instance.trek.slug
-        if trek_slug is None or str(membership.trek.slug) != str(trek_slug):
-            raise serializers.ValidationError("Assigned member does not belong to this trek.")
+        membership = TrekMember.objects.filter(trek__slug=trek_slug, user_id=user_id).first()
+        if membership is None:
+            raise serializers.ValidationError("This user is not a member of this trek.")
         return membership
 
 

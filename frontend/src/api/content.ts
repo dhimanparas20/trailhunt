@@ -87,6 +87,7 @@ export interface GeneralItem {
   category: string;
   quantity: string;
   notes: string;
+  /** write-only on the API (user id of the assignee) */
   assigned_to: number | null;
   assigned_to_user_id: number | null;
   assigned_to_name: string;

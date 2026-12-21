@@ -1,6 +1,6 @@
 """Checklists tests: my checklist, toggles, grouping, host edits."""
 
-from core.test_helpers import APITestBase
+from core.test_helpers import APITestBase, make_user
 
 from .models import GeneralItem, ItemCompletion, PersonalItem
 
@@ -128,3 +128,29 @@ class GeneralItemTests(APITestBase):
         general = response.json()["general_items"]
         self.assertEqual(len(general), 1)
         self.assertEqual(general[0]["name"], "Tent")
+
+
+class SharedItemAssignmentTests(APITestBase):
+    def test_host_assigns_by_user_id(self):
+
+        membership = self.add_member(self.participant)
+        self.authenticate(self.host)
+        response = self.client.post(
+            f"/api/v1/treks/{self.trek.slug}/general-items/",
+            {"name": "Stove", "category": "GEAR", "quantity": "1", "assigned_to": self.participant.pk},
+        )
+        self.assertEqual(response.status_code, 201)
+        payload = response.json()
+        self.assertEqual(payload["assigned_to_name"], self.participant.display_name)
+        item = GeneralItem.objects.get(pk=payload["id"])
+        self.assertEqual(item.assigned_to, membership)
+
+    def test_assigning_non_member_rejected(self):
+        stranger = make_user("stranger@example.com")
+        self.authenticate(self.host)
+        response = self.client.post(
+            f"/api/v1/treks/{self.trek.slug}/general-items/",
+            {"name": "Ghost item", "category": "GEAR", "assigned_to": stranger.pk},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("assigned_to", str(response.json()))
