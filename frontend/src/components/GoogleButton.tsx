@@ -67,7 +67,7 @@ export function GoogleButton({ next = "/dashboard" }: { next?: string }) {
       });
 
       google.accounts.id.renderButton(buttonRef.current, {
-        theme: "outline",
+        theme: "filled_black",
         size: "large",
         shape: "pill",
         text: "continue_with",
@@ -90,7 +90,10 @@ export function GoogleButton({ next = "/dashboard" }: { next?: string }) {
       <div className="flex w-full items-center gap-3 text-[11px] tracking-wide text-muted uppercase">
         <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
       </div>
-      <div className="flex justify-center rounded-full bg-panel p-0.5" style={{ opacity: ready ? 1 : 0, transition: "opacity 200ms" }}>
+      <div
+        className="flex justify-center rounded-full border border-line bg-glass-2 p-0.5"
+        style={{ opacity: ready ? 1 : 0, transition: "opacity 200ms" }}
+      >
         <div ref={buttonRef} />
       </div>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
