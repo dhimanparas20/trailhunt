@@ -81,11 +81,38 @@ class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     display_name = models.CharField(max_length=120, blank=True, db_index=True)
     bio = models.TextField(blank=True)
-    # Admin-only (encrypted at rest, never in member-facing serializers).
+    avatar = models.ImageField(upload_to="avatars/", blank=True, null=True)
+
+    # Location (optional, public)
+    city = models.CharField(max_length=80, blank=True)
+    state = models.CharField(max_length=60, blank=True)
+
+    # Physical (optional, self-reported)
+    height_cm = models.PositiveIntegerField(null=True, blank=True)
+    weight_kg = models.PositiveIntegerField(null=True, blank=True)
+
+    # Trekking background
+    class Experience(models.TextChoices):
+        FIRST_TIMERS = "FIRST_TIMER", "First-timer"
+        BEGINNER = "BEGINNER", "Beginner (< 5 treks)"
+        INTERMEDIATE = "INTERMEDIATE", "Intermediate (5-15 treks)"
+        ADVANCED = "ADVANCED", "Advanced (15+ treks)"
+        EXPERT = "EXPERT", "Expert / guide-level"
+
+    trekking_experience = models.CharField(max_length=12, blank=True, choices=Experience.choices)
+
+    # Self-ratings (1-10, JSON: {"strength": 7, "endurance": 6, "altitude": 5})
+    fitness_ratings = models.JSONField(blank=True, default=dict)
+
+    # Safety / medical (encrypted at rest, host/admin-only)
+    allergies = EncryptedTextField(blank=True, default="")
+    medications = EncryptedTextField(blank=True, default="")
+    medical_notes = EncryptedTextField(blank=True, default="")
+
+    # Admin-only (encrypted at rest, never in member-facing serializers)
     phone = EncryptedTextField(blank=True, default="")
     emergency_contact = EncryptedTextField(blank=True, default="")
     blood_group = models.CharField(max_length=4, blank=True, choices=BloodGroup.choices)
-    avatar = models.ImageField(upload_to="avatars/", blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

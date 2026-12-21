@@ -12,6 +12,7 @@ class ItineraryDay(models.Model):
     date = models.DateField(null=True, blank=True)
     title = models.CharField(max_length=160)
     description = models.TextField(blank=True, help_text="Markdown")
+    image = models.ImageField(upload_to="itinerary/", blank=True, null=True)
     altitude_m = models.PositiveIntegerField(null=True, blank=True)
     distance_km = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
     stay = models.CharField(max_length=120, blank=True)

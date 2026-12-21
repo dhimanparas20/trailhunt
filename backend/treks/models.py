@@ -94,6 +94,9 @@ class Trek(models.Model):
     cost_estimate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     currency = models.CharField(max_length=3, default="INR")
     cover_image = models.ImageField(upload_to="treks/covers/", blank=True, null=True)
+    # Host analytics (fire-and-forget counters).
+    view_count = models.PositiveIntegerField(default=0, db_index=True)
+    share_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

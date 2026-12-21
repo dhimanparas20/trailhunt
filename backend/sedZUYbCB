@@ -1,0 +1,60 @@
+# TrailHunt — BE environment (local dev values; fill real secrets for prod).
+# PROD_ENV=true → secure cookies/HSTS, manifest statics, JSON logs,
+# mandatory secrets. Entry point always runs migrate on boot (idempotent).
+PROD_ENV=false
+
+# --- Django ---------------------------------------------------------------
+DJANGO_DEBUG=true
+# Change this for anything beyond local dev.
+DJANGO_SECRET_KEY=dev-only-secret-change-me-32-chars
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+FRONTEND_URL=http://localhost:3000
+CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+
+# --- Database (compose postgres reads the same POSTGRES_* values) ---------
+DJANGO_USE_EXTERNAL_DB=true
+POSTGRES_DB=trailhunt
+POSTGRES_USER=trailhunt
+POSTGRES_PASSWORD=trailhunt_dev_password
+POSTGRES_HOST=postgres
+POSTGRES_PORT=5432
+
+# --- Encryption (PII at rest: emails, phone, emergency contact) -------------
+# Empty in dev → deterministic fallback derived from SECRET_KEY (dev data only).
+# Prod (PROD_ENV=true) refuses to start without real keys.
+# DATA_ENCRYPTION_KEY: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+DATA_ENCRYPTION_KEY=erO3I-Tk8flVIkrfE2P4gGiZmNkrrLmK88oQihCuqek=
+# EMAIL_HASH_KEY: openssl rand -hex 32
+EMAIL_HASH_KEY=
+
+# --- Google OAuth (optional; enables the Google sign-in button) ----------
+# Web client ID from Google Cloud Console (Authorized JavaScript origin:
+# http://localhost:3000). Same value goes in frontend/.env as VITE_GOOGLE_CLIENT_ID.
+GOOGLE_CLIENT_ID=
+
+# --- S3 / CloudFront (optional; flips static + media to S3) ---------------
+# Fill AWS_* then set true — avatars, covers and plan files serve from S3
+# (or CloudFront once AWS_S3_CUSTOM_DOMAIN is set). Leave false locally.
+# Presigned URLs are used until the CloudFront domain is live.
+DJANGO_USE_S3=false
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+AWS_STORAGE_BUCKET_NAME=
+AWS_S3_REGION_NAME=ap-south-1
+AWS_LOCATION=trailhunt
+# CloudFront hostname WITHOUT https:// (empty until the distribution is live).
+AWS_S3_CUSTOM_DOMAIN=
+# true = private bucket + presigned URLs; auto-false when a CloudFront domain is set.
+AWS_QUERYSTRING_AUTH=
+AWS_S3_PRESIGN_EXPIRE_SECONDS=1800
+AWS_S3_PRESIGN_EXPIRE_SECONDS_DEBUG=604800
+
+# --- Logging ---------------------------------------------------------------
+# text for dev, json for production
+LOG_FORMAT=text
+LOG_LEVEL=INFO
+
+# --- Proxy -----------------------------------------------------------------
+# Trusted X-Forwarded-For hops (0 when the BE is directly exposed).
+TRUSTED_PROXY_COUNT=0

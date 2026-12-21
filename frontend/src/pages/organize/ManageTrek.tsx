@@ -4,7 +4,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   CalendarDots,
@@ -14,6 +14,7 @@ import {
   EyeSlash,
   FlagBanner,
   HandTap,
+  Image,
   Link as LinkIcon,
   Megaphone,
   PencilSimple,
@@ -40,6 +41,7 @@ import {
   SectionTitle,
   Select,
   Skeleton,
+  Spinner,
   Textarea,
 } from "../../components/ui";
 
@@ -204,6 +206,23 @@ export function ManageTrek() {
       {/* Tab panels */}
       {tab === "overview" ? (
         <div className="rise flex flex-col gap-6">
+          {/* Host analytics */}
+          <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
+            {[
+              { label: "Page views", value: data.view_count },
+              { label: "Shares", value: data.share_count },
+              { label: "Open requests", value: pending.length },
+              { label: "Participants", value: data.member_count },
+            ].map((stat) => (
+              <GlassCard key={stat.label} className="text-center">
+                <p className="tabular text-2xl font-bold text-ink">{stat.value}</p>
+                <p className="mt-1 text-[11px] font-semibold tracking-wide text-muted uppercase">
+                  {stat.label}
+                </p>
+              </GlassCard>
+            ))}
+          </div>
+
           {/* Join link */}
           <GlassCard className="flex flex-col gap-4">
             <SectionTitle icon={<LinkIcon size={20} />}>
@@ -232,6 +251,12 @@ export function ManageTrek() {
                     href={`https://wa.me/?text=${encodeURIComponent(`Join my trek: ${data.title}\n${data.join_url}`)}`}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => {
+                      void fetch(
+                        `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/api/v1/treks/public/${slug}/share/`,
+                        { method: "POST" },
+                      ).catch(() => null);
+                    }}
                   >
                     <Button variant="primary">
                       <WhatsappLogo size={16} weight="fill" /> Share
@@ -573,6 +598,9 @@ function ItineraryEditor({ slug, days, onChanged }: { slug: string; days: conten
   });
   const [editing, setEditing] = useState<number | null>(null);
   const [editBody, setEditBody] = useState("");
+  const [uploadingDay, setUploadingDay] = useState<number | null>(null);
+  const [dayImageTarget, setDayImageTarget] = useState<number | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   const create = useMutation({
     mutationFn: () =>
@@ -585,6 +613,7 @@ function ItineraryEditor({ slug, days, onChanged }: { slug: string; days: conten
         distance_km: draft.distance_km || null,
         date: null,
         notes: "",
+        image: null,
       }),
     onSuccess: () => {
       toast.success("Day added.");
@@ -603,6 +632,19 @@ function ItineraryEditor({ slug, days, onChanged }: { slug: string; days: conten
     },
   });
 
+  const uploadImage = useMutation({
+    mutationFn: ({ id, file }: { id: number; file: File }) => content.updateDay(slug, id, {}, file),
+    onSuccess: () => {
+      setUploadingDay(null);
+      toast.success("Day photo uploaded.");
+      onChanged();
+    },
+    onError: (error) => {
+      setUploadingDay(null);
+      toast.error(error instanceof ApiError ? error.message : "Could not upload the photo.");
+    },
+  });
+
   const remove = useMutation({
     mutationFn: (id: number) => content.deleteDay(slug, id),
     onSuccess: () => {
@@ -610,6 +652,20 @@ function ItineraryEditor({ slug, days, onChanged }: { slug: string; days: conten
       onChanged();
     },
   });
+
+  const handleImageSelect = (dayId: number, file: File | null) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Photo must be under 5 MB.");
+      return;
+    }
+    if (!/\.(png|jpe?g|webp)$/i.test(file.name)) {
+      toast.error("Only PNG, JPG, or WebP photos.");
+      return;
+    }
+    setUploadingDay(dayId);
+    uploadImage.mutate({ id: dayId, file });
+  };
 
   return (
     <section>
@@ -621,40 +677,79 @@ function ItineraryEditor({ slug, days, onChanged }: { slug: string; days: conten
           <p className="text-sm text-muted">No days yet — add the first one below.</p>
         ) : (
           days.map((day) => (
-            <div key={day.id} className="rounded-xl border border-line bg-glass-2 p-4">
-              <div className="flex items-center gap-3">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-accent/15 font-mono text-xs font-semibold text-accent">
-                  {day.day_number}
-                </span>
-                <p className="flex-1 font-semibold text-ink">{day.title}</p>
-                <Button variant="secondary" className="min-h-8 px-2.5" aria-label="Edit description" onClick={() => { setEditing(day.id); setEditBody(day.description); }}>
-                  <PencilSimple size={14} />
-                </Button>
-                <Button variant="danger" className="min-h-8 px-2.5" aria-label="Delete day" onClick={() => remove.mutate(day.id)}>
-                  <TrashSimple size={14} />
-                </Button>
-              </div>
-              <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] text-muted">
-                {day.altitude_m ? <span>⛰ {day.altitude_m.toLocaleString("en-IN")} m</span> : null}
-                {day.distance_km ? <span>→ {day.distance_km} km</span> : null}
-                {day.stay ? <span>🛏 {day.stay}</span> : null}
-              </div>
-              {editing === day.id ? (
-                <div className="mt-3 flex flex-col gap-2">
-                  <Textarea rows={4} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
-                  <div className="flex justify-end gap-2">
-                    <Button className="min-h-9" onClick={() => setEditing(null)}>Cancel</Button>
-                    <Button variant="primary" className="min-h-9" busy={update.isPending} onClick={() => update.mutate(day.id)}>Save</Button>
+            <div key={day.id} className="overflow-hidden rounded-xl border border-line bg-glass-2">
+              <div className="p-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex size-8 items-center justify-center rounded-lg bg-accent/15 font-mono text-xs font-semibold text-accent">
+                    {day.day_number}
+                  </span>
+                  <p className="flex-1 font-semibold text-ink">{day.title}</p>
+                  <button
+                    type="button"
+                    aria-label={`Upload photo for day ${day.day_number}`}
+                    onClick={() => {
+                      setDayImageTarget(day.id);
+                      imageInputRef.current?.click();
+                    }}
+                    className="press rounded-lg border border-line bg-glass-2 p-2 text-muted hover:text-accent"
+                  >
+                    <Image size={14} />
+                  </button>
+                  <Button variant="secondary" className="min-h-8 px-2.5" aria-label="Edit description" onClick={() => { setEditing(day.id); setEditBody(day.description); }}>
+                    <PencilSimple size={14} />
+                  </Button>
+                  <Button variant="danger" className="min-h-8 px-2.5" aria-label="Delete day" onClick={() => remove.mutate(day.id)}>
+                    <TrashSimple size={14} />
+                  </Button>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] text-muted">
+                  {day.altitude_m ? <span>⛰ {day.altitude_m.toLocaleString("en-IN")} m</span> : null}
+                  {day.distance_km ? <span>→ {day.distance_km} km</span> : null}
+                  {day.stay ? <span>🛏 {day.stay}</span> : null}
+                </div>
+                {editing === day.id ? (
+                  <div className="mt-3 flex flex-col gap-2">
+                    <Textarea rows={4} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
+                    <div className="flex justify-end gap-2">
+                      <Button className="min-h-9" onClick={() => setEditing(null)}>Cancel</Button>
+                      <Button variant="primary" className="min-h-9" busy={update.isPending} onClick={() => update.mutate(day.id)}>Save</Button>
+                    </div>
                   </div>
+                ) : (
+                  <div className="mt-2">
+                    {day.description ? <Markdown>{day.description}</Markdown> : <p className="text-sm text-muted">No description.</p>}
+                  </div>
+                )}
+              </div>
+              {day.image_url ? (
+                <img
+                  src={day.image_url}
+                  alt={`Day ${day.day_number}: ${day.title}`}
+                  loading="lazy"
+                  className="h-40 w-full object-cover"
+                />
+              ) : null}
+              {uploadingDay === day.id ? (
+                <div className="flex items-center justify-center gap-2 bg-glass-3 py-3 text-sm text-muted">
+                  <Spinner /> Uploading photo…
                 </div>
-              ) : (
-                <div className="mt-2">
-                  {day.description ? <Markdown>{day.description}</Markdown> : <p className="text-sm text-muted">No description.</p>}
-                </div>
-              )}
+              ) : null}
             </div>
           ))
         )}
+
+        {/* Hidden input for day image upload */}
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="hidden"
+          onChange={(event) => {
+            if (dayImageTarget !== null) {
+              handleImageSelect(dayImageTarget, event.target.files?.[0] ?? null);
+            }
+          }}
+        />
 
         <div className="grid gap-2 rounded-xl border border-dashed border-line p-4 sm:grid-cols-2">
           <Input label="Day #" type="number" min="1" value={draft.day_number} onChange={(event) => setDraft((current) => ({ ...current, day_number: event.target.value }))} />

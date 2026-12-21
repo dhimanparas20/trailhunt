@@ -11,6 +11,8 @@ export interface ItineraryDay {
   date: string | null;
   title: string;
   description: string;
+  image: File | null;
+  image_url: string | null;
   altitude_m: number | null;
   distance_km: string | null;
   stay: string;
@@ -31,11 +33,22 @@ export function listDays(slug: string) {
   return api<Page<ItineraryDay>>(`/api/v1/treks/${slug}/itinerary/days/?page_size=100`);
 }
 
-export function createDay(slug: string, day: Omit<ItineraryDay, "id">) {
-  return api<ItineraryDay>(`/api/v1/treks/${slug}/itinerary/days/`, { method: "POST", body: day });
+export function createDay(slug: string, day: Omit<ItineraryDay, "id" | "image_url">) {
+  return api<ItineraryDay>(`/api/v1/treks/${slug}/itinerary/days/`, { method: "POST", body: {
+    ...day,
+    image_url: undefined,
+  } });
 }
 
-export function updateDay(slug: string, id: number, day: Partial<Omit<ItineraryDay, "id">>) {
+export function updateDay(slug: string, id: number, day: Record<string, unknown>, imageFile?: File) {
+  if (imageFile) {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(day)) {
+      formData.append(key, value === null ? "" : String(value));
+    }
+    formData.append("image", imageFile);
+    return api<ItineraryDay>(`/api/v1/treks/${slug}/itinerary/days/${id}/`, { method: "PATCH", formData });
+  }
   return api<ItineraryDay>(`/api/v1/treks/${slug}/itinerary/days/${id}/`, { method: "PATCH", body: day });
 }
 

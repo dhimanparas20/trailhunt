@@ -82,6 +82,23 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
             return TrekPublicDetailSerializer
         return TrekPublicSerializer
 
+    def retrieve(self, request, *args, **kwargs):
+        """Public detail; fire-and-forget view count increment (host analytics)."""
+        trek = self.get_object()
+        from django.db.models import F
+
+        Trek.objects.filter(pk=trek.pk).update(view_count=F("view_count") + 1)
+        serializer = self.get_serializer(trek)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["post"], permission_classes=[permissions.AllowAny])
+    def share(self, request, slug=None):
+        """POST /treks/public/{slug}/share/ — increment the share counter."""
+        from django.db.models import F
+
+        Trek.objects.filter(slug=slug).update(share_count=F("share_count") + 1)
+        return Response({"shared": True}, status=status.HTTP_200_OK)
+
     def get_queryset(self):
         return (
             Trek.objects.filter(is_listed=True)

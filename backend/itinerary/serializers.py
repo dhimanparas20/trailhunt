@@ -8,6 +8,8 @@ MAX_FILE_MB = 10
 
 
 class ItineraryDaySerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+
     class Meta:
         model = ItineraryDay
         fields = (
@@ -16,12 +18,29 @@ class ItineraryDaySerializer(serializers.ModelSerializer):
             "date",
             "title",
             "description",
+            "image",
+            "image_url",
             "altitude_m",
             "distance_km",
             "stay",
             "notes",
         )
-        read_only_fields = ("id",)
+        read_only_fields = ("id", "image_url")
+
+    def get_image_url(self, obj) -> str | None:
+        if obj.image and obj.image.name:
+            return obj.image.url
+        return None
+
+    def validate_image(self, file):
+        if not file:
+            return file
+        if file.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError("Day images must be under 5 MB.")
+        lowered = (file.name or "").lower()
+        if not lowered.endswith((".png", ".jpg", ".jpeg", ".webp")):
+            raise serializers.ValidationError("Only PNG, JPG, or WebP images are supported.")
+        return file
 
     def validate_day_number(self, value):
         if value < 1:

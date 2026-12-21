@@ -1,8 +1,20 @@
-/** Profile: display name, bio, avatar, safety fields, public host links, theme. */
+/** Profile: identity, avatar, bio, location, fitness, safety, links, theme. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Desktop, Heartbeat, IdentificationCard, LinkSimple, MoonStars, Phone, Sun, Star, TrashSimple } from "@phosphor-icons/react";
+import {
+  Desktop,
+  FirstAid,
+  Heartbeat,
+  IdentificationCard,
+  LinkSimple,
+  MapPin,
+  MoonStars,
+  Phone,
+  Sun,
+  Star,
+  TrashSimple,
+} from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
@@ -11,6 +23,21 @@ import * as hostApi from "../api/host";
 import { ApiError } from "../api/client";
 import { applyTheme, getStoredTheme, type ThemeChoice } from "../lib/theme";
 import { Badge, Button, GlassCard, Input, SectionTitle, Select, Textarea, Avatar } from "../components/ui";
+
+const EXPERIENCE_OPTIONS = [
+  { value: "", label: "Not set" },
+  { value: "FIRST_TIMER", label: "First-timer" },
+  { value: "BEGINNER", label: "Beginner (< 5 treks)" },
+  { value: "INTERMEDIATE", label: "Intermediate (5-15 treks)" },
+  { value: "ADVANCED", label: "Advanced (15+ treks)" },
+  { value: "EXPERT", label: "Expert / guide-level" },
+];
+
+const RATINGS = [
+  { key: "strength", label: "Strength" },
+  { key: "endurance", label: "Endurance" },
+  { key: "altitude", label: "Altitude tolerance" },
+] as const;
 
 export function Profile() {
   const { user, refreshUser } = useAuth();
@@ -23,10 +50,21 @@ export function Profile() {
     last_name: user?.last_name ?? "",
     display_name: user?.profile.display_name ?? "",
     bio: user?.profile.bio ?? "",
+    city: user?.profile.city ?? "",
+    state: user?.profile.state ?? "",
+    height_cm: user?.profile.height_cm?.toString() ?? "",
+    weight_kg: user?.profile.weight_kg?.toString() ?? "",
+    trekking_experience: user?.profile.trekking_experience ?? "",
+    allergies: user?.profile.allergies ?? "",
+    medications: user?.profile.medications ?? "",
+    medical_notes: user?.profile.medical_notes ?? "",
     phone: user?.profile.phone ?? "",
     emergency_contact: user?.profile.emergency_contact ?? "",
     blood_group: user?.profile.blood_group ?? "",
   });
+  const [ratings, setRatings] = useState<Record<string, number>>(
+    (user?.profile.fitness_ratings as Record<string, number>) ?? {},
+  );
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => getStoredTheme());
 
@@ -63,9 +101,18 @@ export function Profile() {
       formData.append("last_name", form.last_name);
       formData.append("profile.display_name", form.display_name);
       formData.append("profile.bio", form.bio);
+      formData.append("profile.city", form.city);
+      formData.append("profile.state", form.state);
+      formData.append("profile.height_cm", form.height_cm);
+      formData.append("profile.weight_kg", form.weight_kg);
+      formData.append("profile.trekking_experience", form.trekking_experience);
+      formData.append("profile.allergies", form.allergies);
+      formData.append("profile.medications", form.medications);
+      formData.append("profile.medical_notes", form.medical_notes);
       formData.append("profile.phone", form.phone);
       formData.append("profile.emergency_contact", form.emergency_contact);
       formData.append("profile.blood_group", form.blood_group);
+      formData.append("profile.fitness_ratings", JSON.stringify(ratings));
       if (avatarFile) formData.append("profile.avatar", avatarFile);
       return api.updateMe({}, formData);
     },
@@ -76,6 +123,19 @@ export function Profile() {
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not save the profile."),
   });
 
+  const handleAvatarChange = (file: File | null) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Avatar must be under 5 MB.");
+      return;
+    }
+    if (!/\.(png|jpe?g|webp)$/i.test(file.name)) {
+      toast.error("Only PNG, JPG, or WebP avatars are supported.");
+      return;
+    }
+    setAvatarFile(file);
+  };
+
   if (!user) return null;
 
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
@@ -83,6 +143,7 @@ export function Profile() {
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
+      {/* Header + avatar */}
       <header className="flex items-center gap-4">
         <Avatar
           name={form.display_name || user.email}
@@ -97,18 +158,19 @@ export function Profile() {
             onClick={() => fileRef.current?.click()}
             className="press mt-2 rounded-lg border border-line bg-glass-2 px-3 py-1.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
           >
-            Change avatar
+            Change avatar (max 5 MB)
           </button>
           <input
             ref={fileRef}
             type="file"
             accept="image/png,image/jpeg,image/webp"
             className="hidden"
-            onChange={(event) => setAvatarFile(event.target.files?.[0] ?? null)}
+            onChange={(event) => handleAvatarChange(event.target.files?.[0] ?? null)}
           />
         </div>
       </header>
 
+      {/* Identity */}
       <GlassCard>
         <SectionTitle icon={<IdentificationCard size={20} />}>Trekker identity</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -117,7 +179,7 @@ export function Profile() {
         </div>
         <Input
           label="Display name"
-          hint="What other participants see on member lists."
+          hint="What other trekkers see on member lists."
           value={form.display_name}
           onChange={set("display_name")}
           className="mt-4"
@@ -125,10 +187,55 @@ export function Profile() {
         <Textarea label="Bio" rows={3} value={form.bio} onChange={set("bio")} className="mt-4" />
       </GlassCard>
 
+      {/* Location */}
       <GlassCard>
-        <SectionTitle icon={<Phone size={20} />}>Safety (organizers only)</SectionTitle>
+        <SectionTitle icon={<MapPin size={20} />}>Location</SectionTitle>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input label="City" placeholder="Dehradun" value={form.city} onChange={set("city")} />
+          <Input label="State" placeholder="Uttarakhand" value={form.state} onChange={set("state")} />
+        </div>
+      </GlassCard>
+
+      {/* Fitness & experience */}
+      <GlassCard>
+        <SectionTitle icon={<Star size={20} />}>Fitness & experience</SectionTitle>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input label="Height (cm)" type="number" min="100" max="250" value={form.height_cm} onChange={set("height_cm")} />
+          <Input label="Weight (kg)" type="number" min="30" max="200" value={form.weight_kg} onChange={set("weight_kg")} />
+          <Select label="Trekking experience" value={form.trekking_experience} onChange={set("trekking_experience")}>
+            {EXPERIENCE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="mt-4">
+          <p className="mb-2 text-[12.5px] font-semibold text-ink-2">Self-rating (1-10)</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {RATINGS.map(({ key, label }) => (
+              <div key={key} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-3 py-2.5">
+                <span className="flex-1 text-sm text-ink-2">{label}</span>
+                <input
+                  type="range"
+                  min="1"
+                  max="10"
+                  value={ratings[key] ?? 5}
+                  onChange={(event) => setRatings((current) => ({ ...current, [key]: Number(event.target.value) }))}
+                  className="w-20 accent-[#0d9488]"
+                />
+                <span className="tabular w-6 text-right text-sm font-bold text-accent">{ratings[key] ?? 5}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </GlassCard>
+
+      {/* Safety & medical */}
+      <GlassCard>
+        <SectionTitle icon={<FirstAid size={20} />}>Safety & medical (hosts only)</SectionTitle>
         <p className="-mt-2 mb-4 text-xs text-muted">
-          Encrypted at rest. Only the trek organizers (and the platform admin) can see these.
+          Encrypted at rest. Only the trek hosts (and the platform admin) can see these.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Phone" icon={<Phone size={16} />} value={form.phone} onChange={set("phone")} />
@@ -142,6 +249,28 @@ export function Profile() {
           </Select>
         </div>
         <Input
+          label="Allergies"
+          hint="Any food, medication, or environmental allergies."
+          value={form.allergies}
+          onChange={set("allergies")}
+          className="mt-4"
+        />
+        <Input
+          label="Medications"
+          hint="Regular medicines or things you carry on treks."
+          value={form.medications}
+          onChange={set("medications")}
+          className="mt-4"
+        />
+        <Textarea
+          label="Medical notes"
+          rows={2}
+          hint="Asthma, knee issues, anything the host should know on the trail."
+          value={form.medical_notes}
+          onChange={set("medical_notes")}
+          className="mt-4"
+        />
+        <Input
           label="Emergency contact"
           icon={<Heartbeat size={16} />}
           hint="Name + number of someone we can call if things go sideways."
@@ -151,6 +280,7 @@ export function Profile() {
         />
       </GlassCard>
 
+      {/* Theme */}
       <GlassCard>
         <SectionTitle icon={<Sun size={20} />}>
           <span className="text-lg">Appearance</span>
@@ -184,6 +314,7 @@ export function Profile() {
         </div>
       </GlassCard>
 
+      {/* Public host links */}
       <GlassCard>
         <SectionTitle icon={<LinkSimple size={20} />}>Public host links</SectionTitle>
         <p className="-mt-2 mb-4 text-xs text-muted">

@@ -190,6 +190,8 @@ class TrekDetailSerializer(TrekPublicSerializer):
             "my_role",
             "is_host",
             "counts",
+            "view_count",
+            "share_count",
         )
 
     def _viewer_is_host(self, obj) -> bool:

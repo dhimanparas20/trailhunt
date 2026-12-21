@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { AuthProvider } from "./auth/AuthContext";
 import { ToastProvider } from "./components/Toast";
+import { FeedbackButton } from "./components/Feedback";
 import { App } from "./App";
 import "./index.css";
 
@@ -26,6 +27,7 @@ createRoot(document.getElementById("root")!).render(
           <BrowserRouter>
             <App />
           </BrowserRouter>
+          <FeedbackButton />
         </ToastProvider>
       </AuthProvider>
     </QueryClientProvider>

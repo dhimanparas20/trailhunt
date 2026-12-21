@@ -24,14 +24,24 @@ def token_pair_for(user: User) -> dict:
 
 
 class ProfilePublicSerializer(serializers.ModelSerializer):
-    """Trekker-facing profile fields — no email, phone or emergency data."""
+    """Trekker-facing profile fields — no contact/medical data."""
 
     avatar_url = serializers.SerializerMethodField()
 
     class Meta:
         model = UserProfile
-        fields = ("display_name", "bio", "avatar_url")
-        read_only_fields = ("display_name", "bio", "avatar_url")
+        fields = (
+            "display_name",
+            "bio",
+            "avatar_url",
+            "city",
+            "state",
+            "height_cm",
+            "weight_kg",
+            "trekking_experience",
+            "fitness_ratings",
+        )
+        read_only_fields = fields
 
     def get_avatar_url(self, obj) -> str | None:
         return obj.avatar_url
@@ -47,17 +57,62 @@ class ProfilePrivateSerializer(serializers.ModelSerializer):
         fields = (
             "display_name",
             "bio",
+            "avatar",
+            "avatar_url",
+            "city",
+            "state",
+            "height_cm",
+            "weight_kg",
+            "trekking_experience",
+            "fitness_ratings",
+            # Encrypted safety/medical (host/admin-only visibility).
+            "allergies",
+            "medications",
+            "medical_notes",
             "phone",
             "emergency_contact",
             "blood_group",
-            "avatar",
-            "avatar_url",
         )
         read_only_fields = ("avatar_url",)
-        extra_kwargs = {"avatar": {"write_only": True, "required": False, "allow_null": True}}
+        extra_kwargs = {
+            "avatar": {
+                "write_only": True,
+                "required": False,
+                "allow_null": True,
+            },
+            "height_cm": {"required": False, "allow_null": True},
+            "weight_kg": {"required": False, "allow_null": True},
+        }
 
     def get_avatar_url(self, obj) -> str | None:
         return obj.avatar_url
+
+    def validate_avatar(self, file):
+        if not file:
+            return file
+        if file.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError("Avatar must be under 5 MB.")
+        lowered = (file.name or "").lower()
+        if not lowered.endswith((".png", ".jpg", ".jpeg", ".webp")):
+            raise serializers.ValidationError("Only PNG, JPG, or WebP avatars are supported.")
+        return file
+
+    def validate_fitness_ratings(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Ratings must be an object.")
+        allowed = {"strength", "endurance", "altitude"}
+        cleaned = {}
+        for key, score in value.items():
+            if key not in allowed:
+                continue
+            try:
+                score = int(score)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError(f"{key} must be a number 1-10.") from None
+            if not 1 <= score <= 10:
+                raise serializers.ValidationError(f"{key} must be between 1 and 10.")
+            cleaned[key] = score
+        return cleaned
 
 
 class RegisterSerializer(serializers.ModelSerializer):

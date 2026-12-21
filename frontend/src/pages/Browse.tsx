@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { MagnifyingGlass, SlidersHorizontal } from "@phosphor-icons/react";
+import { MagnifyingGlass, SlidersHorizontal, X } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
 import { TrekCard } from "./Landing";
@@ -167,6 +167,27 @@ export function Browse() {
           <option value="title">Title</option>
         </Select>
       </form>
+
+      {/* Active filter indicator + reset */}
+      {(q || difficulty || status || state || budget || sort !== DEFAULT_SORT) ? (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-muted">
+            {data?.total ?? 0} trek{(data?.total ?? 0) === 1 ? "" : "s"} found
+            {state ? ` in ${state}` : ""}
+            {budget ? ` · ${BUDGETS.find((b) => b.key === budget)?.label}` : ""}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchInput("");
+              setParams(new URLSearchParams(), { replace: true });
+            }}
+            className="press flex items-center gap-1.5 rounded-full border border-line bg-glass-2 px-4 py-2 text-[13px] font-semibold text-ink-2 hover:border-line-strong hover:text-ink"
+          >
+            <X size={14} /> Reset filters
+          </button>
+        </div>
+      ) : null}
 
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

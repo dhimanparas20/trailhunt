@@ -10,11 +10,20 @@ export type { Identity };
 export interface Profile {
   display_name: string;
   bio: string;
+  avatar: File | null;
+  avatar_url: string | null;
+  city: string;
+  state: string;
+  height_cm: number | null;
+  weight_kg: number | null;
+  trekking_experience: string;
+  fitness_ratings: Record<string, number>;
+  allergies: string;
+  medications: string;
+  medical_notes: string;
   phone: string;
   emergency_contact: string;
   blood_group: string;
-  avatar: File | null;
-  avatar_url: string | null;
 }
 
 export interface Me {
@@ -145,6 +154,8 @@ export interface TrekDetail extends TrekPublic {
   show_announcements: boolean;
   show_shared_items: boolean;
   show_personal_items: boolean;
+  view_count: number;
+  share_count: number;
   links: TrekLink[];
   join_code: string | null;
   join_url: string | null;

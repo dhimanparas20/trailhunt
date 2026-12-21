@@ -8,6 +8,7 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, Spec
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView, TokenVerifyView
 
 from core import analytics
+from core.feedback import submit_feedback
 from core.views import ping
 
 # Register /admin/analytics/ BEFORE the admin URL table is built below —
@@ -32,6 +33,8 @@ urlpatterns = [
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+    # Platform feedback (anonymous-friendly)
+    path("api/v1/feedback/", submit_feedback, name="feedback"),
 ]
 
 if settings.DEBUG:
