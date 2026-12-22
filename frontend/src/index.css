@@ -154,6 +154,19 @@
   }
 }
 
+@layer components {
+  /* Responsive grids written as "grid gap-4 sm:grid-cols-2 …" have NO
+     grid-template-columns below their first breakpoint, so the single
+     implicit track auto-sizes to the widest card's max-content — which blew
+     pages out to ~457px on phones (horizontal scroll, navbar looked short
+     once zoomed out). Default every .grid to one minmax(0,1fr) track;
+     any explicit grid-cols-* utility (base or responsive) lives in the
+     utilities layer and always wins over this components-layer rule. */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @layer utilities {
   /* Primary action, theme-aware: frosted white on dark, dark ink on light
      (shadcn both-mode pattern). */
