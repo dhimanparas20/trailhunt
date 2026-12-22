@@ -307,13 +307,21 @@ export interface TrekWrite {
   currency?: string;
 }
 
+/** Multipart body for a trek with a cover. Lists must go as JSON text:
+    `String(["a", "b"])` gives `a,b`, which the API rejects. */
+function trekFormData(payload: Partial<TrekWrite>, coverImage: File): FormData {
+  const formData = new FormData();
+  for (const [key, value] of Object.entries(payload)) {
+    if (Array.isArray(value)) formData.append(key, JSON.stringify(value));
+    else formData.append(key, value === null ? "" : String(value));
+  }
+  formData.append("cover_image", coverImage);
+  return formData;
+}
+
 export function createTrek(payload: TrekWrite, coverImage?: File | null) {
   if (coverImage) {
-    const formData = new FormData();
-    for (const [key, value] of Object.entries(payload)) {
-      formData.append(key, value === null ? "" : String(value));
-    }
-    formData.append("cover_image", coverImage);
+    const formData = trekFormData(payload, coverImage);
     return api<TrekDetail>("/api/v1/treks/", { method: "POST", formData });
   }
   return api<TrekDetail>("/api/v1/treks/", { method: "POST", body: payload });
@@ -321,11 +329,7 @@ export function createTrek(payload: TrekWrite, coverImage?: File | null) {
 
 export function updateTrek(slug: string, payload: Partial<TrekWrite>, coverImage?: File | null) {
   if (coverImage) {
-    const formData = new FormData();
-    for (const [key, value] of Object.entries(payload)) {
-      formData.append(key, value === null ? "" : String(value));
-    }
-    formData.append("cover_image", coverImage);
+    const formData = trekFormData(payload, coverImage);
     return api<TrekDetail>(`/api/v1/treks/${slug}/`, { method: "PATCH", formData });
   }
   return api<TrekDetail>(`/api/v1/treks/${slug}/`, { method: "PATCH", body: payload });

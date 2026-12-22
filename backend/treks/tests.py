@@ -844,3 +844,23 @@ class HighlightDownloadTests(APITestBase):
         self._set_public(True)
         self.highlight.image.storage.delete(self.highlight.image.name)
         self.assertEqual(self.client.get(self.public_url).status_code, 404)
+
+
+class TrekMultipartWriteTests(APITestBase):
+    """A trek with a cover is sent as multipart: lists arrive as JSON text."""
+
+    def _create(self, cost_includes):
+        self.authenticate(self.host)
+        return self.client.post(
+            "/api/v1/treks/",
+            {"title": "Cover Trip", "cost_includes": cost_includes},
+            format="multipart",
+        )
+
+    def test_cost_includes_as_json_text(self):
+        for sent, stored in (('["Travel", "Meals"]', ["Travel", "Meals"]), ("[]", [])):
+            with self.subTest(sent):
+                response = self._create(sent)
+                self.assertEqual(response.status_code, 201, response.content)
+                self.assertEqual(response.json()["cost_includes"], stored)
+
