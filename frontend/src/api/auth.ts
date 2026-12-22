@@ -197,7 +197,8 @@ export interface MyTrek {
 export function listPublicTreks(params: {
   difficulty?: string;
   status?: string;
-  state?: string;
+  /** One or many states — repeated ?state=… params. */
+  state?: string[];
   kind?: string;
   trip_type?: string;
   min_cost?: string;
@@ -209,7 +210,17 @@ export function listPublicTreks(params: {
   page?: number;
   page_size?: number;
 }) {
-  return api<Page<TrekPublic>>(`/api/v1/treks/public/${query(params)}`, { auth: false });
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const entry of value) if (entry) search.append(key, entry);
+    } else {
+      search.set(key, String(value));
+    }
+  }
+  const encoded = search.toString();
+  return api<Page<TrekPublic>>(`/api/v1/treks/public/${encoded ? `?${encoded}` : ""}`);
 }
 
 export function getPublicTrek(slug: string) {

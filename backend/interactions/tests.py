@@ -1,6 +1,30 @@
-"""Interactions tests: chat access gates for HELD/LEFT members."""
+"""Interactions tests: chat access gates for HELD/LEFT members + reactions."""
 
 from core.test_helpers import APITestBase
+
+from .models import DirectMessage, Reaction
+
+
+class ReactionEmojiTests(APITestBase):
+    def test_smile_and_party_emojis_toggle(self):
+        """The FE bar sends SMILE/PARTY — the react endpoint must accept them."""
+        self.add_member(self.participant)
+        message = DirectMessage.objects.create(
+            trek=self.trek, sender=self.host, recipient=self.participant, body="hello"
+        )
+        self.authenticate(self.participant)
+        for emoji in (Reaction.Emoji.SMILE, Reaction.Emoji.PARTY):
+            with self.subTest(emoji=emoji):
+                response = self.client.post(
+                    f"/api/v1/treks/{self.trek.slug}/react/",
+                    {"target": "message", "id": message.pk, "emoji": emoji},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(
+                    Reaction.objects.filter(
+                        user=self.participant, emoji=emoji, object_id=message.pk
+                    ).exists()
+                )
 
 
 class ChatAccessTests(APITestBase):

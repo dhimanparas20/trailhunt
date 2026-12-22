@@ -31,11 +31,36 @@ export type PushState = {
   supported: boolean;
   permission: NotificationPermission | "unsupported";
   subscribed: boolean;
+  /** iPhone/iPad Safari without a Home Screen install — push only works
+      from the installed app, so we guide the user there instead. */
+  iosNeedsInstall: boolean;
 };
 
+/** iOS / iPadOS detection (covers iPadOS 13+ masquerading as desktop Mac). */
+export function isIos(): boolean {
+  const ua = navigator.userAgent;
+  return (
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua))
+  );
+}
+
+/** True when running as an installed Home Screen app, not a browser tab. */
+export function isStandalone(): boolean {
+  return (
+    window.matchMedia?.("(display-mode: standalone)").matches === true ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
 export async function getPushState(): Promise<PushState> {
+  // iOS Safari tabs cannot do web push at all (iOS 16.4+ can, but only
+  // after the site is added to the Home Screen and launched from there).
+  if (isIos() && !isStandalone()) {
+    return { supported: false, permission: "unsupported", subscribed: false, iosNeedsInstall: true };
+  }
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    return { supported: false, permission: "unsupported", subscribed: false };
+    return { supported: false, permission: "unsupported", subscribed: false, iosNeedsInstall: false };
   }
   const registration = await navigator.serviceWorker.getRegistration();
   const existing = registration ? await registration.pushManager.getSubscription() : null;
@@ -43,6 +68,7 @@ export async function getPushState(): Promise<PushState> {
     supported: true,
     permission: Notification.permission,
     subscribed: Boolean(existing),
+    iosNeedsInstall: false,
   };
 }
 

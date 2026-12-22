@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { MagnifyingGlass, SlidersHorizontal, X } from "@phosphor-icons/react";
+import { MagnifyingGlass, CheckCircle, SlidersHorizontal, X } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
 import { TrekCard } from "./Landing";
@@ -47,7 +47,7 @@ export function Browse() {
   const difficulty = kind === "TREK" ? params.get("difficulty") ?? "" : "";
   const tripType = kind === "TRIP" ? params.get("trip_type") ?? "" : "";
   const status = params.get("status") ?? "";
-  const state = params.get("state") ?? "";
+  const states = params.getAll("state");
   const budget = params.get("budget") ?? "";
   const sort = params.get("sort") ?? DEFAULT_SORT;
   const page = Number(params.get("page") ?? "1");
@@ -72,7 +72,7 @@ export function Browse() {
   }, [searchInput, params, q, setParams]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["public-treks", q, kind, difficulty, tripType, status, state, budget, sort, page, showCompleted],
+    queryKey: ["public-treks", q, kind, difficulty, tripType, status, states, budget, sort, page, showCompleted],
     queryFn: () =>
       api.listPublicTreks({
         q,
@@ -80,7 +80,7 @@ export function Browse() {
         difficulty,
         trip_type: tripType,
         status,
-        state,
+        state: states,
         min_cost: budgetPreset?.min,
         max_cost: budgetPreset?.max,
         hide_completed: !showCompleted,
@@ -94,8 +94,17 @@ export function Browse() {
   const currentTotal = data?.total ?? null;
   // Any user-touched filter/search: switches the header wording.
   const filtersActive = Boolean(
-    q || kind || difficulty || tripType || status || state || budget || sort !== DEFAULT_SORT,
+    q || kind || difficulty || tripType || status || states.length > 0 || budget || sort !== DEFAULT_SORT,
   );
+
+  /** Replace the whole ?state=… set (checkbox multi-select). */
+  const setStates = (next: string[]) => {
+    const search = new URLSearchParams(params);
+    search.delete("state");
+    for (const name of next) search.append("state", name);
+    search.delete("page");
+    setParams(search, { replace: true });
+  };
 
   const update = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -192,7 +201,9 @@ export function Browse() {
             className="sm:w-44"
           >
             <option value="">Any</option>
-            {TRIP_TYPES.map((entry) => (
+            {/* "Other (write your own)" is a host-form write-in — hosts type
+                their own text there, so filtering for it finds nothing. */}
+            {TRIP_TYPES.filter((entry) => entry.value !== "Other").map((entry) => (
               <option key={entry.value} value={entry.value}>
                 {entry.label}
               </option>
@@ -211,19 +222,8 @@ export function Browse() {
           <option value="ONGOING">Ongoing</option>
           <option value="COMPLETED">Completed</option>
         </Select>
-        <Select
-          label="State"
-          value={state}
-          onChange={(event) => update({ state: event.target.value })}
-          className="col-span-2 sm:w-52"
-        >
-          <option value="">All states & UTs</option>
-          {INDIAN_STATES.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </Select>
+        {/* Multi-select states — checkbox panel (repeated ?state= params). */}
+        <StateFilter states={states} onChange={setStates} />
         <Select
           label="Budget"
           value={budget}
@@ -267,7 +267,11 @@ export function Browse() {
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-muted">
             {data?.total ?? 0} trip{(data?.total ?? 0) === 1 ? "" : "s"} found
-            {state ? ` in ${state}` : ""}
+            {states.length === 1
+              ? ` in ${states[0]}`
+              : states.length > 1
+                ? ` in ${states.length} states`
+                : ""}
             {budget ? ` · ${BUDGETS.find((b) => b.key === budget)?.label}` : ""}
           </p>
           <button
@@ -308,3 +312,113 @@ export function Browse() {
     </div>
   );
 }
+
+/* --------------------------- Multi-select states --------------------------- */
+
+/** Checkbox multi-select for states: button + searchable panel.
+    Selected states live in the URL as repeated ?state=… params. */
+function StateFilter({ states, onChange }: { states: string[]; onChange: (next: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const visible = INDIAN_STATES.filter((name) =>
+    name.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  const toggle = (name: string) => {
+    onChange(states.includes(name) ? states.filter((s) => s !== name) : [...states, name]);
+  };
+
+  const summary =
+    states.length === 0
+      ? "All states & UTs"
+      : states.length === 1
+        ? states[0]
+        : `${states.length} states selected`;
+
+  return (
+    <div className="col-span-2 relative sm:w-52">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((was) => !was)}
+        className="press flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-glass-2 px-3.5 py-2.5 text-left text-sm font-semibold text-ink hover:border-line-strong"
+      >
+        <span className="min-w-0 flex-1 truncate">
+          <span className="mb-0.5 block text-[11px] font-bold uppercase tracking-wide text-muted">State</span>
+          {summary}
+        </span>
+        {states.length > 0 ? (
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label="Clear state filter"
+            onClick={(event) => {
+              event.stopPropagation();
+              onChange([]);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.stopPropagation();
+                onChange([]);
+              }
+            }}
+            className="press flex size-6 shrink-0 items-center justify-center rounded-full border border-line text-muted hover:text-ink"
+          >
+            <X size={12} />
+          </span>
+        ) : null}
+      </button>
+
+      {open ? (
+        <>
+          {/* Click-away shield (panel is above it) */}
+          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} aria-hidden />
+          <div
+            role="listbox"
+            aria-multiselectable
+            className="glass absolute top-full left-0 z-30 mt-2 flex max-h-72 w-full min-w-64 flex-col gap-2 overflow-hidden rounded-2xl border border-line p-3 shadow-xl"
+          >
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search states…"
+              className="w-full rounded-xl border border-line bg-glass-2 px-3 py-2 text-sm text-ink outline-none focus:border-accent/50"
+            />
+            <div className="-mr-1 flex-1 overflow-y-auto pr-1">
+              {visible.length === 0 ? (
+                <p className="px-2 py-3 text-center text-sm text-muted">No state matches.</p>
+              ) : (
+                visible.map((name) => (
+                  <label
+                    key={name}
+                    className="press flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 text-sm text-ink-2 hover:bg-glass-2 hover:text-ink"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={states.includes(name)}
+                      onChange={() => toggle(name)}
+                      className="size-4 shrink-0 accent-[var(--color-accent)]"
+                    />
+                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    {states.includes(name) ? <CheckCircle size={15} className="shrink-0 text-accent" /> : null}
+                  </label>
+                ))
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="press rounded-xl border border-line bg-glass-2 px-3 py-2 text-[13px] font-semibold text-ink hover:border-line-strong"
+            >
+              Done{states.length > 0 ? ` (${states.length})` : ""}
+            </button>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+

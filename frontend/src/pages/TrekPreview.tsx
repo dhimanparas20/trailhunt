@@ -1,14 +1,15 @@
 /** Public trip preview: details + host-chosen sections + request-to-join + participant reviews. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarDots, MapPin, ShareNetwork, Star, Users, Warning } from "@phosphor-icons/react";
+import { ArrowLeft, BellSimpleRinging, CalendarDots, DownloadSimple, MapPin, ShareNetwork, Star, Users, Warning } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
 import * as reviewsApi from "../api/reviews";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
+import { enablePush, getPushState, type PushState } from "../lib/notifications";
 import { formatDateRange, formatDateTime, formatMoney, MONEY_SAFETY_NOTICE } from "../lib/format";
 import { setDocumentMeta } from "../lib/seo";
 import { ApiError } from "../api/client";
@@ -52,6 +53,16 @@ export function TrekPreview() {
     queryKey: ["public-trek", slug],
     queryFn: () => api.getPublicTrek(slug),
   });
+
+  // Member detail (signed in only) — my_role drives the "You're in" card
+  // so existing members never see a "Request to join" box again.
+  const detail = useQuery({
+    queryKey: ["trek", slug],
+    queryFn: () => api.getTrek(slug),
+    enabled: Boolean(user),
+    retry: false,
+  });
+  const myRole: string | null | undefined = detail.data?.my_role;
 
   // My open join request on this trek (drives the Withdraw button). Shares
   // the exact cache key with the Requests page so mutations invalidate both.
@@ -237,7 +248,13 @@ export function TrekPreview() {
         ))}
       </nav>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[2fr,1fr]">
+      {/* Sidebar boxes (host, links, join) live on the Overview tab only —
+          other sections get the full width. */}
+      <div
+        className={`grid items-start gap-6 ${
+          tab === "overview" ? "lg:grid-cols-[2fr,1fr]" : ""
+        }`}
+      >
         <div className="flex flex-col gap-6">
           {tab === "overview" ? (
             <>
@@ -294,10 +311,21 @@ export function TrekPreview() {
                         {highlight.caption}
                       </figcaption>
                     ) : null}
+                    {highlight.is_video ? null : (
+                      <button
+                        type="button"
+                        aria-label="Download this photo"
+                        title="Download"
+                        onClick={() => void downloadHighlight(highlight.image_url, highlight.id)}
+                        className="press absolute top-2 right-2 z-10 flex size-8 items-center justify-center rounded-full border border-line bg-black/45 text-white backdrop-blur-sm hover:border-line-strong hover:text-ink"
+                      >
+                        <DownloadSimple size={15} />
+                      </button>
+                    )}
                   </figure>
                 ))}
               </div>
-              <p className="mt-3 text-xs text-muted">Curated by the host. Members can download these from the trip workspace.</p>
+              <p className="mt-3 text-xs text-muted">Curated by the host — tap the ⤓ button on any photo to save it.</p>
             </GlassCard>
           ) : null}
 
@@ -363,97 +391,117 @@ export function TrekPreview() {
           {tab === "reviews" ? <TrekReviews slug={slug} /> : null}
         </div>
 
-        {/* Sidebar: host + join, always reachable */}
-        <div className="flex flex-col gap-4 lg:sticky lg:top-6">
-          {trek.links.length > 0 ? (
-            <GlassCard>
-              <SectionTitle>Links</SectionTitle>
-              <ul className="flex flex-col gap-2">
-                {trek.links.map((link) => (
-                  <li key={link.id}>
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm font-semibold text-ink hover:border-line-strong"
-                    >
-                      <span className="flex-1 truncate">{link.label}</span>
-                      <span className="text-[11px] text-muted">{link.kind}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </GlassCard>
-          ) : null}
+        {/* Sidebar: host + join — Overview tab only */}
+        {tab === "overview" ? (
+          <div className="flex flex-col gap-4 lg:sticky lg:top-6">
+            {trek.links.length > 0 ? (
+              <GlassCard>
+                <SectionTitle>Links</SectionTitle>
+                <ul className="flex flex-col gap-2">
+                  {trek.links.map((link) => (
+                    <li key={link.id}>
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm font-semibold text-ink hover:border-line-strong"
+                      >
+                        <span className="flex-1 truncate">{link.label}</span>
+                        <span className="text-[11px] text-muted">{link.kind}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </GlassCard>
+            ) : null}
 
-          <GlassCard>
-            <SectionTitle>Hosted by</SectionTitle>
-            <Link to={`/host/${trek.host_id}`} className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 p-3 hover:border-line-strong">
-              <Avatar name={trek.host_name} url={trek.host_avatar} size={44} />
-              <div>
-                <p className="font-semibold text-ink">{trek.host_name}</p>
-                <p className="text-xs text-accent">View host profile & reviews →</p>
-              </div>
-            </Link>
-          </GlassCard>
-
-          {user ? (
             <GlassCard>
-              <SectionTitle>Want to join?</SectionTitle>
-              <p className="mb-3 text-sm text-ink-2">
-                The organizers review every request. Have a join code instead? It adds you instantly.
-              </p>
-              <Textarea
-                rows={3}
-                label=""
-                aria-label="Message to the organizers"
-                placeholder="Anything the organizers should know… (optional)"
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-              />
-              {openRequest ? (
-                <div className="mt-3">
-                  <p className="mb-2 text-xs font-semibold text-accent">
-                    Request {openRequest.status === "WAITLISTED" ? "waitlisted" : "pending"} — the host is reviewing it
-                  </p>
-                  <Button
-                    variant="danger"
-                    full
-                    busy={withdraw.isPending}
-                    onClick={() => withdraw.mutate()}
-                  >
-                    Withdraw request
-                  </Button>
+              <SectionTitle>Hosted by</SectionTitle>
+              <Link to={`/host/${trek.host_id}`} className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 p-3 hover:border-line-strong">
+                <Avatar name={trek.host_name} url={trek.host_avatar} size={44} />
+                <div>
+                  <p className="font-semibold text-ink">{trek.host_name}</p>
+                  <p className="text-xs text-accent">View host profile & reviews →</p>
                 </div>
-              ) : (
-                <>
-                  <Button
-                    variant="primary"
-                    full
-                    busy={joinRequest.isPending}
-                    onClick={() => setConfirmJoin(true)}
-                    className="mt-3"
-                  >
-                    {trek.auto_accept ? "Join instantly" : "Request to join"}
-                  </Button>
-                  {trek.auto_accept ? (
-                    <p className="mt-2 text-center text-xs text-on">
-                      Auto-accept is on — you join the moment you confirm.
+              </Link>
+            </GlassCard>
+
+            {myRole === "HOST" || myRole === "PARTICIPANT" || myRole === "HELD" ? (
+              <GlassCard>
+                <SectionTitle>
+                  {myRole === "HELD" ? "Your spot is on hold" : "You're in this trip"}
+                </SectionTitle>
+                <p className="mb-3 text-sm text-ink-2">
+                  {myRole === "HELD"
+                    ? "The host put your participation on hold. You'll get access back the moment they reactivate you."
+                    : "The trip workspace has everything — crew chat, packing, polls, expenses and announcements."}
+                </p>
+                <Button variant="primary" full onClick={() => navigate(`/trek/${slug}`)}>
+                  {myRole === "HELD" ? "View the trip page" : "Open workspace"}
+                </Button>
+                {myRole !== "HELD" ? <PushOptIn context="crew updates" /> : null}
+              </GlassCard>
+            ) : user ? (
+              <GlassCard>
+                <SectionTitle>Want to join?</SectionTitle>
+                <p className="mb-3 text-sm text-ink-2">
+                  The organizers review every request. Have a join code instead? It adds you instantly.
+                </p>
+                <Textarea
+                  rows={3}
+                  label=""
+                  aria-label="Message to the organizers"
+                  placeholder="Anything the organizers should know… (optional)"
+                  value={message}
+                  onChange={(event) => setMessage(event.target.value)}
+                />
+                {openRequest ? (
+                  <div className="mt-3">
+                    <p className="mb-2 text-xs font-semibold text-accent">
+                      Request {openRequest.status === "WAITLISTED" ? "waitlisted" : "pending"} — the host is reviewing it
                     </p>
-                  ) : null}
-                </>
-              )}
-            </GlassCard>
-          ) : (
-            <GlassCard>
-              <SectionTitle>Want to join?</SectionTitle>
-              <p className="mb-3 text-sm text-ink-2">Sign in to request a spot or use a join link.</p>
-              <Button variant="primary" full onClick={() => navigate("/login", { state: { next: `/treks/${slug}` } })}>
-                Sign in to continue
-              </Button>
-            </GlassCard>
-          )}
-        </div>
+                    <Button
+                      variant="danger"
+                      full
+                      busy={withdraw.isPending}
+                      onClick={() => withdraw.mutate()}
+                    >
+                      Withdraw request
+                    </Button>
+                    {/* The request is in — this is the natural moment to ask
+                        for push permission (host approves → instant ping). */}
+                    <PushOptIn context="the host's response" />
+                  </div>
+                ) : (
+                  <>
+                    <Button
+                      variant="primary"
+                      full
+                      busy={joinRequest.isPending}
+                      onClick={() => setConfirmJoin(true)}
+                      className="mt-3"
+                    >
+                      {trek.auto_accept ? "Join instantly" : "Request to join"}
+                    </Button>
+                    {trek.auto_accept ? (
+                      <p className="mt-2 text-center text-xs text-on">
+                        Auto-accept is on — you join the moment you confirm.
+                      </p>
+                    ) : null}
+                  </>
+                )}
+              </GlassCard>
+            ) : (
+              <GlassCard>
+                <SectionTitle>Want to join?</SectionTitle>
+                <p className="mb-3 text-sm text-ink-2">Sign in to request a spot or use a join link.</p>
+                <Button variant="primary" full onClick={() => navigate("/login", { state: { next: `/treks/${slug}` } })}>
+                  Sign in to continue
+                </Button>
+              </GlassCard>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {tab !== "reviews" ? <TrekReviews slug={slug} hidden /> : null}
@@ -696,3 +744,88 @@ function TrekReviews({ slug, hidden = false }: { slug: string; hidden?: boolean 
     </section>
   );
 }
+
+/* ------------------------------- Downloads -------------------------------- */
+
+/** Save a highlight photo. CORS-safe: fetch → blob → anchor; if the CDN
+    blocks a cross-origin fetch, fall back to opening it in a new tab
+    (desktop right-click / mobile long-press saves there). */
+async function downloadHighlight(url: string | null, id: number) {
+  if (!url) return;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Fetch failed");
+    const blob = await response.blob();
+    const href = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.download = `trailhunt-highlight-${id}.jpg`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(href);
+  } catch {
+    window.open(url, "_blank", "noopener");
+  }
+}
+
+/* ------------------------------- Push opt-in ------------------------------- */
+
+const PUSH_DISMISS_KEY = "trailhunt-notif-dismissed";
+
+/** Contextual "notify me" block — appears right where it matters (a pending
+    join request, or the You're-in card). Shares the dismissal key with the
+    landing banner: one "Not now" quiets every surface. */
+function PushOptIn({ context }: { context: string }) {
+  const toast = useToast();
+  const [state, setState] = useState<PushState | null>(null);
+  const [dismissed, setDismissed] = useState(true);
+
+  useEffect(() => {
+    if (localStorage.getItem(PUSH_DISMISS_KEY) === "1") return;
+    setDismissed(false);
+    let cancelled = false;
+    void getPushState().then((next) => {
+      if (!cancelled) setState(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (dismissed || !state || !state.supported || state.permission !== "default") return null;
+
+  const enable = async () => {
+    try {
+      await enablePush();
+      toast.success("Notifications on — you'll get a ping right here.");
+      setState(await getPushState());
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not enable notifications.");
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-xl border border-info/30 bg-info/10 p-3">
+      <p className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <BellSimpleRinging size={15} className="text-info shrink-0" /> Get pinged about {context}
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Button variant="primary" className="min-h-9 flex-1" onClick={() => void enable()}>
+          Notify me
+        </Button>
+        <Button
+          variant="secondary"
+          className="min-h-9 px-3.5"
+          onClick={() => {
+            localStorage.setItem(PUSH_DISMISS_KEY, "1");
+            setDismissed(true);
+          }}
+        >
+          Not now
+        </Button>
+      </div>
+    </div>
+  );
+}
+

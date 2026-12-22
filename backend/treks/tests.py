@@ -30,6 +30,27 @@ class PublicBrowseTests(APITestBase):
         search = self.client.get("/api/v1/treks/public/", {"q": "test trek"})
         self.assertTrue(any(item["slug"] == self.trek.slug for item in search.json()["items"]))
 
+    def test_public_multi_state_filter(self):
+        """?state=A&state=B matches treks in either state (checkbox filter)."""
+        hp = create_trek(
+            self.host,
+            {"title": "HP Trek", "state": Trek.IndianState.HIMACHAL_PRADESH, "is_listed": True},
+        )
+        uk = create_trek(
+            self.host,
+            {"title": "UK Trek", "state": Trek.IndianState.UTTARAKHAND, "is_listed": True},
+        )
+        both = self.client.get(
+            "/api/v1/treks/public/",
+            {"state": [Trek.IndianState.HIMACHAL_PRADESH, Trek.IndianState.UTTARAKHAND]},
+        )
+        slugs = {item["slug"] for item in both.json()["items"]}
+        self.assertEqual(slugs, {hp.slug, uk.slug})
+
+        single = self.client.get("/api/v1/treks/public/", {"state": Trek.IndianState.UTTARAKHAND})
+        slugs = {item["slug"] for item in single.json()["items"]}
+        self.assertEqual(slugs, {uk.slug})
+
     def test_public_detail_for_anonymous(self):
         response = self.client.get(f"/api/v1/treks/public/{self.trek.slug}/")
         self.assertEqual(response.status_code, 200)

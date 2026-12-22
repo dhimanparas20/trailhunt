@@ -10,7 +10,7 @@ import { Compass, MagnifyingGlass, Mountains, Moon, Plus, SignIn, SunDim, UserCi
 import { useAuth } from "../auth/AuthContext";
 import { MONEY_SAFETY_NOTICE } from "../lib/format";
 import { applyTheme } from "../lib/theme";
-import { Avatar, Button } from "./ui";
+import { Avatar, Button, ConfirmDialog } from "./ui";
 
 /** Quick theme toggle shown to every visitor (no login required).
     Writes an explicit choice, which always beats the defaults. */
@@ -50,6 +50,8 @@ const NAV_LINKS = [
 export function TopNav() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  // Accidental logouts were a real complaint — always confirm first.
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   return (
     <header className="sticky top-0 z-30 border-b border-line/60 bg-[var(--nav-bg)] backdrop-blur-2xl saturate-150 shadow-[inset_0_1px_0_rgb(255_255_255/0.05),0_8px_24px_rgb(0_0_0/0.25)]">
@@ -94,7 +96,7 @@ export function TopNav() {
                 {user.profile.display_name || user.email}
               </span>
             </Link>
-            <Button variant="secondary" onClick={() => { logout(); navigate("/"); }} className="min-h-9 px-3">
+            <Button variant="secondary" onClick={() => setConfirmLogout(true)} className="min-h-9 px-3" aria-label="Log out">
               <SignIn size={15} className="rotate-180" />
             </Button>
           </div>
@@ -109,6 +111,21 @@ export function TopNav() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmLogout}
+        title="Log out of TrailHunt?"
+        note="You'll need to sign in again to see your trips. Your data stays safe."
+        confirmLabel="Yes, log out"
+        onCancel={() => setConfirmLogout(false)}
+        onConfirm={() => {
+          setConfirmLogout(false);
+          // No navigate() here: on authed pages RequireAuth's render-time
+          // <Navigate to="/login"> takes over (and wins any race); on public
+          // pages staying put is fine. A manual navigate would fight it.
+          logout();
+        }}
+      />
     </header>
   );
 }

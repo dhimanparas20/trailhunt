@@ -5,14 +5,23 @@
 
 import { api } from "./client";
 
-export type EmojiKey = "HEART" | "LIKE" | "CRY" | "SAD" | "WOW" | "ANGRY";
+export type EmojiKey =
+  | "HEART"
+  | "LIKE"
+  | "SMILE"
+  | "WOW"
+  | "PARTY"
+  | "ANGRY"
+  // Legacy keys — kept for typing old reactions already stored server-side.
+  | "CRY"
+  | "SAD";
 
 export const EMOJIS: { key: EmojiKey; symbol: string; label: string }[] = [
   { key: "HEART", symbol: "❤️", label: "Heart" },
   { key: "LIKE", symbol: "👍", label: "Like" },
-  { key: "CRY", symbol: "😢", label: "Cry" },
-  { key: "SAD", symbol: "🙁", label: "Sad" },
+  { key: "SMILE", symbol: "😄", label: "Smile" },
   { key: "WOW", symbol: "😮", label: "Wow" },
+  { key: "PARTY", symbol: "🎉", label: "Party" },
   { key: "ANGRY", symbol: "😡", label: "Angry" },
 ];
 

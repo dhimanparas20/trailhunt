@@ -108,10 +108,14 @@ class Reaction(models.Model):
     class Emoji(models.TextChoices):
         HEART = "HEART", "❤️ Heart"
         LIKE = "LIKE", "👍 Like"
+        SMILE = "SMILE", "😄 Smile"
+        WOW = "WOW", "😮 Wow"
+        PARTY = "PARTY", "🎉 Party"
+        ANGRY = "ANGRY", "😡 Angry"
+        # Legacy entries kept so old reactions keep resolving; the FE bar
+        # shows the six above.
         CRY = "CRY", "😢 Cry"
         SAD = "SAD", "🙁 Sad"
-        WOW = "WOW", "😮 Wow"
-        ANGRY = "ANGRY", "😡 Angry"
 
     trek = models.ForeignKey("treks.Trek", on_delete=models.CASCADE, related_name="reactions")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reactions")

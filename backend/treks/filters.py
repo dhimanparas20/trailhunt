@@ -11,7 +11,9 @@ class PublicTrekFilter(dfilters.FilterSet):
 
     difficulty = dfilters.ChoiceFilter(choices=Trek.Difficulty.choices)
     status = dfilters.ChoiceFilter(choices=Trek.Status.choices)
-    state = dfilters.ChoiceFilter(choices=Trek.IndianState.choices)
+    # Multi-select: ?state=Uttarakhand&state=Himachal%20Pradesh (a single
+    # ?state=… still works — MultipleChoiceFilter accepts one or many).
+    state = dfilters.MultipleChoiceFilter(choices=Trek.IndianState.choices)
     kind = dfilters.ChoiceFilter(choices=Trek.Kind.choices)
     trip_type = dfilters.CharFilter(field_name="trip_type", lookup_expr="iexact")
     min_cost = dfilters.NumberFilter(field_name="cost_estimate", lookup_expr="gte")
