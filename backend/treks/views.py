@@ -37,7 +37,8 @@ from core.throttling import RedisScopedRateThrottle
 from notifications.services import notify
 
 from .filters import PublicTrekFilter
-from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember, TripHighlight
+from .inquiry_serializers import TrekInquiryCreateSerializer, TrekInquirySerializer
+from .models import Announcement, JoinRequest, Trek, TrekInquiry, TrekLink, TrekMember, TripHighlight
 from .serializers import (
     AnnouncementSerializer,
     JoinRequestSerializer,
@@ -385,6 +386,50 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
         logger.info("User id=%s promoted to HOST on trek id=%s", membership.user_id, membership.trek_id)
         return Response(TrekMemberSerializer(membership).data)
 
+    @action(detail=False, methods=["post"], url_path="leave")
+    def leave(self, request, **kwargs):
+        """POST /treks/{slug}/members/leave/ — a participant leaves voluntarily.
+
+        The membership is kept as LEFT (history for the host), an optional
+        reason goes host-only, and every host gets a chat message + push.
+        """
+        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        membership = TrekMember.objects.filter(trek=trek, user=request.user).first()
+        if not membership or membership.role not in (TrekMember.Role.PARTICIPANT, TrekMember.Role.HELD):
+            raise exceptions.ValidationError("You are not a participant on this trip.")
+        if membership.role == TrekMember.Role.HOST and trek.created_by_id == request.user.pk:
+            raise exceptions.ValidationError(
+                "The trip creator cannot leave their own trip — cancel or delete it instead."
+            )
+        from django.utils import timezone
+
+        reason = str(request.data.get("reason", "")).strip()[:400]
+        membership.role = TrekMember.Role.LEFT
+        membership.left_at = timezone.now()
+        membership.leave_reason = reason
+        membership.save(update_fields=["role", "left_at", "leave_reason"])
+        logger.info("User id=%s left trek id=%s (reason=%s)", request.user.pk, trek.pk, reason[:60])
+        # Notify every host via DM + push so it shows in the chat.
+        hosts = [m.user for m in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)]
+        from interactions.models import DirectMessage
+
+        for host in hosts:
+            DirectMessage.objects.create(
+                trek=trek,
+                sender=request.user,
+                recipient=host,
+                body=f"↩ {request.user.display_name} left the trip" + (f" — {reason[:200]}" if reason else ""),
+            )
+        notify(
+            hosts,
+            "new_member",
+            title=f"{request.user.display_name} left {trek.title}",
+            body=reason[:160] or "They left the trip voluntarily. See the chat for details.",
+            url=f"/trek/{trek.slug}/members",
+            trek_title=trek.title,
+        )
+        return Response({"message": "You have left the trip.", "reason": reason}, status=status.HTTP_200_OK)
+
     @action(detail=True, methods=["post"])
     def demote(self, request, **kwargs):
         """POST — creator demotes a co-host back to participant."""
@@ -530,6 +575,88 @@ class TripHighlightViewSet(ModelViewSet):
     def perform_update(self, serializer):
         self._validate_media(serializer.validated_data)
         serializer.save()
+
+
+class TrekInquiryViewSet(ModelViewSet):
+    """Pre-join questions to the host.
+
+    - POST: any logged-in non-member asks a question (3-600 chars).
+    - GET: hosts see every inquiry for their trek; inquirers see their own.
+    - PATCH {host_reply}: hosts reply (the inquirer sees it on the trek page
+      and in their My requests area).
+    """
+
+    serializer_class = TrekInquirySerializer
+    pagination_class = StandardPagination
+    filter_backends = [SafeOrderingFilter]
+    ordering_fields = ("created_at",)
+    ordering = ("-created_at",)
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return TrekInquiryCreateSerializer
+        return TrekInquirySerializer
+
+    def get_permissions(self):
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        qs = TrekInquiry.objects.filter(trek=trek).select_related("sender", "sender__profile", "replied_by")
+        is_host = TrekMember.objects.filter(
+            trek=trek, user=self.request.user, role=TrekMember.Role.HOST
+        ).exists()
+        if is_host or self.request.user.is_superuser:
+            return qs
+        return qs.filter(sender=self.request.user)
+
+    def perform_create(self, serializer):
+        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        if TrekMember.objects.filter(trek=trek, user=self.request.user).exists():
+            raise exceptions.ValidationError("You already joined this trip — use the chat tab to message the host.")
+        if TrekInquiry.objects.filter(trek=trek, sender=self.request.user, host_reply="").exists():
+            raise exceptions.ValidationError("You already have an open question with this host — wait for their reply.")
+        inquiry = serializer.save(trek=trek, sender=self.request.user)
+        # Push: the host learns about the question instantly.
+        hosts = [m.user for m in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)]
+        notify(
+            hosts,
+            "host_question",
+            title=f"❓ {self.request.user.display_name} asks",
+            body=inquiry.body[:160],
+            url=f"/organize/{trek.slug}?tab=requests",
+            trek_title=trek.title,
+        )
+
+    @action(detail=True, methods=["patch"])
+    def reply(self, request, **kwargs):
+        """Host replies to an inquiry."""
+        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        is_host = TrekMember.objects.filter(
+            trek=trek, user=request.user, role=TrekMember.Role.HOST
+        ).exists()
+        if not is_host and not request.user.is_superuser:
+            raise exceptions.PermissionDenied("Only the host can reply to inquiries.")
+        inquiry = self.get_object()
+        reply_text = str(request.data.get("host_reply", "")).strip()
+        if not reply_text or len(reply_text) > 600:
+            raise exceptions.ValidationError({"host_reply": "Write a reply (up to 600 characters)."})
+        from django.utils import timezone
+
+        inquiry.host_reply = reply_text
+        inquiry.replied_by = request.user
+        inquiry.replied_at = timezone.now()
+        inquiry.save(update_fields=["host_reply", "replied_by", "replied_at"])
+        # Push: the inquirer gets the answer.
+        notify(
+            [inquiry.sender],
+            "reply_on_my_question",
+            title=f"↩ {request.user.display_name} replied",
+            body=reply_text[:160],
+            url=f"/treks/{trek.slug}",
+            trek_title=trek.title,
+        )
+        return Response(TrekInquirySerializer(inquiry).data)
 
 
 class AnnouncementViewSet(ModelViewSet):

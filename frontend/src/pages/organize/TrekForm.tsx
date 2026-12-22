@@ -27,6 +27,8 @@ const EMPTY = {
   difficulty: "EASY",
   status: "PLANNING",
   is_listed: true,
+  auto_accept: false,
+  require_health_info: false,
   max_participants: "",
   cost_estimate: "",
 };
@@ -65,6 +67,8 @@ export function TrekForm() {
       difficulty: trek.difficulty,
       status: trek.status,
       is_listed: trek.is_listed,
+      auto_accept: (trek as { auto_accept?: boolean }).auto_accept ?? false,
+      require_health_info: (trek as { require_health_info?: boolean }).require_health_info ?? false,
       max_participants: "",
       cost_estimate: trek.cost_estimate ?? "",
     });
@@ -93,6 +97,8 @@ export function TrekForm() {
         difficulty: form.difficulty,
         status: form.status,
         is_listed: form.is_listed,
+        auto_accept: form.auto_accept,
+        require_health_info: form.require_health_info,
         cost_estimate: form.cost_estimate ? form.cost_estimate : null,
         cost_includes: costIncludes,
       };
@@ -321,6 +327,40 @@ export function TrekForm() {
             List publicly
             <span className="block text-xs text-muted">
               Listed trips appear in Browse and anyone can request to join. Unlisted trips are join-link only.
+            </span>
+          </span>
+        </label>
+
+        {form.is_listed ? (
+          <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+            <input
+              type="checkbox"
+              checked={form.auto_accept}
+              onChange={(event) => setForm((current) => ({ ...current, auto_accept: event.target.checked }))}
+              className="size-4 accent-accent"
+            />
+            <span className="flex-1 text-sm text-ink-2">
+              Auto-accept join requests
+              <span className="block text-xs text-muted">
+                On: public join requests are approved instantly, no review needed. Off (default): you review
+                each request. Invite links work the same either way.
+              </span>
+            </span>
+          </label>
+        ) : null}
+
+        <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+          <input
+            type="checkbox"
+            checked={form.require_health_info}
+            onChange={(event) => setForm((current) => ({ ...current, require_health_info: event.target.checked }))}
+            className="size-4 accent-accent"
+          />
+          <span className="flex-1 text-sm text-ink-2">
+            Require fitness & medical details
+            <span className="block text-xs text-muted">
+              On: guests must share their safety profile (fitness ratings, medical notes) before their join
+              request can be submitted. Off (default): sharing is optional.
             </span>
           </span>
         </label>

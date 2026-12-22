@@ -12,9 +12,9 @@ from rest_framework import permissions
 def _is_member(user, slug: str) -> bool:
     from treks.models import TrekMember
 
-    # HELD members keep their record but lose workspace access until reactivated.
+    # HELD members and LEFT members keep their record but lose workspace access.
     return TrekMember.objects.filter(trek__slug=slug, user=user).exclude(
-        role=TrekMember.Role.HELD
+        role__in=[TrekMember.Role.HELD, TrekMember.Role.LEFT]
     ).exists()
 
 

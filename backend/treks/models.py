@@ -94,6 +94,12 @@ class Trek(models.Model):
     # Publicly listed treks appear in the browse section and accept join
     # requests from anyone; unlisted treks are join-link only.
     is_listed = models.BooleanField(default=False)
+    # Auto-accept: public requests are approved instantly (no host review).
+    # Invite links (join codes) always work regardless of this setting.
+    auto_accept = models.BooleanField(default=False)
+    # Require fitness/medical sharing: guests must opt in to share their
+    # safety profile with the host before their join request is accepted.
+    require_health_info = models.BooleanField(default=False)
     # What the host chooses to show on the PUBLIC trek preview page.
     show_itinerary = models.BooleanField(default=True)
     show_announcements = models.BooleanField(default=True)
@@ -186,11 +192,15 @@ class TrekMember(models.Model):
         HOST = "HOST", "Host"
         PARTICIPANT = "PARTICIPANT", "Participant"
         HELD = "HELD", "On hold"
+        LEFT = "LEFT", "Left the trip"
 
     trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="members")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trek_memberships")
     role = models.CharField(max_length=12, choices=Role.choices, default=Role.PARTICIPANT)
     joined_at = models.DateTimeField(auto_now_add=True)
+    # Set when a participant voluntarily leaves; the reason stays host-only.
+    left_at = models.DateTimeField(null=True, blank=True)
+    leave_reason = models.CharField(max_length=400, blank=True, default="")
 
     class Meta:
         constraints = [
@@ -283,6 +293,33 @@ class Announcement(models.Model):
 
     def __str__(self) -> str:
         return f"Announcement on {self.trek.title} by {self.author.display_name}"
+
+
+class TrekInquiry(models.Model):
+    """A question from a non-member to the host before joining.
+
+    Shows up in the host's chat area with an "inquirer" tag so the host
+    knows this person has not joined yet. The host can reply; the inquirer
+    sees the answer on the trek page (My requests → inquiries).
+    """
+
+    trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="inquiries")
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="inquiries_sent")
+    body = models.CharField(max_length=600)
+    host_reply = models.CharField(max_length=600, blank=True)
+    replied_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, related_name="inquiries_replied", null=True, blank=True
+    )
+    replied_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        verbose_name = "inquiry"
+        verbose_name_plural = "inquiries"
+
+    def __str__(self) -> str:
+        return f"[{self.trek.title}] inquiry from {self.sender.display_name}: {self.body[:50]}"
 
 
 class TripHighlight(models.Model):

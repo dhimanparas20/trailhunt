@@ -91,7 +91,11 @@ def join_via_code(user, code: str) -> tuple[Trek, bool]:
 
 
 def request_join(user, trek: Trek, message: str, share_health_info: bool = False) -> JoinRequest:
-    """Ask to join a listed trek — pending, or waitlisted when the trek is full."""
+    """Ask to join a listed trek — pending, or waitlisted when the trek is full.
+
+    Auto-accept trips: the request is approved instantly (the member joins
+    right away) as long as there is a seat; the host still gets a push.
+    """
     if TrekMember.objects.filter(trek=trek, user=user).exists():
         raise exceptions.ValidationError("You are already a participant of this trek.")
     if not trek.is_listed:
@@ -100,6 +104,12 @@ def request_join(user, trek: Trek, message: str, share_health_info: bool = False
         trek=trek, user=user, status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED]
     ).exists():
         raise exceptions.ValidationError("Your join request is already open with this host.")
+    # Host may mandate fitness/medical sharing before accepting requests.
+    if trek.require_health_info and not share_health_info:
+        raise exceptions.ValidationError(
+            "This host requires sharing your fitness & medical details — "
+            "tick the consent box in the join form to proceed."
+        )
     status = JoinRequest.Status.WAITLISTED if trek.is_full else JoinRequest.Status.PENDING
     request_obj = JoinRequest.objects.create(
         trek=trek,
@@ -115,6 +125,14 @@ def request_join(user, trek: Trek, message: str, share_health_info: bool = False
         user.pk,
         status,
     )
+    # Auto-accept: approve immediately when there is room.
+    if trek.auto_accept and status == JoinRequest.Status.PENDING:
+        TrekMember.objects.get_or_create(
+            trek=trek, user=user, defaults={"role": TrekMember.Role.PARTICIPANT}
+        )
+        request_obj.status = JoinRequest.Status.APPROVED
+        request_obj.save(update_fields=["status", "decided_at"])
+        logger.info("Auto-accepted: user_id=%s joined trek_id=%s instantly", user.pk, trek.pk)
     return request_obj
 
 

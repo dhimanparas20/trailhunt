@@ -104,6 +104,16 @@ class UserProfile(models.Model):
     # Self-ratings (1-10, JSON: {"strength": 7, "endurance": 6, "altitude": 5})
     fitness_ratings = models.JSONField(blank=True, default=dict)
 
+    # Gender — always public (visible on every profile view, used for host
+    # analytics). Users choose: Male / Female / Other / prefer not to say.
+    class Gender(models.TextChoices):
+        MALE = "MALE", "Male"
+        FEMALE = "FEMALE", "Female"
+        OTHER = "OTHER", "Other"
+        UNSET = "", "Prefer not to say"
+
+    gender = models.CharField(max_length=8, blank=True, choices=Gender.choices, default="")
+
     # Safety / medical (encrypted at rest, host/admin-only)
     allergies = EncryptedTextField(blank=True, default="")
     medications = EncryptedTextField(blank=True, default="")

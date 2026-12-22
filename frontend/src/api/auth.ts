@@ -110,6 +110,8 @@ export interface TrekPublic {
   currency: string;
   /** "lat,lng" destination pin set by the host on the trip form's map. */
   map_location: string;
+  auto_accept: boolean;
+  require_health_info: boolean;
   cover_image_url: string | null;
   host_id: number;
   host_name: string;
@@ -216,6 +218,44 @@ export function getPublicTrek(slug: string) {
 
 export function listMyTrekMemberships(params: { role?: string; state?: string }) {
   return api<Page<MyTrek>>(`/api/v1/me/treks/${query(params)}`);
+}
+
+/* ------------------------------ Leave / inquiries ------------------------ */
+
+export function leaveTrek(slug: string, reason: string) {
+  return api<{ message: string; reason: string }>(`/api/v1/treks/${slug}/members/leave/`, {
+    method: "POST",
+    body: { reason },
+  });
+}
+
+export interface TrekInquiry {
+  id: number;
+  trek_title: string;
+  trek_slug: string;
+  sender_id: number;
+  sender_name: string;
+  sender_avatar: string | null;
+  body: string;
+  host_reply: string;
+  replied_by_name: string | null;
+  replied_at: string | null;
+  created_at: string;
+}
+
+export function listInquiries(slug: string) {
+  return api<Page<TrekInquiry>>(`/api/v1/treks/${slug}/inquiries/?page_size=50`);
+}
+
+export function createInquiry(slug: string, body: string) {
+  return api<TrekInquiry>(`/api/v1/treks/${slug}/inquiries/`, { method: "POST", body: { body } });
+}
+
+export function replyToInquiry(slug: string, id: number, reply: string) {
+  return api<TrekInquiry>(`/api/v1/treks/${slug}/inquiries/${id}/reply/`, {
+    method: "PATCH",
+    body: { host_reply: reply },
+  });
 }
 
 export function getTrek(slug: string) {

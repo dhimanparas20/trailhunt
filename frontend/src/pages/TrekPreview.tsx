@@ -187,19 +187,21 @@ export function TrekPreview() {
           ) : null}
         </div>
         <p className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-ink-2">
-          <span className="flex items-center gap-1.5">
-            <MapPin size={15} className="text-muted" /> {trek.location || "Location TBD"}
-          </span>
           {trek.map_location ? (
             <a
               href={`https://www.google.com/maps?q=${trek.map_location}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="press flex items-center gap-1.5 rounded-full border border-line bg-glass-2 px-3 py-1 text-xs font-semibold text-accent hover:border-accent/40"
+              className="press flex items-center gap-1.5 text-ink-2 underline decoration-accent/50 underline-offset-4 hover:text-accent hover:decoration-accent"
+              aria-label={`Open ${trek.location || "the destination"} in Google Maps`}
             >
-              <MapPin size={12} /> View on map
+              <MapPin size={15} className="text-accent" /> {trek.location || "Location TBD"}
             </a>
-          ) : null}
+          ) : (
+            <span className="flex items-center gap-1.5">
+              <MapPin size={15} className="text-muted" /> {trek.location || "Location TBD"}
+            </span>
+          )}
           <span className="flex items-center gap-1.5">
             <CalendarDots size={15} className="text-muted" /> {formatDateRange(trek.start_date, trek.end_date)}
           </span>
@@ -424,15 +426,22 @@ export function TrekPreview() {
                   </Button>
                 </div>
               ) : (
-                <Button
-                  variant="primary"
-                  full
-                  busy={joinRequest.isPending}
-                  onClick={() => setConfirmJoin(true)}
-                  className="mt-3"
-                >
-                  Request to join
-                </Button>
+                <>
+                  <Button
+                    variant="primary"
+                    full
+                    busy={joinRequest.isPending}
+                    onClick={() => setConfirmJoin(true)}
+                    className="mt-3"
+                  >
+                    {trek.auto_accept ? "Join instantly" : "Request to join"}
+                  </Button>
+                  {trek.auto_accept ? (
+                    <p className="mt-2 text-center text-xs text-on">
+                      Auto-accept is on — you join the moment you confirm.
+                    </p>
+                  ) : null}
+                </>
               )}
             </GlassCard>
           ) : (
@@ -472,8 +481,12 @@ export function TrekPreview() {
               sharing any money, documents or personal details.
             </p>
 
-            {/* Optional consent: the host may see my fitness/medical profile. */}
-            <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-glass-2 p-3">
+            {/* Consent: the host may see my fitness/medical profile. */}
+            <label
+              className={`mt-3 flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${
+                trek.require_health_info && !shareHealth ? "border-warn/40 bg-warn/10" : "border-line bg-glass-2"
+              }`}
+            >
               <input
                 type="checkbox"
                 checked={shareHealth}
@@ -482,9 +495,15 @@ export function TrekPreview() {
               />
               <span className="text-sm text-ink-2">
                 Share my fitness & medical details with the host
+                {trek.require_health_info ? (
+                  <span className="ml-1.5 rounded-full bg-warn/20 px-2 py-0.5 text-[10px] font-bold text-warn uppercase tracking-wide">
+                    Required
+                  </span>
+                ) : null}
                 <span className="mt-0.5 block text-xs text-muted">
-                  Optional and off by default — your trekking experience, fitness ratings and medical notes (from your
-                  profile) go to this host only if you tick this. Nothing is shared otherwise.
+                  {trek.require_health_info
+                    ? "This host requires it: your trekking experience, fitness ratings and medical notes go to this host. You cannot request to join without sharing."
+                    : "Optional and off by default — your trekking experience, fitness ratings and medical notes (from your profile) go to this host only if you tick this. Nothing is shared otherwise."}
                 </span>
               </span>
             </label>
@@ -497,6 +516,7 @@ export function TrekPreview() {
                 full
                 variant="primary"
                 busy={joinRequest.isPending}
+                disabled={trek.require_health_info && !shareHealth}
                 onClick={() => joinRequest.mutate()}
               >
                 I understand — send request

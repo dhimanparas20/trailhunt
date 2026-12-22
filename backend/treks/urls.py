@@ -13,6 +13,7 @@ from .views import (
     MeTreksView,
     MyJoinRequestView,
     PublicTrekViewSet,
+    TrekInquiryViewSet,
     TrekLinkViewSet,
     TrekMemberViewSet,
     TrekViewSet,
@@ -35,6 +36,9 @@ router.register(
 )
 router.register(
     r"treks/(?P<trek_slug>[^/.]+)/announcements", AnnouncementViewSet, basename="trek-announcements"
+)
+router.register(
+    r"treks/(?P<trek_slug>[^/.]+)/inquiries", TrekInquiryViewSet, basename="trek-inquiries"
 )
 
 urlpatterns = router.urls + [
