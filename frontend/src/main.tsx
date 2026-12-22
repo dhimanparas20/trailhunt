@@ -7,11 +7,12 @@ import { AuthProvider } from "./auth/AuthContext";
 import { ToastProvider } from "./components/Toast";
 import { FeedbackButton } from "./components/Feedback";
 import { App } from "./App";
-import { applyPersonalization } from "./lib/theme";
+import { applyEffectiveTheme } from "./lib/theme";
 import "./index.css";
 
-// Re-apply saved personal hues (accent + background) before the React tree paints.
-applyPersonalization();
+// Resolve the theme before first paint: light for visitors, OS preference
+// once signed in (an explicit toggle always wins).
+applyEffectiveTheme(Boolean(localStorage.getItem("trailhunt_access") || localStorage.getItem("trailhunt_refresh")));
 
 const queryClient = new QueryClient({
   defaultOptions: {

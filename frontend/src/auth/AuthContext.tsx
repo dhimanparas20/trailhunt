@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, setAuthFailureHandler, tokens } from "../api/client";
 import * as api from "../api/auth";
+import { applyEffectiveTheme, hasStoredTheme } from "../lib/theme";
 
 interface AuthState {
   user: api.Me | null;
@@ -61,6 +62,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  // Theme defaults follow the sign-in state: light for visitors, OS
+  // preference once signed in — an explicit toggle (stored) always wins.
+  useEffect(() => {
+    if (!ready) return;
+    if (hasStoredTheme()) return;
+    applyEffectiveTheme(Boolean(user));
+  }, [ready, user]);
 
   const login = useCallback(async (email: string, password: string) => {
     const pair = await api.login(email, password);

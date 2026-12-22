@@ -3,12 +3,42 @@
  * used by all pages.
  */
 
+import { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Compass, MagnifyingGlass, Mountains, Plus, SignIn, UserCircle, Warning, Clock } from "@phosphor-icons/react";
+import { Compass, MagnifyingGlass, Mountains, Moon, Plus, SignIn, SunDim, UserCircle, Warning, Clock } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
 import { MONEY_SAFETY_NOTICE } from "../lib/format";
+import { applyTheme } from "../lib/theme";
 import { Avatar, Button } from "./ui";
+
+/** Quick theme toggle shown to every visitor (no login required).
+    Writes an explicit choice, which always beats the defaults. */
+function ThemeToggle() {
+  const [dark, setDark] = useState(document.documentElement.dataset.theme !== "light");
+
+  useEffect(() => {
+    setDark(document.documentElement.dataset.theme !== "light");
+  }, []);
+
+  const flip = () => {
+    const next = dark ? "light" : "dark";
+    applyTheme(next);
+    setDark(!dark);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={flip}
+      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+      title={dark ? "Switch to light theme" : "Switch to dark theme"}
+      className="press neu-raised flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-glass-2 text-ink-2 hover:text-ink"
+    >
+      {dark ? <Moon size={16} weight="fill" /> : <SunDim size={16} />}
+    </button>
+  );
+}
 
 const NAV_LINKS = [
   { to: "/treks", label: "Browse trips", icon: <MagnifyingGlass size={17} /> },
@@ -47,6 +77,10 @@ export function TopNav() {
             </NavLink>
           ))}
         </nav>
+
+        {/* Quick theme toggle: available to everyone (logged in or not);
+            the full Appearance panel lives in Profile → Appearance. */}
+        <ThemeToggle />
 
         {user ? (
           <div className="flex items-center gap-2">

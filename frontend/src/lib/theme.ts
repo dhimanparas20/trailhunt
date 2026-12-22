@@ -33,20 +33,38 @@ export const BG_PRESET_HUES: { key: string; label: string; hue: number }[] = [
   { key: "ember", label: "Ember", hue: 20 },
 ];
 
-/** Default is dark — the app is a night-sky product; light stays opt-in. */
-export function getStoredTheme(): ThemeChoice {
+/**
+ * Effective theme:
+ * - an explicit choice (light/dark/system) always wins — the nav toggle and
+ *   the Profile panel write it;
+ * - no stored choice → light for visitors (the landing is the shop window),
+ *   OS preference once signed in.
+ */
+export function effectiveTheme(signedIn: boolean): ThemeChoice {
+  const stored = getStoredTheme();
+  if (stored) return stored;
+  return signedIn ? "system" : "light";
+}
+
+/** Explicit stored choice (null when the visitor never touched a toggle). */
+export function getStoredTheme(): ThemeChoice | null {
   try {
     const value = localStorage.getItem(KEY);
-    if (value === "light" || value === "dark") return value;
+    if (value === "light" || value === "dark" || value === "system") return value;
   } catch {
     /* storage blocked */
   }
-  return "dark";
+  return null;
+}
+
+export function hasStoredTheme(): boolean {
+  return getStoredTheme() !== null;
 }
 
 function isDark(): boolean {
-  const choice = getStoredTheme();
-  return choice !== "light";
+  return (
+    document.documentElement.dataset.theme !== "light"
+  );
 }
 
 function storedHue(key: string): number | null {
@@ -130,5 +148,19 @@ export function applyTheme(choice: ThemeChoice) {
     (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   // Hue picks are theme-aware — repaint them for the new lightness.
+  applyPersonalization();
+}
+
+/**
+ * Boot-time resolution: light for signed-out visitors, OS preference once
+ * signed in, explicit stored choice always wins. Called before first paint
+ * (main.tsx) and again by AuthContext when the sign-in state resolves.
+ */
+export function applyEffectiveTheme(signedIn: boolean) {
+  const choice = effectiveTheme(signedIn);
+  const dark =
+    choice === "dark" ||
+    (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
   applyPersonalization();
 }

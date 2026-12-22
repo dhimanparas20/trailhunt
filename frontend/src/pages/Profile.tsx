@@ -102,7 +102,7 @@ export function Profile() {
     (user?.profile.fitness_ratings as Record<string, number>) ?? {},
   );
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => getStoredTheme());
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => getStoredTheme() ?? "system");
   const [accentHue, setAccentHueState] = useState<number | null>(() => getStoredAccentHue());
   const [bgHue, setBgHueState] = useState<number | null>(() => getStoredBgHue());
 
