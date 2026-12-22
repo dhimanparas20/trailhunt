@@ -41,6 +41,42 @@ class RegisterTests(APITestBase):
         self.assertNotEqual(stored, "new@example.com")
         self.assertNotIn("new@example.com", stored)
 
+    def test_register_accepts_optional_gender(self):
+        payload = {
+            "email": "gendered@example.com",
+            "password": DEFAULT_PASSWORD,
+            "password_confirm": DEFAULT_PASSWORD,
+            "display_name": "G",
+            "gender": "FEMALE",
+        }
+        response = self.client.post("/api/v1/auth/register/", payload)
+        self.assertEqual(response.status_code, 201)
+        user = User.objects.get(email_hash=lookup_hash("gendered@example.com"))
+        self.assertEqual(user.profile.gender, "FEMALE")
+
+        # Still optional — blank/omitted stays UNSET.
+        payload2 = {
+            "email": "ungendered@example.com",
+            "password": DEFAULT_PASSWORD,
+            "password_confirm": DEFAULT_PASSWORD,
+        }
+        response2 = self.client.post("/api/v1/auth/register/", payload2)
+        self.assertEqual(response2.status_code, 201)
+        user2 = User.objects.get(email_hash=lookup_hash("ungendered@example.com"))
+        self.assertEqual(user2.profile.gender, "")
+
+    def test_me_patch_updates_gender(self):
+        self.authenticate(self.host)
+        response = self.client.patch(
+            "/api/v1/users/me/", {"profile": {"gender": "OTHER"}}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.host.profile.refresh_from_db()
+        self.assertEqual(self.host.profile.gender, "OTHER")
+        # And it reads back through the private serializer.
+        me = self.client.get("/api/v1/users/me/").json()
+        self.assertEqual(me["profile"]["gender"], "OTHER")
+
     def test_register_duplicate_email_rejected(self):
         self.client.post(
             "/api/v1/auth/register/",

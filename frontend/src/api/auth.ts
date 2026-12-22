@@ -14,6 +14,8 @@ export interface Profile {
   avatar_url: string | null;
   city: string;
   state: string;
+  /** "" = prefer not to say; MALE / FEMALE / OTHER. Always public. */
+  gender: string;
   height_cm: number | null;
   weight_kg: number | null;
   trekking_experience: string;
@@ -46,6 +48,8 @@ export function register(payload: {
   first_name?: string;
   last_name?: string;
   display_name?: string;
+  /** Optional at signup (email form; Google sign-in users set it in Profile). */
+  gender?: string;
 }) {
   return api<AuthResult>("/api/v1/auth/register/", { method: "POST", body: payload, auth: false });
 }

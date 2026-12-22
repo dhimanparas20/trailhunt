@@ -88,6 +88,7 @@ export function Profile() {
     bio: user?.profile.bio ?? "",
     city: user?.profile.city ?? "",
     state: user?.profile.state ?? "",
+    gender: user?.profile.gender ?? "",
     height_cm: user?.profile.height_cm?.toString() ?? "",
     weight_kg: user?.profile.weight_kg?.toString() ?? "",
     trekking_experience: user?.profile.trekking_experience ?? "",
@@ -141,6 +142,7 @@ export function Profile() {
       formData.append("profile.bio", form.bio);
       formData.append("profile.city", form.city);
       formData.append("profile.state", form.state);
+      formData.append("profile.gender", form.gender);
       formData.append("profile.height_cm", form.height_cm);
       formData.append("profile.weight_kg", form.weight_kg);
       formData.append("profile.trekking_experience", form.trekking_experience);
@@ -268,6 +270,16 @@ export function Profile() {
                     {name}
                   </option>
                 ))}
+              </Select>
+              <Select
+                label="Gender (shown on your public profile)"
+                value={form.gender}
+                onChange={set("gender")}
+              >
+                <option value="">Prefer not to say</option>
+                <option value="MALE">Male</option>
+                <option value="FEMALE">Female</option>
+                <option value="OTHER">Other</option>
               </Select>
             </div>
           </GlassCard>

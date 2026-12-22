@@ -7,13 +7,17 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Backpack,
+  BellSimpleRinging,
   CalendarDots,
   Chats,
+  ChartBar,
   Compass,
   CurrencyInr,
   FlagBanner,
   MapPin,
+  MapTrifold,
   Mountains,
+  SealCheck,
   Users,
 } from "@phosphor-icons/react";
 
@@ -550,9 +554,21 @@ export function Landing() {
         </div>
       </section>
 
+      {/* The pitch: what makes TrailHunt different from a WhatsApp group. */}
       <section>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <SectionTitle>
+          <span className="text-xl">Everything a crew needs — in one place</span>
+          <p className="mt-1 text-sm font-normal text-muted">
+            The group chat chaos, replaced by tools built for trips.
+          </p>
+        </SectionTitle>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[
+            {
+              icon: <CurrencyInr size={22} />,
+              title: "Expenses, split fairly",
+              note: "Equal, weighted or exact splits — who paid, who owes, and the fewest transfers to settle up. Export it, move on.",
+            },
             {
               icon: <Backpack size={22} />,
               title: "Packing made obvious",
@@ -560,16 +576,41 @@ export function Landing() {
             },
             {
               icon: <Chats size={22} />,
-              title: "Questions, answered",
-              note: "Ask anything on the trip page; organizer answers get highlighted so the whole crew sees them.",
+              title: "Private host chat",
+              note: "1:1 threads with the host — ask the awkward questions without the whole group watching.",
+            },
+            {
+              icon: <SealCheck size={22} />,
+              title: "Answers you can trust",
+              note: "Q&A on the trip page; host replies are highlighted and verified, so the crew sees the real answer.",
+            },
+            {
+              icon: <ChartBar size={22} />,
+              title: "Polls, not endless debate",
+              note: "Anonymous or open, auto-closing polls for dates, porters, pickup points — decided in one place.",
             },
             {
               icon: <CalendarDots size={22} />,
               title: "A plan that reads well",
               note: "Day-by-day itineraries with altitude, distance and stays — plus markdown or PDF plans rendered inline.",
             },
+            {
+              icon: <MapTrifold size={22} />,
+              title: "Pinned on the map",
+              note: "Hosts drop an exact meeting point; the trip page shows it on a live map with a Google Maps link.",
+            },
+            {
+              icon: <BellSimpleRinging size={22} />,
+              title: "Pings that matter",
+              note: "Approvals, announcements, polls and new expenses reach you as browser push — no refresh needed.",
+            },
+            {
+              icon: <Users size={22} />,
+              title: "Join in one tap",
+              note: "Join links and codes add you instantly; listed trips go through a host-approved request instead.",
+            },
           ].map((card) => (
-            <GlassCard key={card.title}>
+            <GlassCard key={card.title} className="press hover-lift">
               <span className="text-accent">{card.icon}</span>
               <h3 className="mt-3 font-bold text-ink">{card.title}</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{card.note}</p>

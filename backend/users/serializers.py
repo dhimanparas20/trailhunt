@@ -118,16 +118,28 @@ class ProfilePrivateSerializer(serializers.ModelSerializer):
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    """Signup: email + password (validated), names, optional display name."""
+    """Signup: email + password (validated), names, optional display name + gender."""
 
     email = serializers.EmailField(write_only=True)
     password = serializers.CharField(write_only=True, style={"input_type": "password"})
     password_confirm = serializers.CharField(write_only=True, style={"input_type": "password"})
     display_name = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=120)
+    # Optional at signup (email form only; Google sign-in fills it via Profile).
+    gender = serializers.ChoiceField(
+        choices=UserProfile.Gender.choices, required=False, allow_blank=True, write_only=True
+    )
 
     class Meta:
         model = User
-        fields = ("email", "password", "password_confirm", "first_name", "last_name", "display_name")
+        fields = (
+            "email",
+            "password",
+            "password_confirm",
+            "first_name",
+            "last_name",
+            "display_name",
+            "gender",
+        )
         extra_kwargs = {
             "first_name": {"required": False, "allow_blank": True, "max_length": 150},
             "last_name": {"required": False, "allow_blank": True, "max_length": 150},
@@ -150,6 +162,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     def create(self, validated_data: dict) -> User:
         validated_data.pop("password_confirm", None)
         display_name = validated_data.pop("display_name", "")
+        gender = validated_data.pop("gender", "")
         user = User.objects.create_user(
             email=validated_data["email"],
             password=validated_data["password"],
@@ -158,7 +171,9 @@ class RegisterSerializer(serializers.ModelSerializer):
         )
         profile = user.profile
         profile.display_name = display_name or user.display_name
-        profile.save(update_fields=["display_name", "updated_at"])
+        if gender:
+            profile.gender = gender
+        profile.save(update_fields=["display_name", "gender", "updated_at"])
         return user
 
 

@@ -7,7 +7,7 @@ import { EnvelopeSimple, Lock, Mountains } from "@phosphor-icons/react";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../api/client";
 import { setDocumentMeta } from "../lib/seo";
-import { Button, GlassCard, Input } from "../components/ui";
+import { Button, GlassCard, Input, Select } from "../components/ui";
 import { GoogleButton } from "../components/GoogleButton";
 
 function passwordStrength(password: string): { score: number; label: string } {
@@ -34,6 +34,7 @@ export function Register() {
     email: "",
     password: "",
     password_confirm: "",
+    gender: "",
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,6 +54,7 @@ export function Register() {
         password: form.password,
         password_confirm: form.password_confirm,
         display_name: form.display_name.trim(),
+        ...(form.gender ? { gender: form.gender } : {}),
       });
       navigate("/dashboard", { replace: true });
     } catch (err) {
@@ -78,6 +80,16 @@ export function Register() {
             value={form.display_name}
             onChange={set("display_name")}
           />
+          <Select
+            label="Gender (optional)"
+            value={form.gender}
+            onChange={(event) => setForm((current) => ({ ...current, gender: event.target.value }))}
+          >
+            <option value="">Prefer not to say</option>
+            <option value="MALE">Male</option>
+            <option value="FEMALE">Female</option>
+            <option value="OTHER">Other</option>
+          </Select>
           <Input
             label="Email"
             type="email"
