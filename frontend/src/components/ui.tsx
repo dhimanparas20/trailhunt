@@ -19,10 +19,12 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary:
-    "border-transparent bg-linear-to-b from-accent to-accent-strong text-on-accent font-semibold btn-primary-glow hover:brightness-110",
-  secondary: "border-line bg-glass-2 text-ink hover:bg-glass-3 hover:border-line-strong",
-  danger: "border-danger/40 bg-danger/10 text-danger hover:bg-danger/20",
+  /* Theme-aware primary (frosted white on dark / dark ink on light) via .btn-primary. */
+  primary: "btn-primary font-semibold btn-primary-glow hover:brightness-[1.03] active:neu-pressed",
+  secondary:
+    "border-line bg-glass-2 text-ink neu-raised hover:bg-glass-3 hover:border-line-strong active:neu-pressed",
+  danger:
+    "border-danger/40 bg-danger/10 text-danger neu-raised hover:bg-danger/20 active:neu-pressed",
   ghost: "border-transparent bg-transparent text-ink-2 hover:text-ink hover:bg-glass-2",
 };
 
@@ -66,9 +68,9 @@ export function Input({ label, hint, error, icon, className = "", ...rest }: Inp
         {icon ? <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">{icon}</span> : null}
         <input
           {...rest}
-          className={`w-full rounded-xl border bg-glass-2 px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20 ${
+          className={`w-full rounded-xl border border-transparent bg-glass-3/40 neu-inset px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-accent/40 focus:outline-none focus:ring-3 focus:ring-accent/20 ${
             icon ? "pl-11" : ""
-          } ${error ? "border-danger" : "border-line"}`}
+          } ${error ? "!border-danger/60" : ""}`}
         />
       </span>
       {error ? <span className="mt-1.5 block text-xs text-danger">{error}</span> : null}
@@ -89,8 +91,8 @@ export function Textarea({
       {label ? <span className="mb-1.5 block text-[12.5px] font-semibold text-ink-2">{label}</span> : null}
       <textarea
         {...rest}
-        className={`w-full rounded-xl border bg-glass-2 px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20 ${
-          error ? "border-danger" : "border-line"
+        className={`w-full rounded-xl border border-transparent bg-glass-3/40 neu-inset px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-accent/40 focus:outline-none focus:ring-3 focus:ring-accent/20 ${
+          error ? "!border-danger/60" : ""
         }`}
       />
       {error ? <span className="mt-1.5 block text-xs text-danger">{error}</span> : null}
@@ -110,7 +112,7 @@ export function Select({
       {label ? <span className="mb-1.5 block text-[12.5px] font-semibold text-ink-2">{label}</span> : null}
       <select
         {...rest}
-        className="w-full appearance-none rounded-xl border border-line bg-glass-2 px-4 py-3 text-[15px] text-ink focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
+        className="w-full appearance-none rounded-xl border border-transparent bg-glass-3/40 neu-inset px-4 py-3 text-[15px] text-ink focus:border-accent/40 focus:outline-none focus:ring-3 focus:ring-accent/20"
       >
         {children}
       </select>
@@ -124,13 +126,18 @@ export function GlassCard({
   className = "",
   children,
   padded = true,
+  onClick,
 }: {
   className?: string;
   children: ReactNode;
   padded?: boolean;
+  onClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
 }) {
   return (
-    <div className={`glass rounded-2xl border border-line shadow-[0_10px_34px_rgba(0,0,0,0.35)] ${padded ? "p-5" : ""} ${className}`}>
+    <div
+      onClick={onClick}
+      className={`glass neu-raised rounded-2xl border border-line ${padded ? "p-5" : ""} ${className}`}
+    >
       {children}
     </div>
   );
@@ -247,7 +254,7 @@ export function Avatar({ name, url, size = 40 }: { name: string; url?: string | 
 /* --------------------------- Skeleton & empty state ------------------------ */
 
 export function Skeleton({ className = "" }: { className?: string }) {
-  return <div className={`animate-pulse rounded-xl bg-glass-3 ${className}`} />;
+  return <div className={`th-shimmer rounded-xl bg-glass-3 ${className}`} />;
 }
 
 export function EmptyState({ icon, title, note }: { icon?: ReactNode; title: string; note?: string }) {
@@ -301,9 +308,9 @@ export function ConfirmDialog({
       aria-modal="true"
       aria-label={title}
       onClick={onCancel}
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
     >
-      <GlassCard className="rise w-full max-w-sm" >
+      <GlassCard className="rise neu-raised-lg w-full max-w-sm" onClick={(event) => event.stopPropagation()}>
         <p className="text-lg font-bold text-ink">{title}</p>
         {note ? <p className="mt-2 text-sm text-ink-2">{note}</p> : null}
         <div className="mt-5 flex gap-3">

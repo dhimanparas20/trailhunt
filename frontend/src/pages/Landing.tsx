@@ -38,12 +38,12 @@ import { setDocumentMeta } from "../lib/seo";
 
 /** Deterministic gradient pair per trek (placeholder covers). */
 const PLACEHOLDER_GRADIENTS = [
-  ["rgb(13 148 136 / 0.35)", "rgb(7 9 14 / 0.9)"],
-  ["rgb(56 189 248 / 0.25)", "rgb(7 9 14 / 0.9)"],
-  ["rgb(52 211 153 / 0.28)", "rgb(7 9 14 / 0.92)"],
-  ["rgb(45 212 191 / 0.30)", "rgb(10 20 26 / 0.92)"],
-  ["rgb(129 140 248 / 0.22)", "rgb(7 9 14 / 0.9)"],
-  ["rgb(251 191 36 / 0.18)", "rgb(7 9 14 / 0.92)"],
+  ["rgb(122 162 247 / 0.28)", "rgb(5 6 9 / 0.9)"],
+  ["rgb(148 163 184 / 0.22)", "rgb(5 6 9 / 0.9)"],
+  ["rgb(226 232 240 / 0.18)", "rgb(5 6 9 / 0.92)"],
+  ["rgb(122 162 247 / 0.20)", "rgb(9 10 16 / 0.92)"],
+  ["rgb(94 234 212 / 0.14)", "rgb(5 6 9 / 0.9)"],
+  ["rgb(244 114 182 / 0.12)", "rgb(5 6 9 / 0.92)"],
 ];
 
 function CoverArt({ trek, height = "h-40" }: { trek: api.TrekPublic; height?: string }) {
@@ -55,7 +55,7 @@ function CoverArt({ trek, height = "h-40" }: { trek: api.TrekPublic; height?: st
           src={trek.cover_image_url}
           alt=""
           loading="lazy"
-          className="size-full object-cover"
+          className="size-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] group-hover:scale-[1.04]"
         />
         <div className="absolute inset-0 bg-linear-to-t from-[rgb(7_9_14/0.75)] via-transparent to-transparent" />
       </div>
@@ -109,7 +109,7 @@ export function TrekCard({ trek }: { trek: api.TrekPublic }) {
   };
   return (
     <Link to={`/treks/${trek.slug}`} className="group block">
-      <GlassCard padded={false} className="press h-full overflow-hidden group-hover:border-line-strong">
+      <GlassCard padded={false} className="press hover-lift h-full overflow-hidden group-hover:border-line-strong">
         <CoverArt trek={trek} />
         <div className="flex flex-col gap-3 p-5">
           <div>
@@ -185,29 +185,29 @@ function Hero({ trekCount }: { trekCount: number }) {
       className="rise relative overflow-hidden rounded-3xl border border-line"
       style={{ perspective: "900px" }}
     >
-      {/* Night sky gradient — the hero keeps its own dark scene in both themes */}
+      {/* Night sky gradient — neutral graphite night in both themes */}
       <div
         aria-hidden="true"
         className="absolute inset-0"
         style={{
           background:
-            "linear-gradient(180deg, rgb(4 8 13) 0%, rgb(8 24 30) 40%, rgb(12 44 46) 70%, rgb(5 9 14) 100%)",
+            "linear-gradient(180deg, rgb(5 6 9) 0%, rgb(9 12 20) 40%, rgb(14 20 34) 70%, rgb(5 6 9) 100%)",
         }}
       />
 
-      {/* Aurora glows, drifting slowly */}
+      {/* Faint moonlit glows, drifting slowly */}
       <div aria-hidden="true" className="th-scene-layer absolute inset-0" style={layer(6)}>
         <div
-          className="absolute -top-32 left-[8%] h-80 w-[42rem] rounded-full opacity-30 blur-3xl"
+          className="absolute -top-32 left-[8%] h-80 w-[42rem] rounded-full opacity-16 blur-3xl"
           style={{
-            background: "radial-gradient(closest-side, rgb(45 212 191 / 0.55), transparent)",
+            background: "radial-gradient(closest-side, rgb(122 162 247 / 0.5), transparent)",
             animation: "th-aurora 16s ease-in-out infinite",
           }}
         />
         <div
-          className="absolute -top-20 right-[4%] h-72 w-[36rem] rounded-full opacity-20 blur-3xl"
+          className="absolute -top-20 right-[4%] h-72 w-[36rem] rounded-full opacity-12 blur-3xl"
           style={{
-            background: "radial-gradient(closest-side, rgb(56 189 248 / 0.5), transparent)",
+            background: "radial-gradient(closest-side, rgb(148 163 184 / 0.4), transparent)",
             animation: "th-aurora 21s ease-in-out infinite reverse",
           }}
         />
@@ -243,8 +243,8 @@ function Hero({ trekCount }: { trekCount: number }) {
         <div
           className="size-full rounded-full"
           style={{
-            background: "radial-gradient(circle at 35% 35%, #eef7f5, #b9e6df 55%, #7fc9c0)",
-            boxShadow: "0 0 70px 22px rgb(45 212 191 / 0.28)",
+            background: "radial-gradient(circle at 35% 35%, #f8fafc, #dbe3ee 55%, #b6c3d4)",
+            boxShadow: "0 0 70px 22px rgb(148 163 184 / 0.3)",
           }}
         />
       </div>
@@ -259,7 +259,7 @@ function Hero({ trekCount }: { trekCount: number }) {
         <path
           d="M-20 210 C 140 190, 180 120, 290 140 S 420 200, 520 130 S 650 70, 760 84"
           fill="none"
-          stroke="rgb(45 212 191 / 0.85)"
+          stroke="rgb(203 213 225 / 0.9)"
           strokeWidth="2.5"
           strokeLinecap="round"
           strokeDasharray="620"
@@ -268,7 +268,7 @@ function Hero({ trekCount }: { trekCount: number }) {
         <path
           d="M-20 210 C 140 190, 180 120, 290 140 S 420 200, 520 130 S 650 70, 760 84"
           fill="none"
-          stroke="rgb(45 212 191 / 0.18)"
+          stroke="rgb(203 213 225 / 0.16)"
           strokeWidth="7"
           strokeLinecap="round"
           strokeDasharray="620"
@@ -283,7 +283,7 @@ function Hero({ trekCount }: { trekCount: number }) {
       >
         <span
           className="block size-3 rounded-full bg-accent"
-          style={{ boxShadow: "0 0 22px 8px rgb(45 212 191 / 0.55)", animation: "th-glow 2.2s ease-in-out infinite" }}
+          style={{ boxShadow: "0 0 22px 8px rgb(122 162 247 / 0.6)", animation: "th-glow 2.2s ease-in-out infinite" }}
         />
       </div>
 
@@ -321,7 +321,7 @@ function Hero({ trekCount }: { trekCount: number }) {
       <div className="relative px-6 pt-16 pb-32 text-center sm:px-12 sm:pt-24 sm:pb-40">
         <p
           className="inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold tracking-[0.22em] uppercase"
-          style={{ borderColor: "rgb(45 212 191 / 0.35)", background: "rgb(45 212 191 / 0.08)", color: "#7ee8dc" }}
+          style={{ borderColor: "rgb(148 163 184 / 0.35)", background: "rgb(148 163 184 / 0.08)", color: "#cbd5e1" }}
         >
           <Mountains size={14} weight="fill" /> TrailHunt
         </p>
@@ -335,7 +335,7 @@ function Hero({ trekCount }: { trekCount: number }) {
           <span
             className="bg-clip-text text-transparent"
             style={{
-              backgroundImage: "linear-gradient(90deg, #2dd4bf, #38bdf8, #a3e635, #2dd4bf)",
+              backgroundImage: "linear-gradient(90deg, #f1f5f9, #cbd5e1, #7aa2f7, #f1f5f9)",
               backgroundSize: "220% 100%",
               animation: "th-aurora 9s ease-in-out infinite",
             }}
@@ -363,7 +363,7 @@ function Hero({ trekCount }: { trekCount: number }) {
             className="th-scene-layer absolute top-[22%] left-[6%] rounded-2xl border px-4 py-3 text-left backdrop-blur-xl"
             style={{
               ...layer(40),
-              borderColor: "rgb(45 212 191 / 0.25)",
+              borderColor: "rgb(122 162 247 / 0.3)",
               background: "rgb(10 16 24 / 0.55)",
               animation: "th-float 7s ease-in-out infinite",
             }}
@@ -477,7 +477,7 @@ export function Landing() {
   });
   const { data, isLoading } = useQuery({
     queryKey: ["public-treks", "featured"],
-    queryFn: () => api.listPublicTreks({ sort: "start_date", page: 1 }),
+    queryFn: () => api.listPublicTreks({ sort: "start_date", page: 1, page_size: 6, upcoming: true, hide_completed: true }),
   });
 
   const featured = data?.items.slice(0, 6) ?? [];

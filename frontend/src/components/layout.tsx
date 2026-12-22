@@ -22,7 +22,7 @@ export function TopNav() {
   const navigate = useNavigate();
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-[var(--nav-bg)] backdrop-blur-xl">
+    <header className="sticky top-0 z-30 border-b border-line/60 bg-[var(--nav-bg)] backdrop-blur-2xl saturate-150 shadow-[inset_0_1px_0_rgb(255_255_255/0.05),0_8px_24px_rgb(0_0_0/0.25)]">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
         <Link to="/" className="flex items-center gap-2.5" aria-label="TrailHunt home">
           <span className="flex size-9 items-center justify-center rounded-xl bg-linear-to-b from-accent to-accent-strong text-on-accent">

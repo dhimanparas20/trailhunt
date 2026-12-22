@@ -76,7 +76,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`glass rise flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-[0_10px_34px_rgba(0,0,0,0.35)] ${KIND_STYLES[toast.kind]}`}
+            className={`glass rise flex items-center gap-3 rounded-2xl border px-4 py-3 neu-raised-lg ${KIND_STYLES[toast.kind]}`}
           >
             {KIND_ICONS[toast.kind]}
             <p className="flex-1 text-sm text-ink">{toast.message}</p>

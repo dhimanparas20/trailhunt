@@ -308,7 +308,7 @@ export function TrekForm() {
             type="checkbox"
             checked={form.is_listed}
             onChange={(event) => setForm((current) => ({ ...current, is_listed: event.target.checked }))}
-            className="size-4 accent-[#2dd4bf]"
+            className="size-4 accent-accent"
           />
           <span className="flex-1 text-sm text-ink-2">
             List publicly

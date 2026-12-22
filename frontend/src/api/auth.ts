@@ -199,6 +199,7 @@ export function listPublicTreks(params: {
   min_cost?: string;
   max_cost?: string;
   hide_completed?: boolean;
+  upcoming?: boolean;
   q?: string;
   sort?: string;
   page?: number;

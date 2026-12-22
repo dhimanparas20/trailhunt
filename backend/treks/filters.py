@@ -1,5 +1,6 @@
 """Whitelisted filters for the public trek browse (BACKEND.md 48)."""
 
+from django.utils import timezone
 from django_filters import rest_framework as dfilters
 
 from .models import Trek
@@ -16,12 +17,29 @@ class PublicTrekFilter(dfilters.FilterSet):
     min_cost = dfilters.NumberFilter(field_name="cost_estimate", lookup_expr="gte")
     max_cost = dfilters.NumberFilter(field_name="cost_estimate", lookup_expr="lte")
     hide_completed = dfilters.BooleanFilter(method="filter_hide_completed", help_text="Exclude completed trips.")
+    # Landing "upcoming" strip: only trips that have not ended yet.
+    upcoming = dfilters.BooleanFilter(method="filter_upcoming", help_text="Only trips ending today or later.")
 
     class Meta:
         model = Trek
-        fields = ("difficulty", "status", "state", "kind", "trip_type", "min_cost", "max_cost", "hide_completed")
+        fields = (
+            "difficulty",
+            "status",
+            "state",
+            "kind",
+            "trip_type",
+            "min_cost",
+            "max_cost",
+            "hide_completed",
+            "upcoming",
+        )
 
     def filter_hide_completed(self, queryset, name, value):
         if value:
             return queryset.exclude(status=Trek.Status.COMPLETED)
+        return queryset
+
+    def filter_upcoming(self, queryset, name, value):
+        if value:
+            return queryset.filter(end_date__gte=timezone.localdate())
         return queryset

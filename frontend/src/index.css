@@ -1,30 +1,32 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
-/* TrailHunt design tokens — dark glass UI (THEME.md 4.1 language, teal brand).
-   Accent per THEME.md 4.5: teal (alpine lake) so emerald stays reserved for
-   success states. */
+/* TrailHunt design tokens — "Graphite glass": shadcn-style near-black
+   neutrals, frosted surfaces with neumorphic depth. Hue is deliberately
+   restrained: primary actions are frosted white (shadcn dark), the accent is
+   one cool silver-blue used sparingly for focus/links/counts. Emerald stays
+   reserved for success states only. */
 
 @theme {
-  --color-bg: #07090e;
-  --color-panel: #0d1017;
-  --color-glass: rgb(20 24 33 / 0.72);
-  --color-glass-2: rgb(255 255 255 / 0.055);
-  --color-glass-3: rgb(255 255 255 / 0.10);
-  --color-line: rgb(255 255 255 / 0.10);
+  --color-bg: #0a0b0e;
+  --color-panel: #101218;
+  --color-glass: rgb(16 18 24 / 0.58);
+  --color-glass-2: rgb(255 255 255 / 0.06);
+  --color-glass-3: rgb(255 255 255 / 0.11);
+  --color-line: rgb(255 255 255 / 0.09);
   --color-line-strong: rgb(255 255 255 / 0.20);
-  --color-ink: #eef1f7;
-  --color-ink-2: #b6bdcd;
-  --color-muted: #7f879b;
-  --color-accent: #2dd4bf;
-  --color-accent-strong: #0d9488;
+  --color-ink: #eceef2;
+  --color-ink-2: #b4b9c6;
+  --color-muted: #787f8e;
+  --color-accent: #7aa2f7;
+  --color-accent-strong: #5b7fd4;
   --color-on: #34d399;
   --color-danger: #f87171;
   --color-danger-strong: #ef4444;
   --color-warn: #fbbf24;
-  --color-info: #38bdf8;
+  --color-info: #60a5fa;
   /* Text/icon color on accent-colored surfaces (buttons, badges). */
-  --color-on-accent: #04120f;
+  --color-on-accent: #ffffff;
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -34,47 +36,57 @@
   :root {
     color-scheme: dark;
     /* Sticky nav scrim — overridden to light frosted in [data-theme=light]. */
-    --nav-bg: rgb(7 9 14 / 0.72);
+    --nav-bg: rgb(10 11 14 / 0.72);
   }
 
   /* Light theme: tokens overridden under data-theme (theme switcher). */
   :root[data-theme="light"] {
     color-scheme: light;
-    --color-bg: #f4f5f9;
+    --color-bg: #f5f6f8;
     --color-panel: #ffffff;
     --color-glass: rgb(255 255 255 / 0.82);
-    --color-glass-2: rgb(16 24 40 / 0.045);
-    --color-glass-3: rgb(16 24 40 / 0.10);
-    --color-line: #e4e7ef;
-    --color-line-strong: #cfd4e0;
-    --color-ink: #121826;
-    --color-ink-2: #3f4659;
-    --color-muted: #6b7385;
-    --color-accent: #0d9488;
-    --color-accent-strong: #0f766e;
+    --color-glass-2: rgb(16 20 32 / 0.045);
+    --color-glass-3: rgb(16 20 32 / 0.10);
+    --color-line: #e4e6ec;
+    --color-line-strong: #ced2dc;
+    --color-ink: #14161c;
+    --color-ink-2: #3d4350;
+    --color-muted: #697080;
+    --color-accent: #3b5fd9;
+    --color-accent-strong: #2f4cb8;
     --color-on: #059669;
     --color-danger: #dc2626;
     --color-danger-strong: #b91c1c;
     --color-warn: #b45309;
-    --color-info: #0284c7;
+    --color-info: #2563eb;
     /* Light accents need dark text on them (contrast). */
     --color-on-accent: #ffffff;
     /* Sticky nav: dark scrim in dark mode, light frosted in light mode. */
-    --nav-bg: rgb(244 245 249 / 0.82);
+    --nav-bg: rgb(245 246 248 / 0.82);
   }
 
   :root[data-theme="light"] body::before {
     /* Softer aurora in light mode (hue-pickable via --aurora-1/2). */
     background:
-      radial-gradient(900px 520px at 12% -8%, var(--aurora-1, rgb(13 148 136 / 0.10)), transparent 60%),
-      radial-gradient(760px 420px at 88% -4%, var(--aurora-2, rgb(56 189 248 / 0.08)), transparent 60%),
-      radial-gradient(1000px 600px at 55% 110%, rgb(52 211 153 / 0.06), transparent 60%);
+      radial-gradient(900px 520px at 12% -8%, var(--aurora-1, rgb(122 162 247 / 0.07)), transparent 60%),
+      radial-gradient(760px 420px at 88% -4%, var(--aurora-2, rgb(148 163 184 / 0.05)), transparent 60%),
+      radial-gradient(1000px 600px at 55% 110%, rgb(122 162 247 / 0.04), transparent 60%);
   }
 
   :root[data-theme="light"] .rise,
   :root[data-theme="light"] .glass {
-    /* keep blur, soften the shadow */
-    box-shadow: 0 10px 30px rgb(16 24 40 / 0.08);
+    /* Light-mode glass: white frost with a soft drop, still top-lit. */
+    box-shadow: 0 10px 30px rgb(16 24 40 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.6);
+  }
+
+  :root[data-theme="light"] .neu-raised,
+  :root[data-theme="light"] .hover-lift:hover {
+    box-shadow: 0 10px 24px rgb(16 24 40 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.8);
+  }
+
+  :root[data-theme="light"] .neu-inset,
+  :root[data-theme="light"] .neu-pressed {
+    box-shadow: inset 0 2px 6px rgb(16 24 40 / 0.14), inset 0 -1px 0 rgb(255 255 255 / 0.9);
   }
 
   html {
@@ -93,7 +105,7 @@
     overflow-x: hidden;
   }
 
-  /* Mountain aurora: fixed radial glows over the deep base, no image assets.
+  /* Whisper aurora: near-neutral glows so the glass reads, not the hue.
      --aurora-1/2 let users re-hue the ambience from Profile → Appearance. */
   body::before {
     content: "";
@@ -102,9 +114,22 @@
     z-index: -1;
     pointer-events: none;
     background:
-      radial-gradient(900px 520px at 12% -8%, var(--aurora-1, rgb(13 148 136 / 0.16)), transparent 60%),
-      radial-gradient(760px 420px at 88% -4%, var(--aurora-2, rgb(56 189 248 / 0.08)), transparent 60%),
-      radial-gradient(1000px 600px at 55% 110%, rgb(52 211 153 / 0.07), transparent 60%);
+      radial-gradient(900px 520px at 12% -8%, var(--aurora-1, rgb(122 162 247 / 0.10)), transparent 60%),
+      radial-gradient(760px 420px at 88% -4%, var(--aurora-2, rgb(148 163 184 / 0.06)), transparent 60%),
+      radial-gradient(1000px 600px at 55% 110%, rgb(122 162 247 / 0.05), transparent 60%);
+  }
+
+  /* Moonlight grain: a whisper of texture over the aurora so the glass has
+     something real to refract (SVG turbulence, ~4% opacity). */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-repeat: repeat;
   }
 
   :focus-visible {
@@ -130,14 +155,77 @@
 }
 
 @layer utilities {
+  /* Primary action, theme-aware: frosted white on dark, dark ink on light
+     (shadcn both-mode pattern). */
+  .btn-primary {
+    border: 1px solid rgb(255 255 255 / 0.12);
+    background-image: linear-gradient(180deg, #ffffff, rgb(226 230 236 / 0.94));
+    color: #0a0b0e;
+  }
+
+  :root[data-theme="light"] .btn-primary {
+    border: 1px solid rgb(0 0 0 / 0.25);
+    background-image: linear-gradient(180deg, #181b22, #262a34);
+    color: #eceef2;
+  }
+
+  :root[data-theme="light"] .btn-primary-glow {
+    box-shadow:
+      0 10px 26px rgb(16 20 32 / 0.25),
+      inset 0 1px 0 rgb(255 255 255 / 0.14);
+  }
   .glass {
     background: var(--color-glass);
-    backdrop-filter: blur(12px) saturate(1.2);
-    -webkit-backdrop-filter: blur(12px) saturate(1.2);
+    backdrop-filter: blur(16px) saturate(1.35);
+    -webkit-backdrop-filter: blur(16px) saturate(1.35);
+    /* Frosted pane: a hairline of light along the top edge sells the glass. */
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07);
   }
 
   .glass-solid {
     background: var(--color-panel);
+  }
+
+  /* Neumorphic depth system: raised surfaces carry a dark drop plus a soft
+     light edge; pressed states invert into the surface. */
+  .neu-raised {
+    box-shadow:
+      0 10px 28px rgb(0 0 0 / 0.42),
+      inset 0 1px 0 rgb(255 255 255 / 0.08),
+      inset 0 -1px 0 rgb(0 0 0 / 0.24);
+  }
+
+  .neu-raised-lg {
+    box-shadow:
+      0 22px 48px rgb(0 0 0 / 0.5),
+      inset 0 1px 0 rgb(255 255 255 / 0.1),
+      inset 0 -1px 0 rgb(0 0 0 / 0.3);
+  }
+
+  .neu-inset {
+    box-shadow:
+      inset 0 2px 8px rgb(0 0 0 / 0.42),
+      inset 0 -1px 0 rgb(255 255 255 / 0.045);
+  }
+
+  .neu-pressed {
+    box-shadow:
+      inset 0 3px 10px rgb(0 0 0 / 0.5),
+      inset 0 -1px 0 rgb(255 255 255 / 0.035);
+  }
+
+  /* Cards lift toward the cursor; used with .press on interactive cards. */
+  .hover-lift {
+    transition:
+      transform 220ms var(--ease-soft),
+      box-shadow 220ms var(--ease-soft);
+  }
+
+  .hover-lift:hover {
+    transform: translateY(-3px);
+    box-shadow:
+      0 18px 40px rgb(0 0 0 / 0.5),
+      inset 0 1px 0 rgb(255 255 255 / 0.1);
   }
 
   .rise {
@@ -149,7 +237,8 @@
       transform 120ms var(--ease-soft),
       filter 200ms var(--ease-soft),
       background 200ms var(--ease-soft),
-      border-color 200ms var(--ease-soft);
+      border-color 200ms var(--ease-soft),
+      box-shadow 160ms var(--ease-soft);
   }
 
   .press:active {
@@ -157,7 +246,10 @@
   }
 
   .btn-primary-glow {
-    box-shadow: 0 8px 22px rgb(13 148 136 / 0.3);
+    box-shadow:
+      0 10px 30px rgb(10 11 14 / 0.55),
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      inset 0 -2px 4px rgb(0 0 0 / 0.12);
   }
 
   .tabular {
@@ -192,6 +284,22 @@
     opacity: 1;
     transform: none;
   }
+}
+
+/* Shimmer sweep for skeletons (subtle — it reads as light moving on glass). */
+@keyframes th-shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+.th-shimmer {
+  background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.06) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: th-shimmer 1.8s var(--ease-soft) infinite;
 }
 
 /* ── Landing scene: 3D parallax hero + ambient motion ─────────────────── */

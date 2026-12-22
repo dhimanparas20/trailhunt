@@ -103,7 +103,7 @@ function ReviewForm({ hostId, onDone }: { hostId: number; onDone: () => void }) 
             type="checkbox"
             checked={anonymous}
             onChange={(event) => setAnonymous(event.target.checked)}
-            className="size-4 accent-[#2dd4bf]"
+            className="size-4 accent-accent"
           />
           Post anonymously
         </label>

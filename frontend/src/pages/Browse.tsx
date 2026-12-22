@@ -119,11 +119,11 @@ export function Browse() {
         <div className="flex items-center gap-3">
           {/* Live trip count — reflects every filter and the completed toggle. */}
           <div
-            className="flex items-center gap-2.5 rounded-2xl border border-accent/40 bg-accent/10 px-5 py-2.5"
+            className="neu-raised flex items-center gap-2.5 rounded-2xl border border-accent/40 bg-accent/10 px-5 py-2.5"
             aria-live="polite"
             aria-label={`${currentTotal ?? 0} trips in the current view`}
           >
-            <span className="text-2xl font-extrabold tabular-nums text-accent">{currentTotal ?? "…"}</span>
+            <span className="text-2xl font-extrabold tabular-nums text-accent drop-shadow-[0_0_12px_rgb(45_212_191/0.45)]">{currentTotal ?? "…"}</span>
             <span className="text-[11px] font-bold uppercase leading-tight tracking-wider text-ink-2">
               trips
               <br />

@@ -368,7 +368,7 @@ export function ManageTrek() {
                     checked={data[flag]}
                     disabled={toggleVisibility.isPending && toggleVisibility.variables?.[flag] !== undefined}
                     onChange={(event) => toggleVisibility.mutate({ [flag]: event.target.checked })}
-                    className="size-4 accent-[#2dd4bf]"
+                    className="size-4 accent-accent"
                   />
                   <span className="flex-1 text-sm text-ink-2">{label}</span>
                   <Badge tone={data[flag] ? "on" : "muted"}>{data[flag] ? "public" : "hidden"}</Badge>
@@ -1478,7 +1478,7 @@ function HighlightsEditor({
           type="checkbox"
           checked={showPublic}
           onChange={onTogglePublic}
-          className="size-4 accent-[#2dd4bf]"
+          className="size-4 accent-accent"
         />
         <span className="flex-1 text-sm text-ink-2">
           Show highlights publicly

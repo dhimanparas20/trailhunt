@@ -33,6 +33,7 @@ export const BG_PRESET_HUES: { key: string; label: string; hue: number }[] = [
   { key: "ember", label: "Ember", hue: 20 },
 ];
 
+/** Default is dark — the app is a night-sky product; light stays opt-in. */
 export function getStoredTheme(): ThemeChoice {
   try {
     const value = localStorage.getItem(KEY);
@@ -40,15 +41,12 @@ export function getStoredTheme(): ThemeChoice {
   } catch {
     /* storage blocked */
   }
-  return "system";
+  return "dark";
 }
 
 function isDark(): boolean {
   const choice = getStoredTheme();
-  return (
-    choice === "dark" ||
-    (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
-  );
+  return choice !== "light";
 }
 
 function storedHue(key: string): number | null {

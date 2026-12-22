@@ -303,7 +303,7 @@ export function Profile() {
                       onChange={(event) =>
                         setRatings((current) => ({ ...current, [key]: Number(event.target.value) }))
                       }
-                      className="w-20 accent-[#0d9488]"
+                      className="w-20 accent-accent"
                     />
                     <span className="tabular w-6 text-right text-sm font-bold text-accent">
                       {ratings[key] ?? 5}
@@ -483,7 +483,7 @@ export function Profile() {
                     setAccentHueState(null);
                     setAccentHue(null);
                   }}
-                  resetLabel="Default teal"
+                  resetLabel="Default steel"
                 />
               </div>
 
