@@ -118,10 +118,10 @@ class ExpenseViewSet(ModelViewSet):
 @api_view(["GET"])
 def balances_view(request, trek_slug: str):
     """GET /treks/{slug}/expenses/balances/ → net balances + suggested transfers."""
+    from core.permissions import _is_member
+
     trek = get_object_or_404(Trek, slug=trek_slug)
-    if not request.user.is_superuser and not TrekMember.objects.filter(
-        trek=trek, user=request.user
-    ).exists():
+    if not request.user.is_superuser and not _is_member(request.user, trek.slug):
         raise exceptions.PermissionDenied("You are not a participant of this trek.")
 
     rows = compute_balances(trek)
@@ -215,11 +215,10 @@ class SettlementViewSet(ModelViewSet):
 def expense_stats(request, trek_slug: str):
     """GET /treks/{slug}/expenses/stats/ — totals for the charts:
     by member (paid vs share), by category and by date."""
+    from core.permissions import _is_member
+
     trek = get_object_or_404(Trek, slug=trek_slug)
-    if not (
-        request.user.is_superuser
-        or TrekMember.objects.filter(trek=trek, user=request.user).exists()
-    ):
+    if not (request.user.is_superuser or _is_member(request.user, trek.slug)):
         raise exceptions.PermissionDenied("You are not a participant of this trek.")
 
     expenses = list(

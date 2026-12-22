@@ -34,7 +34,13 @@ from .serializers import (
 
 
 def _member(user, trek_slug: str) -> TrekMember:
-    membership = TrekMember.objects.filter(trek__slug=trek_slug, user=user).first()
+    """Active membership row, or 403. HELD and LEFT members lose workspace
+    access (mirrors ``core.permissions.IsTrekMember``)."""
+    membership = (
+        TrekMember.objects.filter(trek__slug=trek_slug, user=user)
+        .exclude(role__in=[TrekMember.Role.HELD, TrekMember.Role.LEFT])
+        .first()
+    )
     if membership is None and not user.is_superuser:
         raise exceptions.PermissionDenied("You are not a participant of this trek.")
     return membership

@@ -9,6 +9,29 @@ from .models import Expense, Settlement
 from .services import compute_balances, create_expense, simplify_debts
 
 
+class HeldLeftAccessTests(APITestBase):
+    """HELD and LEFT members lose access to the expense workspace."""
+
+    def _shared(self, role: str) -> None:
+        self.add_member(self.participant, role=role)
+        self.authenticate(self.participant)
+
+    def test_held_member_cannot_read_balances(self):
+        self._shared("HELD")
+        response = self.client.get(f"/api/v1/treks/{self.trek.slug}/expenses/balances/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_left_member_cannot_read_balances(self):
+        self._shared("LEFT")
+        response = self.client.get(f"/api/v1/treks/{self.trek.slug}/expenses/balances/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_left_member_cannot_read_stats(self):
+        self._shared("LEFT")
+        response = self.client.get(f"/api/v1/treks/{self.trek.slug}/expenses/stats/")
+        self.assertEqual(response.status_code, 403)
+
+
 class EqualSplitTests(APITestBase):
     def test_equal_split_auto_shares_and_exact_cents(self):
         self.add_member(self.participant)

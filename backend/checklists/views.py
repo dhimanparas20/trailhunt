@@ -26,8 +26,14 @@ from .serializers import GeneralItemSerializer, MyChecklistItemSerializer, Perso
 
 
 def _require_member(user, trek_slug: str) -> None:
-    """403 unless the user belongs to this trek (or is a superuser)."""
-    if not user.is_superuser and not TrekMember.objects.filter(trek__slug=trek_slug, user=user).exists():
+    """403 unless the user is an active member of this trek (or is a superuser).
+
+    HELD and LEFT members keep their row but lose workspace access
+    (mirrors ``core.permissions.IsTrekMember``).
+    """
+    if not user.is_superuser and not TrekMember.objects.filter(
+        trek__slug=trek_slug, user=user
+    ).exclude(role__in=[TrekMember.Role.HELD, TrekMember.Role.LEFT]).exists():
         raise exceptions.PermissionDenied("You are not a participant of this trek.")
 
 

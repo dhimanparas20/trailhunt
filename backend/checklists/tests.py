@@ -5,6 +5,34 @@ from core.test_helpers import APITestBase, make_user
 from .models import GeneralItem, ItemCompletion, PersonalItem
 
 
+class HeldLeftAccessTests(APITestBase):
+    """HELD and LEFT members keep their row but lose workspace access."""
+
+    def test_held_member_cannot_read_checklist(self):
+        self.add_member(self.participant, role="HELD")
+        self.authenticate(self.participant)
+        response = self.client.get(f"/api/v1/treks/{self.trek.slug}/checklist/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_left_member_cannot_read_checklist(self):
+        self.add_member(self.participant, role="LEFT")
+        self.authenticate(self.participant)
+        response = self.client.get(f"/api/v1/treks/{self.trek.slug}/checklist/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_left_member_cannot_toggle_items(self):
+        item = PersonalItem.objects.create(
+            trek=self.trek, name="Torch", category=PersonalItem.Category.OTHER,
+            applies_to_all=True, created_by=self.host,
+        )
+        self.add_member(self.participant, role="LEFT")
+        self.authenticate(self.participant)
+        response = self.client.patch(
+            f"/api/v1/treks/{self.trek.slug}/checklist/{item.pk}/", {"checked": True}
+        )
+        self.assertEqual(response.status_code, 403)
+
+
 class MyChecklistTests(APITestBase):
     @classmethod
     def setUpTestData(cls):
