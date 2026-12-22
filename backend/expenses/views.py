@@ -191,6 +191,20 @@ class SettlementViewSet(ModelViewSet):
             note=serializer.validated_data.get("note", ""),
             created_by=request.user,
         )
+        # Push: the recipient learns they've been repaid.
+        from django.contrib.auth import get_user_model
+
+        to_user = get_user_model().objects.filter(pk=to_user_id).first()
+        if to_user:
+            notify(
+                [to_user],
+                "expense_settled",
+                title=f"₹ {settlement.amount} settled — {trek.title}",
+                body=f"{request.user.display_name} recorded a payment to you"
+                + (f" ({settlement.note[:80]})" if settlement.note else "."),
+                url=f"/trek/{trek.slug}/expenses",
+                trek_title=trek.title,
+            )
         return Response(
             SettlementSerializer(settlement, context={"request": request}).data,
             status=status.HTTP_201_CREATED,

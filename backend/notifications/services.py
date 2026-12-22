@@ -33,6 +33,7 @@ EVENTS: dict[str, EventSpec] = {
         EventSpec("new_member", "Someone joins via your link or code", "host"),
         EventSpec("host_question", "New question on your trip", "host"),
         EventSpec("new_review", "You receive a new review", "host"),
+        EventSpec("member_left", "A participant leaves your trip", "host"),
         EventSpec("request_approved", "Your join request is approved", "participant"),
         EventSpec("announcement", "Host posts an announcement", "participant"),
         EventSpec("chat_message", "New private chat message", "both"),
@@ -40,12 +41,27 @@ EVENTS: dict[str, EventSpec] = {
         EventSpec("new_poll", "New poll on a trip you're in", "participant"),
         EventSpec("new_expense", "New expense logged on your trip", "participant"),
         EventSpec("trip_update", "A trip you're in changes status", "participant"),
+        EventSpec("gear_assigned", "You're assigned a shared item to carry", "participant"),
+        EventSpec("new_document", "Host uploads a plan document", "participant"),
+        EventSpec("promoted_to_host", "You're promoted to co-host", "participant"),
+        EventSpec("member_held", "You were put on hold by the host", "participant"),
+        EventSpec("member_activated", "You're back — hold was lifted", "participant"),
+        EventSpec("expense_settled", "Someone settled an expense with you", "participant"),
+        EventSpec("new_link", "Host adds a shared link", "participant"),
+        EventSpec("itinerary_updated", "The itinerary changed", "participant"),
     ]
 }
 
 # Settings-UI ordering: chat messages reach both roles, so the toggle shows
 # in both groups (it is still ONE preference).
-HOST_EVENTS = ["join_request", "new_member", "host_question", "chat_message", "new_review"]
+HOST_EVENTS = [
+    "join_request",
+    "new_member",
+    "host_question",
+    "chat_message",
+    "new_review",
+    "member_left",
+]
 PARTICIPANT_EVENTS = [
     "request_approved",
     "announcement",
@@ -54,6 +70,14 @@ PARTICIPANT_EVENTS = [
     "new_poll",
     "new_expense",
     "trip_update",
+    "gear_assigned",
+    "new_document",
+    "promoted_to_host",
+    "member_held",
+    "member_activated",
+    "expense_settled",
+    "new_link",
+    "itinerary_updated",
 ]
 
 

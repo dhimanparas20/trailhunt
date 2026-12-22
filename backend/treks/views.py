@@ -384,6 +384,15 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
         membership.role = TrekMember.Role.HOST
         membership.save(update_fields=["role"])
         logger.info("User id=%s promoted to HOST on trek id=%s", membership.user_id, membership.trek_id)
+        # Push: the promoted co-host learns instantly.
+        notify(
+            [membership.user],
+            "promoted_to_host",
+            title=f"⭐ You're now a co-host on {membership.trek.title}",
+            body=f"{request.user.display_name} promoted you to co-host.",
+            url=f"/organize/{membership.trek.slug}",
+            trek_title=membership.trek.title,
+        )
         return Response(TrekMemberSerializer(membership).data)
 
     @action(detail=False, methods=["post"], url_path="leave")
@@ -422,7 +431,7 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             )
         notify(
             hosts,
-            "new_member",
+            "member_left",
             title=f"{request.user.display_name} left {trek.title}",
             body=reason[:160] or "They left the trip voluntarily. See the chat for details.",
             url=f"/trek/{trek.slug}/members",
@@ -495,6 +504,15 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
         membership.role = TrekMember.Role.HELD
         membership.save(update_fields=["role"])
         logger.info("User id=%s put on HOLD on trek id=%s", membership.user_id, membership.trek_id)
+        # Push: the held member learns what happened.
+        notify(
+            [membership.user],
+            "member_held",
+            title=f"⏸ You're on hold on {membership.trek.title}",
+            body=f"{request.user.display_name} put you on hold. You'll regain access when they reactivate you.",
+            url="/dashboard",
+            trek_title=membership.trek.title,
+        )
         return Response(TrekMemberSerializer(membership).data)
 
     @action(detail=True, methods=["post"])
@@ -507,6 +525,15 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             raise exceptions.ValidationError("This member is not on hold.")
         membership.role = TrekMember.Role.PARTICIPANT
         membership.save(update_fields=["role"])
+        # Push: welcome back.
+        notify(
+            [membership.user],
+            "member_activated",
+            title=f"✅ You're back on {membership.trek.title}",
+            body=f"{request.user.display_name} reactivated your access.",
+            url=f"/trek/{membership.trek.slug}",
+            trek_title=membership.trek.title,
+        )
         return Response(TrekMemberSerializer(membership).data)
 
 
@@ -526,6 +553,18 @@ class TrekLinkViewSet(ModelViewSet):
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
         serializer.save(trek=trek)
+        # Push: participants learn about the new shared link.
+        participants = [
+            m.user for m in trek.members.select_related("user").filter(role=TrekMember.Role.PARTICIPANT)
+        ]
+        notify(
+            participants,
+            "new_link",
+            title=f"🔗 New link: {serializer.instance.label or serializer.instance.kind}",
+            body=f"{self.request.user.display_name} added a shared link on {trek.title}.",
+            url=f"/trek/{trek.slug}",
+            trek_title=trek.title,
+        )
 
 
 class TripHighlightViewSet(ModelViewSet):

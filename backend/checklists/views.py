@@ -61,6 +61,19 @@ class GeneralItemViewSet(ModelViewSet):
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
         serializer.save(trek=trek, created_by=self.request.user)
+        # Push: the assigned participant learns they're carrying this.
+        from notifications.services import notify
+
+        item = serializer.instance
+        if item.assigned_to is not None:
+            notify(
+                [item.assigned_to.user],
+                "gear_assigned",
+                title=f"🎒 You're carrying: {item.name[:60]}",
+                body=f"{self.request.user.display_name} assigned you a shared item on {trek.title}.",
+                url=f"/trek/{trek.slug}/checklist",
+                trek_title=trek.title,
+            )
 
     def partial_update(self, request, *args, **kwargs):
         """Assignees may toggle ``done``; anything else needs the organizer."""
@@ -82,7 +95,25 @@ class GeneralItemViewSet(ModelViewSet):
             return Response(self.get_serializer(item).data)
         if not is_host:
             raise exceptions.PermissionDenied("Only trek hosts can edit shared items.")
-        return super().partial_update(request, *args, **kwargs)
+        previous_assignee = item.assigned_to
+        response = super().partial_update(request, *args, **kwargs)
+        # Push: if the host changed the assignee, tell the new carrier.
+        if "assigned_to" in request.data:
+            from notifications.services import notify
+
+            item.refresh_from_db()
+            if item.assigned_to is not None and (
+                previous_assignee is None or item.assigned_to.user_id != previous_assignee.user_id
+            ):
+                notify(
+                    [item.assigned_to.user],
+                    "gear_assigned",
+                    title=f"🎒 You're carrying: {item.name[:60]}",
+                    body=f"{request.user.display_name} assigned you a shared item on {item.trek.title}.",
+                    url=f"/trek/{item.trek.slug}/checklist",
+                    trek_title=item.trek.title,
+                )
+        return response
 
 
 class PersonalItemViewSet(ModelViewSet):

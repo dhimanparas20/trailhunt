@@ -17,6 +17,7 @@ from rest_framework.viewsets import ModelViewSet
 from core.filters import SafeOrderingFilter
 from core.pagination import StandardPagination
 from core.permissions import IsTrekHost, IsTrekMember
+from treks.models import TrekMember
 
 from .models import ItineraryDay, ItineraryFile
 from .serializers import ItineraryDaySerializer, ItineraryFileSerializer
@@ -49,7 +50,22 @@ class ItineraryDayViewSet(ModelViewSet):
         return context
 
     def perform_create(self, serializer):
-        serializer.save(trek=self.get_serializer_context()["trek"])
+        trek = self.get_serializer_context()["trek"]
+        serializer.save(trek=trek)
+        # Push: participants learn the itinerary changed.
+        from notifications.services import notify
+
+        participants = [
+            m.user for m in trek.members.select_related("user").filter(role=TrekMember.Role.PARTICIPANT)
+        ]
+        notify(
+            participants,
+            "itinerary_updated",
+            title=f"📅 Itinerary updated — {trek.title}",
+            body=f"{self.request.user.display_name} added Day {serializer.instance.day_number}: {serializer.instance.title}.",
+            url=f"/trek/{trek.slug}/itinerary",
+            trek_title=trek.title,
+        )
 
 
 class ItineraryFileViewSet(ModelViewSet):
@@ -80,6 +96,20 @@ class ItineraryFileViewSet(ModelViewSet):
     def perform_create(self, serializer):
         trek = self.get_serializer_context()["trek"]
         serializer.save(trek=trek, uploaded_by=self.request.user)
+        # Push: participants learn about the new plan document.
+        from notifications.services import notify
+
+        participants = [
+            m.user for m in trek.members.select_related("user").filter(role=TrekMember.Role.PARTICIPANT)
+        ]
+        notify(
+            participants,
+            "new_document",
+            title=f"📄 New plan: {serializer.instance.title[:60]}",
+            body=f"{self.request.user.display_name} uploaded a document on {trek.title}.",
+            url=f"/trek/{trek.slug}/itinerary",
+            trek_title=trek.title,
+        )
 
     @action(detail=True, methods=["get"])
     def content(self, request, **kwargs):
