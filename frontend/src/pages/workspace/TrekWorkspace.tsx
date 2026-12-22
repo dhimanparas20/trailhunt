@@ -33,6 +33,7 @@ import { useEffect, useRef, useState } from "react";
 
 import * as api from "../../api/auth";
 import { formatDateRange, formatDateTime, formatMoney, KIND_LABELS, LINK_LABELS } from "../../lib/format";
+import { DownloadDialog } from "../../components/DownloadDialog";
 import { Shell } from "../../components/layout";
 import { Avatar, Badge, GlassCard, SectionTitle, Skeleton, STATUS_TONES } from "../../components/ui";
 
@@ -412,7 +413,7 @@ export function TrekOverview() {
         {trek.highlights.length === 0 ? (
           <p className="text-sm text-muted">The host hasn't added highlight photos yet.</p>
         ) : (
-          <HighlightsGallery highlights={trek.highlights} />
+          <HighlightsGallery slug={trek.slug} highlights={trek.highlights} />
         )}
       </GlassCard>
 
@@ -430,7 +431,8 @@ export function TrekOverview() {
 
 /** Highlights grid with a full-screen viewer (X to close, single download)
  *  and a select mode for bulk downloads. */
-function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) {
+function HighlightsGallery({ slug, highlights }: { slug: string; highlights: api.TripHighlight[] }) {
+  const [downloads, setDownloads] = useState<api.TripHighlight[] | null>(null);
   const [viewing, setViewing] = useState<api.TripHighlight | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -439,19 +441,6 @@ function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) 
     setSelected((current) =>
       current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
     );
-  };
-
-  const downloadSelected = () => {
-    for (const id of selected) {
-      const highlight = highlights.find((entry) => entry.id === id);
-      if (!highlight) continue;
-      const anchor = document.createElement("a");
-      anchor.href = (highlight.is_video ? highlight.video_url : highlight.image_url) ?? "";
-      anchor.download = highlight.caption || `highlight-${highlight.id}`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-    }
   };
 
   return (
@@ -478,7 +467,7 @@ function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) 
             <button
               type="button"
               disabled={selected.length === 0}
-              onClick={downloadSelected}
+              onClick={() => setDownloads(highlights.filter((entry) => selected.includes(entry.id)))}
               className="press rounded-full border border-accent/40 bg-accent/15 px-3.5 py-1.5 text-[12.5px] font-semibold text-accent disabled:opacity-50"
             >
               <DownloadSimple size={13} className="inline" /> Download {selected.length ? `(${selected.length})` : "selected"}
@@ -520,6 +509,8 @@ function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) 
         ))}
       </div>
 
+      {downloads ? <DownloadDialog slug={slug} items={downloads} onClose={() => setDownloads(null)} /> : null}
+
       {/* Full-screen viewer */}
       {viewing ? (
         <div
@@ -546,13 +537,13 @@ function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) 
                 {viewing.caption || "Trip highlight"}
               </p>
               <div className="flex shrink-0 gap-2">
-                <a
-                  href={(viewing.is_video ? viewing.video_url : viewing.image_url) ?? "#"}
-                  download={viewing.caption || `highlight-${viewing.id}`}
+                <button
+                  type="button"
+                  onClick={() => setDownloads([viewing])}
                   className="press flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-4 py-2 text-[13px] font-semibold text-white hover:bg-white/20"
                 >
                   <DownloadSimple size={15} /> Download
-                </a>
+                </button>
                 <button
                   type="button"
                   aria-label="Close viewer"

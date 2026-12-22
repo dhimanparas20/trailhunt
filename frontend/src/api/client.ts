@@ -70,7 +70,8 @@ interface RequestOptions {
   auth?: boolean;
 }
 
-export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+/** Fetch with the access token, refreshing it once on a 401. */
+async function send(path: string, options: RequestOptions): Promise<Response> {
   const { method = "GET", body, formData, auth = true } = options;
 
   const doFetch = () =>
@@ -95,6 +96,19 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
       onAuthFailure?.();
     }
   }
+
+  return response;
+}
+
+/** GET a file through the API. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const response = await send(path, {});
+  if (!response.ok) throw new ApiError(response.status, `Download failed (${response.status})`);
+  return response.blob();
+}
+
+export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await send(path, options);
 
   if (response.status === 204) {
     return undefined as T;

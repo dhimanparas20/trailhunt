@@ -22,6 +22,7 @@ import logging
 from django.db import transaction
 from django.db.models import Count, Prefetch
 from django.db.models import Q as ModelsQ
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
@@ -80,6 +81,20 @@ def is_host_view(user, view) -> bool:
     ).exists()
 
 
+def highlight_file_response(highlight: TripHighlight) -> FileResponse:
+    """Stream a highlight as an attachment.
+
+    The CDN sends no CORS headers, so the browser cannot save the media from
+    its public URL; the SPA fetches it from here instead.
+    """
+    media = highlight.video or highlight.image
+    try:
+        handle = media.open("rb")
+    except OSError as error:
+        raise Http404("File is missing on the server.") from error
+    return FileResponse(handle, as_attachment=True, filename=media.name.rsplit("/", 1)[-1])
+
+
 class PublicTrekViewSet(ReadOnlyModelViewSet):
     """Anonymous browse of publicly listed treks (no membership data)."""
 
@@ -136,6 +151,14 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
 
         Trek.objects.filter(pk=self.get_object().pk).update(share_count=F("share_count") + 1)
         return Response({"shared": True}, status=status.HTTP_200_OK)
+
+    @action(detail=True, url_path=r"highlights/(?P<highlight_id>\d+)/download")
+    def highlight_download(self, request, slug=None, highlight_id=None):
+        """GET /treks/public/{slug}/highlights/{id}/download/ — only while highlights are public."""
+        trek = self.get_object()
+        if not trek.show_highlights:
+            raise Http404
+        return highlight_file_response(get_object_or_404(trek.highlights, pk=highlight_id))
 
     def get_queryset(self):
         from django.db.models import F, Value
@@ -619,12 +642,17 @@ class TripHighlightViewSet(ModelViewSet):
     parser_classes = [MultiPartParser, FormParser]
 
     def get_permissions(self):
-        if self.action in ("list", "retrieve"):
+        if self.action in ("list", "retrieve", "download"):
             return [permissions.IsAuthenticated(), IsTrekMember()]
         return [permissions.IsAuthenticated(), IsTrekHost()]
 
     def get_queryset(self):
         return TripHighlight.objects.filter(trek__slug=self.kwargs["trek_slug"])
+
+    @action(detail=True)
+    def download(self, request, **kwargs):
+        """Members save a highlight, whatever the public toggle says."""
+        return highlight_file_response(self.get_object())
 
     def _validate_media(self, data) -> None:
         image = data.get("image")

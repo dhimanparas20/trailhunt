@@ -371,7 +371,7 @@ function PrivateItems({
           </Button>
         ) : null}
       </div>
-      <p className="-mt-2 mb-3 text-xs text-muted">
+      <p className="mt-3 mb-4 text-xs text-muted sm:-mt-1">
         Only you ever see these — hosts and other members can't. Great for meds, documents, that secret snack stash.
       </p>
 

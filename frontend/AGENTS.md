@@ -138,6 +138,8 @@ builds). `import.meta.env` only — never `process.env` in FE code.
 - `PopularTrips.tsx` is the landing "Hot this week" podium (hidden while nothing
   ranks). Search results must pass `fromSearch` to `TrekCard`: it sends
   `?via=search`, which the ranking weighs 3x.
+- Save trip media with `DownloadDialog.tsx`, never `<a download href={image_url}>`:
+  the CDN has no CORS, so that opens a tab. Phones save through the share sheet.
 - `TrekMapCard.tsx` renders a read-only Leaflet mini-map from
   `Trek.map_location` ("lat,lng"); shown in the trek preview sidebar when a
   pin exists. `MapLocationPicker.tsx` is the host-side editor.

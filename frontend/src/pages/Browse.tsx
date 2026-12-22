@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { CaretDown, MagnifyingGlass, CheckCircle, SlidersHorizontal, X } from "@phosphor-icons/react";
 
@@ -13,6 +14,11 @@ import { Button, EmptyState, Input, Pagination, Select, Skeleton } from "../comp
 import { setDocumentMeta } from "../lib/seo";
 
 const DEFAULT_SORT = "start_date";
+/** Old links may carry the removed participant sorts: map them to the closest one left. */
+const RETIRED_SORTS: Record<string, string> = {
+  "-member_count_ann": "spots_sort_ann",
+  member_count_ann: "-spots_sort_ann",
+};
 
 const INDIAN_STATES = [
   "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
@@ -49,7 +55,8 @@ export function Browse() {
   const status = params.get("status") ?? "";
   const states = params.getAll("state");
   const budget = params.get("budget") ?? "";
-  const sort = params.get("sort") ?? DEFAULT_SORT;
+  const rawSort = params.get("sort") ?? DEFAULT_SORT;
+  const sort = RETIRED_SORTS[rawSort] ?? rawSort;
   const page = Number(params.get("page") ?? "1");
   // Completed trips are hidden unless "Show completed" is ticked or the
   // status filter is explicitly set to Completed.
@@ -135,7 +142,8 @@ export function Browse() {
         </p>
       </header>
 
-      <form className="surface rounded-[1.75rem] p-3 sm:p-4" onSubmit={(event) => event.preventDefault()}>
+      {/* z-20: the states menu must open over the trip cards below. */}
+      <form className="surface relative z-20 rounded-[1.75rem] p-3 sm:p-4" onSubmit={(event) => event.preventDefault()}>
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <Input
             type="search"
@@ -257,8 +265,6 @@ export function Browse() {
           <option value="-created_at">Newest first</option>
           <option value="title">Name (A–Z)</option>
           <option value="-title">Name (Z–A)</option>
-          <option value="-member_count_ann">Most participants</option>
-          <option value="member_count_ann">Fewest participants</option>
           <option value="-review_count_ann">Most reviewed</option>
           <option value="-avg_rating_ann">Highest rated</option>
           <option value="-spots_sort_ann">Most spots left</option>
@@ -339,6 +345,7 @@ export function Browse() {
     Selected states live in the URL as repeated ?state=… params. */
 function StateFilter({ states, onChange }: { states: string[]; onChange: (next: string[]) => void }) {
   const [open, setOpen] = useState(false);
+  const [phone, setPhone] = useState(false);
   const [search, setSearch] = useState("");
 
   const visible = INDIAN_STATES.filter((name) =>
@@ -356,14 +363,67 @@ function StateFilter({ states, onChange }: { states: string[]; onChange: (next: 
         ? states[0]
         : `${states.length} states selected`;
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const panel = (
+    <>
+      <input
+        type="search"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        placeholder="Search states…"
+        aria-label="Search states"
+        className="w-full rounded-2xl border border-line bg-glass-2 px-3 py-2.5 text-base text-ink outline-none md:py-2 md:text-sm focus:border-accent/50"
+      />
+      <div className="-mr-1 flex-1 overflow-y-auto pr-1">
+        {visible.length === 0 ? (
+          <p className="px-2 py-3 text-center text-sm text-muted">No state matches.</p>
+        ) : (
+          visible.map((name) => (
+            <label
+              key={name}
+              className="press flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2.5 text-[15px] text-ink-2 md:py-2 md:text-sm hover:bg-glass-2 hover:text-ink"
+            >
+              <input
+                type="checkbox"
+                checked={states.includes(name)}
+                onChange={() => toggle(name)}
+                className="size-4 shrink-0 accent-[var(--color-accent)]"
+              />
+              <span className="min-w-0 flex-1 truncate">{name}</span>
+              {states.includes(name) ? <CheckCircle size={15} className="shrink-0 text-accent" /> : null}
+            </label>
+          ))
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        className="press min-h-11 shrink-0 rounded-2xl border border-line bg-glass-2 px-3 py-2 text-[13px] md:min-h-0 font-semibold text-ink hover:border-line-strong"
+      >
+        Done{states.length > 0 ? ` (${states.length})` : ""}
+      </button>
+    </>
+  );
+
   return (
     <div className="relative min-w-0">
       <span className="mb-1.5 block text-[13px] font-semibold text-ink-2">State</span>
       <button
         type="button"
-        aria-haspopup="listbox"
+        aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((was) => !was)}
+        onClick={() => {
+          setPhone(window.matchMedia("(max-width: 47.99rem)").matches);
+          setOpen((was) => !was);
+        }}
         className="well flex h-12 w-full items-center justify-between gap-2 rounded-2xl pr-3 pl-4 text-left text-[15px] text-ink"
       >
         <span className="min-w-0 flex-1 truncate">
@@ -393,50 +453,26 @@ function StateFilter({ states, onChange }: { states: string[]; onChange: (next: 
         )}
       </button>
 
-      {open ? (
+      {open && phone
+        ? // Phones: a bottom sheet, clear of the screen edge and the dock.
+          createPortal(
+            <div className="scrim" role="dialog" aria-modal="true" aria-label="Choose states" onClick={() => setOpen(false)}>
+              <div
+                className="surface rise flex h-[70dvh] w-full max-w-md flex-col gap-3 rounded-3xl p-4"
+                onClick={(event) => event.stopPropagation()}
+              >
+                {panel}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+      {open && !phone ? (
         <>
           {/* Click-away shield (panel is above it) */}
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} aria-hidden />
-          <div
-            role="listbox"
-            aria-multiselectable
-            className="surface neu-raised-lg absolute top-full right-0 z-30 mt-2 flex max-h-80 w-[min(19rem,calc(100vw-3.5rem))] flex-col gap-2 overflow-hidden rounded-3xl p-3 md:right-auto md:left-0"
-          >
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search states…"
-              className="w-full rounded-2xl border border-line bg-glass-2 px-3 py-2 text-sm text-ink outline-none focus:border-accent/50"
-            />
-            <div className="-mr-1 flex-1 overflow-y-auto pr-1">
-              {visible.length === 0 ? (
-                <p className="px-2 py-3 text-center text-sm text-muted">No state matches.</p>
-              ) : (
-                visible.map((name) => (
-                  <label
-                    key={name}
-                    className="press flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 text-sm text-ink-2 hover:bg-glass-2 hover:text-ink"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={states.includes(name)}
-                      onChange={() => toggle(name)}
-                      className="size-4 shrink-0 accent-[var(--color-accent)]"
-                    />
-                    <span className="min-w-0 flex-1 truncate">{name}</span>
-                    {states.includes(name) ? <CheckCircle size={15} className="shrink-0 text-accent" /> : null}
-                  </label>
-                ))
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="press rounded-2xl border border-line bg-glass-2 px-3 py-2 text-[13px] font-semibold text-ink hover:border-line-strong"
-            >
-              Done{states.length > 0 ? ` (${states.length})` : ""}
-            </button>
+          <div className="surface neu-raised-lg absolute top-full left-0 z-30 mt-2 flex max-h-80 w-76 flex-col gap-2 overflow-hidden rounded-3xl p-3">
+            {panel}
           </div>
         </>
       ) : null}

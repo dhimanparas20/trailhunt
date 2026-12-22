@@ -8,6 +8,7 @@ import { ArrowLeft, BellSimpleRinging, CalendarDots, DownloadSimple, MapPin, Sha
 import * as api from "../api/auth";
 import * as reviewsApi from "../api/reviews";
 import { useAuth } from "../auth/AuthContext";
+import { DownloadDialog } from "../components/DownloadDialog";
 import { useToast } from "../components/Toast";
 import { enablePush, getPushState, type PushState } from "../lib/notifications";
 import { formatDateRange, formatDateTime, formatMoney, MONEY_SAFETY_NOTICE } from "../lib/format";
@@ -52,6 +53,7 @@ export function TrekPreview() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaveReason, setLeaveReason] = useState("");
 
+  const [downloads, setDownloads] = useState<api.TripHighlight[] | null>(null);
   const fromSearch = Boolean((useLocation().state as { fromSearch?: boolean } | null)?.fromSearch);
   const { data: trek, isLoading } = useQuery({
     queryKey: ["public-trek", slug],
@@ -331,7 +333,7 @@ export function TrekPreview() {
                         type="button"
                         aria-label="Download this photo"
                         title="Download"
-                        onClick={() => void downloadHighlight(highlight.image_url, highlight.id)}
+                        onClick={() => setDownloads([highlight])}
                         className="press absolute top-2 right-2 z-10 flex size-8 items-center justify-center rounded-full border border-line bg-black/45 text-white backdrop-blur-sm hover:border-line-strong hover:text-ink"
                       >
                         <DownloadSimple size={15} />
@@ -345,13 +347,16 @@ export function TrekPreview() {
                 {photoCount > 1 ? (
                   <button
                     type="button"
-                    onClick={() => void downloadAllHighlights(trek.highlights)}
+                    onClick={() => setDownloads(trek.highlights.filter((h) => !h.is_video))}
                     className="press flex items-center gap-1.5 rounded-full border border-line bg-glass-2 px-3.5 py-1.5 text-[13px] font-semibold text-ink-2 hover:border-line-strong hover:text-ink"
                   >
                     <DownloadSimple size={14} /> Download all {photoCount} photos
                   </button>
                 ) : null}
               </div>
+              {downloads ? (
+                <DownloadDialog slug={trek.slug} items={downloads} isPublic onClose={() => setDownloads(null)} />
+              ) : null}
             </GlassCard>
           ) : null}
 
@@ -828,41 +833,6 @@ function TrekReviews({ slug, hidden = false }: { slug: string; hidden?: boolean 
       )}
     </section>
   );
-}
-
-/* ------------------------------- Downloads -------------------------------- */
-
-/** Save a highlight photo. CORS-safe: fetch → blob → anchor; if the CDN
-    blocks a cross-origin fetch, fall back to opening it in a new tab
-    (desktop right-click / mobile long-press saves there). */
-async function downloadHighlight(url: string | null, id: number) {
-  if (!url) return;
-  try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Fetch failed");
-    const blob = await response.blob();
-    const href = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = href;
-    anchor.download = `trailhunt-highlight-${id}.jpg`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(href);
-  } catch {
-    window.open(url, "_blank", "noopener");
-  }
-}
-
-/** Save every highlight photo in one tap. Downloads are staggered a beat
-    apart so browsers don't swallow rapid-fire anchor clicks (Chrome asks
-    once for "allow multiple downloads"). */
-async function downloadAllHighlights(highlights: { id: number; image_url: string | null; is_video: boolean }[]) {
-  const photos = highlights.filter((h) => !h.is_video && h.image_url);
-  for (const photo of photos) {
-    await downloadHighlight(photo.image_url, photo.id);
-    await new Promise((resolve) => window.setTimeout(resolve, 450));
-  }
 }
 
 /* ------------------------------- Push opt-in ------------------------------- */

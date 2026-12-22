@@ -76,6 +76,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `GET /treks/{slug}/members/` + `DELETE /{user_id}/` | member/host | display identity only; LEFT rows only for hosts with `?include_left=true` |
 | `POST /treks/{slug}/members/{user_pk}/promote\|demote\|hold\|activate/` | host (demote = creator) | HELD members lose workspace access until reactivated |
 | `GET /treks/{slug}/summary/` | member | badge counters: unread_messages, open_polls, newest_poll_at, (hosts) pending_requests |
+| `GET /treks/{slug}/highlights/{id}/download/`, `GET /treks/public/{slug}/highlights/{id}/download/` | member / anon while `show_highlights` | attachment stream; the CDN has no CORS, so the SPA cannot save from `image_url` |
 | CRUD `/treks/{slug}/highlights/` (≤7, 50MB each) | member read / host write | public display follows trek `show_highlights` |
 | CRUD `/treks/{slug}/polls/` + `POST .../{pk}/vote\|close\|reopen/` | member | anonymous polls hide voters; `closes_at` auto-closes; close/reopen/delete = creator or hosts |
 | GET/POST `/treks/{slug}/chat/` + `/chat/{user_pk}/` | member | host↔member threads only; GET marks read; POST accepts `reply_to` |

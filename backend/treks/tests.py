@@ -1,14 +1,17 @@
 """Treks tests: public browse, create/organize, join codes, join requests."""
 
+import tempfile
 from datetime import timedelta
 from unittest import mock
 
+from django.core.files.base import ContentFile
+from django.test import override_settings
 from django.utils import timezone
 
 from core.test_helpers import APITestBase, FakeRedis, make_user
 from itinerary.models import ItineraryDay
 
-from .models import JoinRequest, Trek, TrekDailyInterest, TrekMember
+from .models import JoinRequest, Trek, TrekDailyInterest, TrekMember, TripHighlight
 from .services import create_trek
 
 
@@ -786,3 +789,58 @@ class PopularTreksTests(APITestBase):
         with mock.patch("treks.popularity.get_redis", side_effect=ConnectionError):
             self._visit(self.trek)
         self.assertEqual(self._popular(), [])
+
+
+class HighlightDownloadTests(APITestBase):
+    """Highlights stream through the API as attachments."""
+
+    def setUp(self):
+        super().setUp()
+        media = tempfile.TemporaryDirectory()
+        self.addCleanup(media.cleanup)
+        override = override_settings(MEDIA_ROOT=media.name)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.highlight = TripHighlight.objects.create(
+            trek=self.trek, created_by=self.host, image=ContentFile(b"photo-bytes", name="summit.jpg")
+        )
+        self.public_url = f"/api/v1/treks/public/{self.trek.slug}/highlights/{self.highlight.pk}/download/"
+        self.member_url = f"/api/v1/treks/{self.trek.slug}/highlights/{self.highlight.pk}/download/"
+
+    def _set_public(self, value):
+        Trek.objects.filter(pk=self.trek.pk).update(show_highlights=value)
+
+    def _assert_file(self, response):
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("attachment", response["Content-Disposition"])
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+        self.assertEqual(b"".join(response.streaming_content), b"photo-bytes")
+
+    def test_public_download_follows_the_toggle(self):
+        self._set_public(True)
+        self._assert_file(self.client.get(self.public_url))
+        self._set_public(False)
+        self.assertEqual(self.client.get(self.public_url).status_code, 404)
+
+    def test_unlisted_trek_or_foreign_highlight_is_404(self):
+        self._set_public(True)
+        rival = create_trek(self.other, {"title": "Rival", "status": Trek.Status.PLANNING, "is_listed": True})
+        Trek.objects.filter(pk=rival.pk).update(show_highlights=True)
+        foreign = f"/api/v1/treks/public/{rival.slug}/highlights/{self.highlight.pk}/download/"
+        self.assertEqual(self.client.get(foreign).status_code, 404)
+        Trek.objects.filter(pk=self.trek.pk).update(is_listed=False)
+        self.assertEqual(self.client.get(self.public_url).status_code, 404)
+
+    def test_member_download_needs_membership_only(self):
+        self._set_public(False)
+        self.assertEqual(self.client.get(self.member_url).status_code, 401)
+        self.authenticate(self.other)
+        self.assertEqual(self.client.get(self.member_url).status_code, 403)
+        self.add_member(self.participant)
+        self.authenticate(self.participant)
+        self._assert_file(self.client.get(self.member_url))
+
+    def test_missing_file_is_404(self):
+        self._set_public(True)
+        self.highlight.image.storage.delete(self.highlight.image.name)
+        self.assertEqual(self.client.get(self.public_url).status_code, 404)
