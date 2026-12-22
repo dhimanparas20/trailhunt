@@ -237,6 +237,29 @@ def with_card_stats(queryset):
     )
 
 
+class TrekDailyInterest(models.Model):
+    """How many people looked at a listed trek on one day.
+
+    ``Trek.view_count`` is a lifetime total, so it can only say what was ever
+    popular. These rows let the landing page rank what is popular now.
+    """
+
+    trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="daily_interest")
+    day = models.DateField(db_index=True)
+    # Unique visitors that day; ``search_visits`` is the subset who opened the
+    # trek from search results.
+    visits = models.PositiveIntegerField(default=0)
+    search_visits = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("trek", "day"), name="unique_interest_per_trek_day")]
+        verbose_name = "daily interest"
+        verbose_name_plural = "daily interest"
+
+    def __str__(self):
+        return f"{self.trek.title} on {self.day}: {self.visits} visits"
+
+
 def active_users(trek, *, exclude=None) -> list:
     """Users with workspace access (hosts + participants): the audience for
     crew notifications. HELD and LEFT members must not receive trip content."""

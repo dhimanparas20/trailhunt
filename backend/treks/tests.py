@@ -1,9 +1,14 @@
 """Treks tests: public browse, create/organize, join codes, join requests."""
 
-from core.test_helpers import APITestBase, make_user
+from datetime import timedelta
+from unittest import mock
+
+from django.utils import timezone
+
+from core.test_helpers import APITestBase, FakeRedis, make_user
 from itinerary.models import ItineraryDay
 
-from .models import JoinRequest, Trek, TrekMember
+from .models import JoinRequest, Trek, TrekDailyInterest, TrekMember
 from .services import create_trek
 
 
@@ -715,3 +720,69 @@ class TrekCardTests(APITestBase):
         model_admin = JoinRequestAdmin(JoinRequest, admin.site)
         model_admin.message_user = lambda *args, **kwargs: None
         model_admin.reject_selected(None, JoinRequest.objects.all())
+
+
+class PopularTreksTests(APITestBase):
+    """GET /treks/public/popular/ ranks by recent unique visits and searches."""
+
+    URL = "/api/v1/treks/public/popular/"
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch("treks.popularity.get_redis", return_value=FakeRedis())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.rival = create_trek(
+            self.other, {"title": "Rival Trek", "status": Trek.Status.CONFIRMED, "is_listed": True}
+        )
+
+    def _visit(self, trek, browser="A", **params):
+        response = self.client.get(f"/api/v1/treks/public/{trek.slug}/", params, HTTP_USER_AGENT=browser)
+        self.assertEqual(response.status_code, 200)
+
+    def _popular(self):
+        response = self.client.get(self.URL)
+        self.assertEqual(response.status_code, 200)
+        return [item["title"] for item in response.json()["items"]]
+
+    def test_empty_until_someone_visits(self):
+        self.assertEqual(self._popular(), [])
+
+    def test_refreshing_counts_once_and_more_visitors_win(self):
+        for _ in range(5):
+            self._visit(self.trek)
+        self._visit(self.rival, "A")
+        self._visit(self.rival, "B")
+        self.assertEqual(self._popular(), ["Rival Trek", "Test Trek"])
+
+    def test_opening_from_search_outranks_plain_visits(self):
+        self._visit(self.rival, "A")
+        self._visit(self.rival, "B")
+        self._visit(self.trek, via="search")
+        self.assertEqual(self._popular(), ["Test Trek", "Rival Trek"])
+
+    def test_host_cannot_promote_their_own_trek(self):
+        self.authenticate(self.host)
+        self._visit(self.trek, via="search")
+        self.assertEqual(self._popular(), [])
+
+    def test_old_interest_and_closed_or_unlisted_treks_drop_out(self):
+        today = timezone.localdate()
+        TrekDailyInterest.objects.create(trek=self.trek, day=today - timedelta(days=7), visits=99)
+        TrekDailyInterest.objects.create(trek=self.rival, day=today, visits=5)
+        self.assertEqual(self._popular(), ["Rival Trek"])
+        for change in (
+            {"is_listed": False},
+            {"status": Trek.Status.CANCELLED},
+            {"end_date": today - timedelta(days=1)},
+        ):
+            with self.subTest(change):
+                original = {field: getattr(self.rival, field) for field in change}
+                Trek.objects.filter(pk=self.rival.pk).update(**change)
+                self.assertEqual(self._popular(), [])
+                Trek.objects.filter(pk=self.rival.pk).update(**original)
+
+    def test_page_still_opens_when_the_store_is_down(self):
+        with mock.patch("treks.popularity.get_redis", side_effect=ConnectionError):
+            self._visit(self.trek)
+        self.assertEqual(self._popular(), [])

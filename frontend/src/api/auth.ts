@@ -227,8 +227,14 @@ export function listPublicTreks(params: {
   return api<Page<TrekPublic>>(`/api/v1/treks/public/${encoded ? `?${encoded}` : ""}`);
 }
 
-export function getPublicTrek(slug: string) {
-  return api<PublicTrekDetail>(`/api/v1/treks/public/${slug}/`, { auth: false });
+/** `fromSearch` feeds the popular ranking. Sent with auth so hosts' own visits don't count. */
+export function getPublicTrek(slug: string, fromSearch = false) {
+  return api<PublicTrekDetail>(`/api/v1/treks/public/${slug}/${fromSearch ? "?via=search" : ""}`);
+}
+
+/** Open upcoming trips ranked by visits and searches over the last 7 days. */
+export function listPopularTreks(limit: number) {
+  return api<Page<TrekPublic>>(`/api/v1/treks/public/popular/?page_size=${limit}`);
 }
 
 export function listMyTrekMemberships(params: { role?: string; state?: string }) {

@@ -151,6 +151,19 @@ export function GlassCard({
   );
 }
 
+/** Large heading for marketing sections; SectionTitle is the in-card one. */
+export function SectionHead({ title, note, action }: { title: string; note?: string; action?: ReactNode }) {
+  return (
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 sm:mb-8">
+      <div>
+        <h2 className="text-[clamp(1.75rem,5vw,2.6rem)] leading-tight font-extrabold tracking-[-0.025em] text-ink">{title}</h2>
+        {note ? <p className="mt-1.5 max-w-xl text-base text-ink-2">{note}</p> : null}
+      </div>
+      {action}
+    </header>
+  );
+}
+
 export function SectionTitle({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return (
     <h2 className="mb-4 flex items-center gap-3 text-xl font-bold tracking-tight text-ink">

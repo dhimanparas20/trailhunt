@@ -66,6 +66,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `POST /hosts/<id>/reviews/` | JWT | participants only, stars + comment + ≤3 images |
 | `GET/POST /treks/<slug>/reviews/` | anon/JWT | trek reviews (POST = participants only) |
 | `POST /reviews/<id>/reply/` | JWT | reviewed host (or trek's host) replies once |
+| `GET /treks/public/popular/` | anon | open upcoming treks ranked by unique visits + 3x search opens over 7 days (`treks/popularity.py`; detail takes `?via=search`) |
 | `GET /treks/public/` + `/<slug>/` | anon | listed non-draft; filters: difficulty, status, state, min_cost, max_cost; `q` also matches host display_name |
 | `POST /treks/` | JWT | creator becomes HOST (response = detail serializer) |
 | `GET /treks/`, `GET/PATCH/DELETE /treks/{slug}/` | JWT | host list; retrieve = members only; edit = host; delete = creator |

@@ -22,9 +22,10 @@ import {
 import * as api from "../api/auth";
 import { HeroScene } from "../components/HeroScene";
 import { DemoCard, PackDemo, PollDemo, SplitDemo } from "../components/LandingDemos";
+import { PopularTrips } from "../components/PopularTrips";
 import { NotificationPrompt } from "../components/NotificationPrompt";
 import { TrekCard, TrekCover } from "../components/TrekCard";
-import { Avatar, Button, EmptyState, Skeleton } from "../components/ui";
+import { Avatar, Button, EmptyState, SectionHead, Skeleton } from "../components/ui";
 import { formatDateRange, formatMoney } from "../lib/format";
 import { setDocumentMeta } from "../lib/seo";
 
@@ -175,18 +176,6 @@ function Climb() {
   );
 }
 
-function SectionHead({ title, note, action }: { title: string; note?: string; action?: React.ReactNode }) {
-  return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 sm:mb-8">
-      <div>
-        <h2 className="text-[clamp(1.75rem,5vw,2.6rem)] leading-tight font-extrabold tracking-[-0.025em] text-ink">{title}</h2>
-        {note ? <p className="mt-1.5 max-w-xl text-base text-ink-2">{note}</p> : null}
-      </div>
-      {action}
-    </header>
-  );
-}
-
 const EXTRAS = [
   { icon: <Chats size={20} />, title: "Private host chat", note: "Ask the awkward question without the whole group watching." },
   { icon: <SealCheck size={20} />, title: "Answers that stick", note: "Q&A on the trip page, with host replies highlighted." },
@@ -253,6 +242,8 @@ export function Landing() {
           </div>
         </section>
       </div>
+
+      <PopularTrips />
 
       <Climb />
 

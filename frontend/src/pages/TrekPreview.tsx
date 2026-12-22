@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useLocation } from "react-router-dom";
 import { ArrowLeft, BellSimpleRinging, CalendarDots, DownloadSimple, MapPin, ShareNetwork, Star, Users, Warning } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
@@ -52,9 +52,10 @@ export function TrekPreview() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaveReason, setLeaveReason] = useState("");
 
+  const fromSearch = Boolean((useLocation().state as { fromSearch?: boolean } | null)?.fromSearch);
   const { data: trek, isLoading } = useQuery({
     queryKey: ["public-trek", slug],
-    queryFn: () => api.getPublicTrek(slug),
+    queryFn: () => api.getPublicTrek(slug, fromSearch),
   });
 
   // Member detail (signed in only) — my_role drives the "You're in" card

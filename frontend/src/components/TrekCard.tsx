@@ -43,7 +43,11 @@ function PhotoChip({ children, className = "" }: { children: ReactNode; classNam
   );
 }
 
-export function TrekCard({ trek }: { trek: api.TrekPublic }) {
+export function TrekCard({ trek, fromSearch = false }: {
+  trek: api.TrekPublic;
+  /** Set on search results: opening one counts towards the popular ranking. */
+  fromSearch?: boolean;
+}) {
   const navigate = useNavigate();
   // The host name is a span[role=link], NOT a <Link>: an <a> inside the card's
   // outer <a> is invalid HTML. Keyboard support keeps it accessible.
@@ -55,7 +59,7 @@ export function TrekCard({ trek }: { trek: api.TrekPublic }) {
   const kind = trek.kind === "TREK" ? `${trek.difficulty.toLowerCase()} trek` : trek.trip_type || "Trip";
 
   return (
-    <Link to={`/treks/${trek.slug}`} className="group block h-full rounded-[1.75rem]">
+    <Link to={`/treks/${trek.slug}`} state={fromSearch ? { fromSearch } : undefined} className="group block h-full rounded-[1.75rem]">
       <article className="surface press hover-lift flex h-full flex-col rounded-[1.75rem] p-2.5">
         <div className="relative aspect-[16/11] overflow-hidden rounded-[1.25rem]">
           <TrekCover trek={trek} />

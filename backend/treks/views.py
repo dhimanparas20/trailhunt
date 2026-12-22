@@ -51,6 +51,7 @@ from .models import (
     TripHighlight,
     with_card_stats,
 )
+from .popularity import rank_popular, record_visit
 from .serializers import (
     AnnouncementSerializer,
     JoinRequestSerializer,
@@ -116,8 +117,17 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
         from django.db.models import F
 
         Trek.objects.filter(pk=trek.pk).update(view_count=F("view_count") + 1)
+        record_visit(request, trek, from_search=request.query_params.get("via") == "search")
         serializer = self.get_serializer(trek)
         return Response(serializer.data)
+
+    @action(detail=False, filter_backends=[], permission_classes=[permissions.AllowAny])
+    def popular(self, request):
+        """GET /treks/public/popular/ — upcoming treks by visits and searches this week."""
+        today = timezone.localdate()
+        upcoming = self.get_queryset().exclude(end_date__lt=today).exclude(end_date=None, start_date__lt=today)
+        page = self.paginate_queryset(rank_popular(upcoming))
+        return self.get_paginated_response(self.get_serializer(page, many=True).data)
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.AllowAny])
     def share(self, request, slug=None):

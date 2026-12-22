@@ -323,7 +323,7 @@ export function Browse() {
         <>
           <div className="grid gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
             {data!.items.map((trek) => (
-              <TrekCard key={trek.slug} trek={trek} />
+              <TrekCard key={trek.slug} trek={trek} fromSearch={q !== ""} />
             ))}
           </div>
           <Pagination page={data!.page} pages={data!.pages} onPage={(next) => update({ page: String(next) })} />

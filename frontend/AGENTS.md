@@ -135,6 +135,9 @@ builds). `import.meta.env` only — never `process.env` in FE code.
 - The landing hero is **theme-adaptive** via the `--hero-*` CSS variables in
   `index.css` (`:root` = night scene, `[data-theme=light]` = soft day scene).
   Hero elements read the vars inline — never hardcode scene colors again.
+- `PopularTrips.tsx` is the landing "Hot this week" podium (hidden while nothing
+  ranks). Search results must pass `fromSearch` to `TrekCard`: it sends
+  `?via=search`, which the ranking weighs 3x.
 - `TrekMapCard.tsx` renders a read-only Leaflet mini-map from
   `Trek.map_location` ("lat,lng"); shown in the trek preview sidebar when a
   pin exists. `MapLocationPicker.tsx` is the host-side editor.
