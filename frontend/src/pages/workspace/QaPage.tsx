@@ -1,5 +1,5 @@
-/** Q&A: ask the organizers, thread replies (host-only or open per question),
- * organizer answers highlighted, emoji reactions on every reply. */
+/** Q&A: ask the host, thread replies (host-only or open per question),
+ * host answers highlighted, emoji reactions on every reply. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -62,10 +62,10 @@ function ReplyRow({ slug, questionId, reply, mine }: { slug: string; questionId:
             <span className="text-sm font-semibold text-ink">{reply.author.display_name}</span>
             {reply.is_answer ? (
               <span className="flex items-center gap-1 text-[11px] font-semibold text-on">
-                <SealCheck size={13} weight="fill" /> Organizer answer
+                <SealCheck size={13} weight="fill" /> Host answer
               </span>
             ) : null}
-            {reply.edited ? <span className="text-[10.5px] text-muted italic">(edited)</span> : null}
+            {reply.edited ? <span className="text-[11px] text-muted italic">(edited)</span> : null}
             <span className="text-[11px] text-muted">{formatDateTime(reply.created_at)}</span>
             {mine && !editing ? (
               <span className="ml-auto flex gap-1">
@@ -192,7 +192,7 @@ export function QaPage() {
           rows={3}
           label=""
           aria-label="Your question"
-          placeholder="Gear doubts, travel plans, network questions — the organizers will answer here."
+          placeholder="Gear doubts, travel plans, network questions — the host will answer here."
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
         />
@@ -221,7 +221,7 @@ export function QaPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-ink">{item.author.display_name}</span>
                     <span className="text-[11px] text-muted">{formatDateTime(item.created_at)}</span>
-                    {item.edited ? <span className="text-[10.5px] text-muted italic">(edited)</span> : null}
+                    {item.edited ? <span className="text-[11px] text-muted italic">(edited)</span> : null}
                     {item.author.user_id === user?.id ? (
                       <span className="ml-auto flex gap-1.5">
                         <button
@@ -234,7 +234,7 @@ export function QaPage() {
                       </span>
                     ) : null}
                     {item.reply_policy === "HOSTS_ONLY" ? (
-                      <span className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[10.5px] font-semibold text-muted">
+                      <span className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold text-muted">
                         <ShieldStar size={11} /> hosts-only replies
                       </span>
                     ) : null}
@@ -268,7 +268,7 @@ export function QaPage() {
               ) : (
                 <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
                   <CheckCircle size={13} />
-                  {item.reply_policy === "HOSTS_ONLY" ? "Waiting for an organizer to answer." : "No answers yet — anyone on this trip can reply."}
+                  {item.reply_policy === "HOSTS_ONLY" ? "Waiting for the host to answer." : "No answers yet — anyone on this trip can reply."}
                 </p>
               )}
 
@@ -338,8 +338,8 @@ function OrganizerQuickReply({ slug, questionId }: { slug: string; questionId: n
       <Textarea
         rows={2}
         label=""
-        aria-label="Answer as the organizer"
-        placeholder="Answer as the organizer…"
+        aria-label="Answer as the host"
+        placeholder="Answer as the host…"
         value={body}
         onChange={(event) => setBody(event.target.value)}
       />

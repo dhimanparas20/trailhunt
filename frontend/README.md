@@ -1,8 +1,8 @@
 # TrailHunt — Frontend (FE)
 
 React 19 + Vite + TypeScript SPA — the trekker-facing app: browse, join, pack,
-split, review. Dark glass theme with a teal accent (mountain palette), fully
-responsive (bottom nav for trek tabs on phones).
+split, review. Neumorphic surfaces, floating glass chrome and one blaze-orange
+accent, in light and dark; fully responsive (floating dock on phones).
 
 Runs against the BE at `http://localhost:8001` (`VITE_API_BASE_URL`).
 
@@ -10,7 +10,7 @@ Runs against the BE at `http://localhost:8001` (`VITE_API_BASE_URL`).
 
 | Route | What it is |
 |---|---|
-| `/` | Landing — night-sky hero (SVG mountains, stars, moon), live upcoming treks, how-it-works, CTA |
+| `/` | Landing: dawn/night ridge hero with search, live upcoming trips, how it runs, interactive samples, CTA |
 | `/treks` | Browse — search (debounced, also matches host names), difficulty/status/**state (all India)**/**budget** filters, sort; everything lives in the URL |
 | `/treks/:slug` | Public trek preview — details, host card, request-to-join, **trek reviews** (stars, host replies) |
 | `/host/:userId` | Public host profile — bio, public links (insta/YouTube/website/phone…), hosted treks, host reviews with photos |
@@ -23,12 +23,12 @@ Runs against the BE at `http://localhost:8001` (`VITE_API_BASE_URL`).
 
 ## Theme
 
-Tailwind v4 CSS-first tokens in `src/index.css` (`@theme`): bg `#07090e`, glass
-surfaces with backdrop blur, **teal accent** `#2dd4bf` (emerald stays reserved for
-success states — per the house THEME.md §4.5 rule), Inter + JetBrains Mono,
-`prefers-reduced-motion` respected, focus-visible rings everywhere. No image assets —
-mountain art is layered SVG; trek cards without covers get a deterministic
-gradient + ridge placeholder (`PLACEHOLDER_GRADIENTS` in `Landing.tsx`).
+Tailwind v4 CSS-first tokens in `src/index.css` (`@theme`). Neumorphic `surface` /
+`well` for things in the page, `glass` for things floating above it, one
+blaze-orange accent (emerald stays reserved for success), Bricolage Grotesque
+headings, Figtree body and JetBrains Mono codes. `prefers-reduced-motion` is
+respected and focus rings are visible everywhere. The only image asset is
+`public/contours.svg`, the tiling topographic background; ridgelines are SVG paths.
 
 ## Commands (WSL)
 

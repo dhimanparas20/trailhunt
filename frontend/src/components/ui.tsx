@@ -4,7 +4,8 @@
  */
 
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
-import { CaretLeft, CaretRight, Star as StarIcon } from "@phosphor-icons/react";
+import { createPortal } from "react-dom";
+import { CaretDown, CaretLeft, CaretRight, Star as StarIcon } from "@phosphor-icons/react";
 
 /* --------------------------------- Button -------------------------------- */
 
@@ -19,13 +20,12 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  /* Theme-aware primary (frosted white on dark / dark ink on light) via .btn-primary. */
-  primary: "btn-primary font-semibold btn-primary-glow hover:brightness-[1.03] active:neu-pressed",
+  primary: "btn-primary font-semibold hover:brightness-[1.06]",
   secondary:
-    "border-line bg-glass-2 text-ink neu-raised hover:bg-glass-3 hover:border-line-strong active:neu-pressed",
+    "bg-panel font-semibold text-ink neu-raised hover:text-accent active:neu-pressed",
   danger:
-    "border-danger/40 bg-danger/10 text-danger neu-raised hover:bg-danger/20 active:neu-pressed",
-  ghost: "border-transparent bg-transparent text-ink-2 hover:text-ink hover:bg-glass-2",
+    "bg-panel font-semibold text-danger neu-raised hover:bg-danger/10 active:neu-pressed",
+  ghost: "bg-transparent font-semibold text-ink-2 hover:text-ink hover:bg-glass-2",
 };
 
 export function Button({ variant = "secondary", busy, full, className = "", children, disabled, ...rest }: ButtonProps) {
@@ -33,7 +33,7 @@ export function Button({ variant = "secondary", busy, full, className = "", chil
     <button
       {...rest}
       disabled={disabled || busy}
-      className={`press inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-[15px] ${
+      className={`press inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl px-5 text-[15px] whitespace-nowrap ${
         full ? "w-full" : ""
       } ${BUTTON_VARIANTS[variant]} disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
     >
@@ -63,12 +63,12 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 export function Input({ label, hint, error, icon, className = "", ...rest }: InputProps) {
   return (
     <label className={`block ${className}`}>
-      {label ? <span className="mb-1.5 block text-[12.5px] font-semibold text-ink-2">{label}</span> : null}
+      {label ? <span className="mb-1.5 block text-[13px] font-semibold text-ink-2">{label}</span> : null}
       <span className="relative block">
         {icon ? <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">{icon}</span> : null}
         <input
           {...rest}
-          className={`w-full rounded-xl border border-transparent bg-glass-3/40 neu-inset px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-accent/40 focus:outline-none focus:ring-3 focus:ring-accent/20 ${
+          className={`w-full rounded-2xl border border-transparent well px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-accent/40 focus:outline-none focus:ring-3 focus:ring-accent/20 ${
             icon ? "pl-11" : ""
           } ${error ? "!border-danger/60" : ""}`}
         />
@@ -88,10 +88,10 @@ export function Textarea({
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label?: ReactNode; hint?: string; error?: string }) {
   return (
     <label className={`block ${className}`}>
-      {label ? <span className="mb-1.5 block text-[12.5px] font-semibold text-ink-2">{label}</span> : null}
+      {label ? <span className="mb-1.5 block text-[13px] font-semibold text-ink-2">{label}</span> : null}
       <textarea
         {...rest}
-        className={`w-full rounded-xl border border-transparent bg-glass-3/40 neu-inset px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-accent/40 focus:outline-none focus:ring-3 focus:ring-accent/20 ${
+        className={`w-full rounded-2xl border border-transparent well px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-accent/40 focus:outline-none focus:ring-3 focus:ring-accent/20 ${
           error ? "!border-danger/60" : ""
         }`}
       />
@@ -109,13 +109,21 @@ export function Select({
 }: InputHTMLAttributes<HTMLSelectElement> & { label?: ReactNode; children: ReactNode }) {
   return (
     <label className={`block ${className}`}>
-      {label ? <span className="mb-1.5 block text-[12.5px] font-semibold text-ink-2">{label}</span> : null}
-      <select
-        {...rest}
-        className="w-full appearance-none rounded-xl border border-transparent bg-glass-3/40 neu-inset px-4 py-3 text-[15px] text-ink focus:border-accent/40 focus:outline-none focus:ring-3 focus:ring-accent/20"
-      >
-        {children}
-      </select>
+      {label ? <span className="mb-1.5 block text-[13px] font-semibold text-ink-2">{label}</span> : null}
+      <span className="relative block">
+        <select
+          {...rest}
+          className="w-full cursor-pointer appearance-none truncate rounded-2xl border border-transparent well py-3 pr-10 pl-4 text-[15px] text-ink focus:border-accent/40 focus:outline-none focus:ring-3 focus:ring-accent/20 [&>option]:bg-panel"
+        >
+          {children}
+        </select>
+        <CaretDown
+          size={14}
+          weight="bold"
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-muted"
+        />
+      </span>
     </label>
   );
 }
@@ -136,7 +144,7 @@ export function GlassCard({
   return (
     <div
       onClick={onClick}
-      className={`glass neu-raised rounded-2xl border border-line ${padded ? "p-5" : ""} ${className}`}
+      className={`surface rounded-3xl ${padded ? "p-5 sm:p-6" : ""} ${className}`}
     >
       {children}
     </div>
@@ -145,8 +153,12 @@ export function GlassCard({
 
 export function SectionTitle({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return (
-    <h2 className="mb-4 flex items-center gap-2.5 text-xl font-bold tracking-tight text-ink">
-      {icon ? <span className="text-accent">{icon}</span> : null}
+    <h2 className="mb-4 flex items-center gap-3 text-xl font-bold tracking-tight text-ink">
+      {icon ? (
+        <span aria-hidden="true" className="neu-xs flex size-9 shrink-0 items-center justify-center rounded-xl bg-panel text-accent">
+          {icon}
+        </span>
+      ) : null}
       {children}
     </h2>
   );
@@ -157,17 +169,17 @@ export function SectionTitle({ icon, children }: { icon?: ReactNode; children: R
 type BadgeTone = "accent" | "on" | "danger" | "warn" | "info" | "muted";
 
 const BADGE_TONES: Record<BadgeTone, string> = {
-  accent: "bg-accent/15 text-accent border-accent/30",
-  on: "bg-on/15 text-on border-on/30",
-  danger: "bg-danger/15 text-danger border-danger/30",
-  warn: "bg-warn/15 text-warn border-warn/30",
-  info: "bg-info/15 text-info border-info/30",
-  muted: "bg-glass-2 text-muted border-line",
+  accent: "bg-accent/15 text-accent",
+  on: "bg-on/15 text-on",
+  danger: "bg-danger/15 text-danger",
+  warn: "bg-warn/15 text-warn",
+  info: "bg-info/15 text-info",
+  muted: "bg-glass-3 text-ink-2",
 };
 
 export function Badge({ tone = "muted", children }: { tone?: BadgeTone; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${BADGE_TONES[tone]}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold whitespace-nowrap ${BADGE_TONES[tone]}`}>
       {children}
     </span>
   );
@@ -254,14 +266,14 @@ export function Avatar({ name, url, size = 40 }: { name: string; url?: string | 
 /* --------------------------- Skeleton & empty state ------------------------ */
 
 export function Skeleton({ className = "" }: { className?: string }) {
-  return <div className={`th-shimmer rounded-xl bg-glass-3 ${className}`} />;
+  return <div className={`th-shimmer rounded-3xl bg-glass-3 ${className}`} />;
 }
 
 export function EmptyState({ icon, title, note }: { icon?: ReactNode; title: string; note?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line px-6 py-12 text-center">
-      {icon ? <span className="text-muted">{icon}</span> : null}
-      <p className="font-semibold text-ink-2">{title}</p>
+    <div className="flex flex-col items-center justify-center gap-2 well rounded-3xl px-6 py-14 text-center">
+      {icon ? <span className="surface mb-2 flex size-16 items-center justify-center rounded-2xl text-accent">{icon}</span> : null}
+      <p className="font-display text-lg font-bold text-ink">{title}</p>
       {note ? <p className="max-w-sm text-sm text-muted">{note}</p> : null}
     </div>
   );
@@ -302,15 +314,16 @@ export function ConfirmDialog({
 
   if (!open) return null;
 
-  return (
+  // Portaled: a backdrop-filter or transform on any ancestor would trap it.
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={onCancel}
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="scrim"
     >
-      <GlassCard className="rise neu-raised-lg w-full max-w-sm" onClick={(event) => event.stopPropagation()}>
+      <GlassCard className="rise w-full max-w-sm" onClick={(event) => event.stopPropagation()}>
         <p className="text-lg font-bold text-ink">{title}</p>
         {note ? <p className="mt-2 text-sm text-ink-2">{note}</p> : null}
         <div className="mt-5 flex gap-3">
@@ -322,7 +335,8 @@ export function ConfirmDialog({
           </Button>
         </div>
       </GlassCard>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

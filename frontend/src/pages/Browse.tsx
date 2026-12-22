@@ -3,12 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { MagnifyingGlass, CheckCircle, SlidersHorizontal, X } from "@phosphor-icons/react";
+import { CaretDown, MagnifyingGlass, CheckCircle, SlidersHorizontal, X } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
-import { TrekCard } from "./Landing";
+import { TrekCard } from "../components/TrekCard";
 import { TRIP_TYPES } from "../lib/format";
-import { EmptyState, Input, Pagination, Select, Skeleton } from "../components/ui";
+import { Button, EmptyState, Input, Pagination, Select, Skeleton } from "../components/ui";
 
 import { setDocumentMeta } from "../lib/seo";
 
@@ -37,7 +37,7 @@ export function Browse() {
 
   setDocumentMeta({
     title: "Browse treks & trips across India",
-    description: "Publicly listed treks and trips — filter by kind (trek or trip), difficulty, state and budget, then request to join.",
+    description: "Publicly listed treks and trips: filter by kind (trek or trip), difficulty, state and budget, then request to join.",
     path: "/treks",
   });
   const [params, setParams] = useSearchParams();
@@ -59,6 +59,8 @@ export function Browse() {
 
   // Debounce the free-text search (also matches host display names server-side).
   const [searchInput, setSearchInput] = useState(q);
+  // Phones: filters fold away so trips are on the first screen.
+  const [showFilters, setShowFilters] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (searchInput === q) return;
@@ -97,6 +99,13 @@ export function Browse() {
     q || kind || difficulty || tripType || status || states.length > 0 || budget || sort !== DEFAULT_SORT,
   );
 
+  // Filters living in the fold-out panel (kind and search are always visible).
+  const foldedCount =
+    [difficulty, tripType, status, budget].filter(Boolean).length +
+    (states.length > 0 ? 1 : 0) +
+    (sort !== DEFAULT_SORT ? 1 : 0) +
+    (params.get("show_completed") === "1" ? 1 : 0);
+
   /** Replace the whole ?state=… set (checkbox multi-select). */
   const setStates = (next: string[]) => {
     const search = new URLSearchParams(params);
@@ -118,74 +127,71 @@ export function Browse() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Browse trips</h1>
-          <p className="mt-1 text-sm text-ink-2">
-            Publicly listed trips from the community. Search titles, regions or host names. Join links open more.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {/* Live trip count — reflects every filter and the completed toggle. */}
-          <div
-            className="neu-raised flex items-center gap-2.5 rounded-2xl border border-accent/40 bg-accent/10 px-5 py-2.5"
-            aria-live="polite"
-            aria-label={`${currentTotal ?? 0} trips in the current view`}
-          >
-            <span className="text-2xl font-extrabold tabular-nums text-accent drop-shadow-[0_0_12px_rgb(45_212_191/0.45)]">{currentTotal ?? "…"}</span>
-            <span className="text-[11px] font-bold uppercase leading-tight tracking-wider text-ink-2">
-              trips
-              <br />
-              {filtersActive ? "matching" : "listed"}
-            </span>
-          </div>
-          <label className="press flex cursor-pointer items-center gap-2 rounded-full border border-line bg-glass-2 px-4 py-2 text-[13px] font-semibold text-ink-2 hover:text-ink">
-          <input
-            type="checkbox"
-            checked={showCompleted}
-            onChange={(event) => {
-              const next = new URLSearchParams(params);
-              if (event.target.checked) next.set("show_completed", "1");
-              else next.delete("show_completed");
-              setParams(next, { replace: true });
-            }}
-            className="size-4 accent-[var(--color-accent)]"
-          />
-          Show completed
-        </label>
-        </div>
+      <header>
+        <h1 className="text-[clamp(2rem,7vw,3rem)] leading-tight font-extrabold tracking-[-0.03em] text-ink">Browse trips</h1>
+        <p className="mt-1 text-base text-ink-2" aria-live="polite">
+          <span className="tabular font-bold text-accent">{currentTotal ?? "…"}</span>{" "}
+          {currentTotal === 1 ? "trip" : "trips"} {filtersActive ? "matching" : "open to everyone"}
+        </p>
       </header>
 
-      <form
-        className="glass grid grid-cols-2 gap-3 rounded-2xl border border-line p-4 sm:flex sm:flex-wrap sm:items-end"
-        onSubmit={(event) => event.preventDefault()}
-      >
-        <Input
-          label="Search"
-          icon={<MagnifyingGlass size={16} />}
-          placeholder="Trip, region or host name…"
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
-          className="col-span-2 sm:flex-1"
-        />
-        <Select
-          label="Type"
-          value={kind}
-          onChange={(event) =>
-            update({ kind: event.target.value, difficulty: "", trip_type: "" })
-          }
-          className="sm:w-36"
+      <form className="surface rounded-[1.75rem] p-3 sm:p-4" onSubmit={(event) => event.preventDefault()}>
+        <div className="flex flex-col gap-3 md:flex-row md:items-center">
+          <Input
+            type="search"
+            aria-label="Search trips by name, region or host"
+            icon={<MagnifyingGlass size={18} />}
+            placeholder="Trip, region or host"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            className="md:flex-1"
+          />
+          <div className="flex items-center gap-2">
+            <div className="neu-inset flex min-w-0 flex-1 rounded-2xl p-1" role="group" aria-label="Trip kind">
+              {[
+                { value: "", label: "All" },
+                { value: "TREK", label: "Treks" },
+                { value: "TRIP", label: "Trips" },
+              ].map((option) => (
+                <button
+                  key={option.label}
+                  type="button"
+                  aria-pressed={kind === option.value}
+                  onClick={() => update({ kind: option.value, difficulty: "", trip_type: "" })}
+                  className="tab-key flex-1 px-3 sm:px-4"
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <Button
+              aria-label={foldedCount > 0 ? `Filters, ${foldedCount} active` : "Filters"}
+              aria-expanded={showFilters}
+              aria-controls="trip-filters"
+              onClick={() => setShowFilters((open) => !open)}
+              className="min-h-13 px-4 md:hidden"
+            >
+              <SlidersHorizontal size={18} />
+              <span className="hidden min-[360px]:inline">Filters</span>
+              {foldedCount > 0 ? (
+                <span className="btn-primary tabular flex size-5.5 items-center justify-center rounded-full text-xs font-bold">
+                  {foldedCount}
+                </span>
+              ) : null}
+            </Button>
+          </div>
+        </div>
+
+        <div
+          id="trip-filters"
+          className={`${showFilters ? "grid" : "hidden md:grid"} rise mt-4 grid-cols-2 gap-3 border-t border-line pt-4 md:grid-cols-3 lg:grid-cols-5`}
         >
-          <option value="">Treks + Trips</option>
-          <option value="TREK">Trek</option>
-          <option value="TRIP">Trip</option>
-        </Select>
         {kind === "TREK" ? (
           <Select
             label="Difficulty"
             value={difficulty}
             onChange={(event) => update({ difficulty: event.target.value })}
-            className="sm:w-36"
+            className="min-w-0"
           >
             <option value="">Any</option>
             <option value="EASY">Easy</option>
@@ -198,7 +204,7 @@ export function Browse() {
             label="Trip type"
             value={tripType}
             onChange={(event) => update({ trip_type: event.target.value })}
-            className="sm:w-44"
+            className="min-w-0"
           >
             <option value="">Any</option>
             {/* "Other (write your own)" is a host-form write-in — hosts type
@@ -214,7 +220,7 @@ export function Browse() {
           label="Status"
           value={status}
           onChange={(event) => update({ status: event.target.value })}
-          className="sm:w-36"
+          className="min-w-0"
         >
           <option value="">Any</option>
           <option value="PLANNING">Planning</option>
@@ -228,7 +234,7 @@ export function Browse() {
           label="Budget"
           value={budget}
           onChange={(event) => update({ budget: event.target.value })}
-          className="col-span-2 sm:w-40"
+          className="min-w-0"
         >
           {BUDGETS.map((option) => (
             <option key={option.key || "any"} value={option.key}>
@@ -244,10 +250,10 @@ export function Browse() {
           }
           value={sort}
           onChange={(event) => update({ sort: event.target.value })}
-          className="col-span-2 sm:w-48"
+          className="col-span-2 md:col-span-1 min-w-0"
         >
-          <option value="start_date">Start date — soonest</option>
-          <option value="-start_date">Start date — latest</option>
+          <option value="start_date">Start date: soonest</option>
+          <option value="-start_date">Start date: latest</option>
           <option value="-created_at">Newest first</option>
           <option value="title">Name (A–Z)</option>
           <option value="-title">Name (Z–A)</option>
@@ -257,9 +263,23 @@ export function Browse() {
           <option value="-avg_rating_ann">Highest rated</option>
           <option value="-spots_sort_ann">Most spots left</option>
           <option value="spots_sort_ann">Fewest spots left</option>
-          <option value="cost_estimate">Budget — lowest</option>
-          <option value="-cost_estimate">Budget — highest</option>
+          <option value="cost_estimate">Budget: lowest</option>
+          <option value="-cost_estimate">Budget: highest</option>
         </Select>
+          <label className="col-span-2 flex min-h-12 cursor-pointer items-center gap-3 self-end text-[15px] font-medium text-ink-2 md:col-span-1">
+            <input
+              type="checkbox"
+              checked={showCompleted}
+              onChange={(event) => {
+                const next = new URLSearchParams(params);
+                if (event.target.checked) next.set("show_completed", "1");
+                else next.delete("show_completed");
+                setParams(next, { replace: true });
+              }}
+            />
+            Show completed
+          </label>
+        </div>
       </form>
 
       {/* Active filter indicator + reset */}
@@ -288,20 +308,20 @@ export function Browse() {
       ) : null}
 
       {isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
           {[0, 1, 2, 3, 4, 5].map((key) => (
-            <Skeleton key={key} className="h-72" />
+            <Skeleton key={key} className="h-96" />
           ))}
         </div>
       ) : (data?.items.length ?? 0) === 0 ? (
         <EmptyState
           icon={<MagnifyingGlass size={28} />}
           title="No trips match"
-          note="Try clearing the filters — or come back later, new trips get listed all the time."
+          note="Try clearing a filter or two, or check back later for new listings."
         />
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
             {data!.items.map((trek) => (
               <TrekCard key={trek.slug} trek={trek} />
             ))}
@@ -337,16 +357,16 @@ function StateFilter({ states, onChange }: { states: string[]; onChange: (next: 
         : `${states.length} states selected`;
 
   return (
-    <div className="col-span-2 relative sm:w-52">
+    <div className="relative min-w-0">
+      <span className="mb-1.5 block text-[13px] font-semibold text-ink-2">State</span>
       <button
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
-        className="press flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-glass-2 px-3.5 py-2.5 text-left text-sm font-semibold text-ink hover:border-line-strong"
+        className="well flex h-12 w-full items-center justify-between gap-2 rounded-2xl pr-3 pl-4 text-left text-[15px] text-ink"
       >
         <span className="min-w-0 flex-1 truncate">
-          <span className="mb-0.5 block text-[11px] font-bold uppercase tracking-wide text-muted">State</span>
           {summary}
         </span>
         {states.length > 0 ? (
@@ -368,7 +388,9 @@ function StateFilter({ states, onChange }: { states: string[]; onChange: (next: 
           >
             <X size={12} />
           </span>
-        ) : null}
+        ) : (
+          <CaretDown size={14} weight="bold" className="shrink-0 text-muted" />
+        )}
       </button>
 
       {open ? (
@@ -378,14 +400,14 @@ function StateFilter({ states, onChange }: { states: string[]; onChange: (next: 
           <div
             role="listbox"
             aria-multiselectable
-            className="glass absolute top-full left-0 z-30 mt-2 flex max-h-72 w-full min-w-64 flex-col gap-2 overflow-hidden rounded-2xl border border-line p-3 shadow-xl"
+            className="surface neu-raised-lg absolute top-full right-0 z-30 mt-2 flex max-h-80 w-[min(19rem,calc(100vw-3.5rem))] flex-col gap-2 overflow-hidden rounded-3xl p-3 md:right-auto md:left-0"
           >
             <input
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search states…"
-              className="w-full rounded-xl border border-line bg-glass-2 px-3 py-2 text-sm text-ink outline-none focus:border-accent/50"
+              className="w-full rounded-2xl border border-line bg-glass-2 px-3 py-2 text-sm text-ink outline-none focus:border-accent/50"
             />
             <div className="-mr-1 flex-1 overflow-y-auto pr-1">
               {visible.length === 0 ? (
@@ -411,7 +433,7 @@ function StateFilter({ states, onChange }: { states: string[]; onChange: (next: 
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="press rounded-xl border border-line bg-glass-2 px-3 py-2 text-[13px] font-semibold text-ink hover:border-line-strong"
+              className="press rounded-2xl border border-line bg-glass-2 px-3 py-2 text-[13px] font-semibold text-ink hover:border-line-strong"
             >
               Done{states.length > 0 ? ` (${states.length})` : ""}
             </button>

@@ -196,12 +196,12 @@ export function Profile() {
     : user.profile.avatar_url;
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6">
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
       {/* Header + avatar (always visible) */}
       <header className="flex items-center gap-4">
         <Avatar name={form.display_name || user.email} url={avatarUrl} size={72} />
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">
+          <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">
             {form.display_name || "Your profile"}
           </h1>
           <p className="text-sm text-muted">{user.email}</p>
@@ -223,22 +223,18 @@ export function Profile() {
       </header>
 
       {/* Tab nav */}
-      <nav aria-label="Profile sections" className="no-scrollbar sticky top-14 z-20 flex gap-1 overflow-x-auto">
-        <div className="glass flex gap-1 rounded-2xl border border-line p-1.5">
+      <nav aria-label="Profile sections" className="sticky top-[5.25rem] z-20">
+        <div className="tab-rail">
           {TABS.map((item) => (
             <button
               key={item.key}
               type="button"
               onClick={() => setTab(item.key)}
               aria-current={tab === item.key ? "page" : undefined}
-              className={`press flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13px] font-semibold ${
-                tab === item.key
-                  ? "bg-accent/15 text-accent ring-1 ring-accent/30 ring-inset"
-                  : "text-ink-2 hover:bg-glass-2 hover:text-ink"
-              }`}
+              className="tab-key"
             >
               {item.icon}
-              <span className="hidden sm:inline">{item.label}</span>
+              {item.label}
             </button>
           ))}
         </div>
@@ -305,7 +301,7 @@ export function Profile() {
               <p className="mb-2 text-[12.5px] font-semibold text-ink-2">Self-rating (1-10)</p>
               <div className="grid gap-3 sm:grid-cols-3">
                 {RATINGS.map(({ key, label }) => (
-                  <div key={key} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-3 py-2.5">
+                  <div key={key} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-3 py-2.5">
                     <span className="flex-1 text-sm text-ink-2">{label}</span>
                     <input
                       type="range"
@@ -315,7 +311,7 @@ export function Profile() {
                       onChange={(event) =>
                         setRatings((current) => ({ ...current, [key]: Number(event.target.value) }))
                       }
-                      className="w-20 accent-accent"
+                      className="w-24 accent-accent"
                     />
                     <span className="tabular w-6 text-right text-sm font-bold text-accent">
                       {ratings[key] ?? 5}
@@ -386,7 +382,7 @@ export function Profile() {
             </p>
             <div className="flex flex-col gap-2">
               {(linksQuery.data?.items ?? []).map((link) => (
-                <div key={link.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-2.5">
+                <div key={link.id} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-2.5">
                   <Badge tone="on">{link.kind}</Badge>
                   <span className="flex-1 truncate text-sm text-ink">{link.label || link.value}</span>
                   <Button
@@ -399,7 +395,7 @@ export function Profile() {
                   </Button>
                 </div>
               ))}
-              <div className="grid gap-2 sm:grid-cols-[auto,1fr,1fr,auto]">
+              <div className="grid gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto]">
                 <Select
                   value={linkDraft.kind}
                   onChange={(event) =>
@@ -461,7 +457,7 @@ export function Profile() {
                   }}
                   className={`press flex items-center gap-2 rounded-full border px-4 py-2.5 text-[13px] font-semibold ${
                     themeChoice === value
-                      ? "border-accent/40 bg-accent/15 text-accent"
+                      ? "border-transparent neu-inset text-accent"
                       : "border-line bg-glass-2 text-ink-2 hover:text-ink"
                   }`}
                 >
@@ -495,7 +491,7 @@ export function Profile() {
                     setAccentHueState(null);
                     setAccentHue(null);
                   }}
-                  resetLabel="Default steel"
+                  resetLabel="Default blaze"
                 />
               </div>
 
@@ -521,12 +517,12 @@ export function Profile() {
                     setBgHueState(null);
                     setBgHue(null);
                   }}
-                  resetLabel="Default night"
+                  resetLabel="Default fog"
                 />
               </div>
             </div>
             <p className="mt-3 text-xs text-muted">
-              Drag a ring (or use arrow keys) to dial in any hue — saved on this browser only, applied instantly
+              Drag a ring (or use arrow keys) to dial in any hue, saved on this browser only and applied instantly
               across both light and dark themes.
             </p>
           </GlassCard>

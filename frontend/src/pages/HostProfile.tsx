@@ -23,7 +23,7 @@ import { useToast } from "../components/Toast";
 import { ApiError } from "../api/client";
 import { formatDate } from "../lib/format";
 import { setDocumentMeta } from "../lib/seo";
-import { TrekCard } from "./Landing";
+import { TrekCard } from "../components/TrekCard";
 import { Avatar, Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton, StarRow, Textarea } from "../components/ui";
 
 const LINK_META: Record<HostLinkKind, { label: string; icon: React.ReactNode; href: (value: string) => string }> = {
@@ -86,7 +86,7 @@ function ReviewForm({ hostId, onDone }: { hostId: number; onDone: () => void }) 
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="press flex items-center gap-2 rounded-xl border border-line bg-glass-2 px-3.5 py-2 text-[13px] font-semibold text-ink-2 hover:text-ink"
+          className="press flex items-center gap-2 rounded-2xl border border-line bg-glass-2 px-3.5 py-2 text-[13px] font-semibold text-ink-2 hover:text-ink"
         >
           <Camera size={15} /> {images.length ? `${images.length} photo(s)` : "Add photos"}
         </button>
@@ -193,11 +193,11 @@ export function HostProfile() {
 
   return (
     <div className="flex flex-col gap-6">
-      <GlassCard className="flex flex-wrap items-start gap-5">
+      <GlassCard className="flex flex-col items-start gap-5 sm:flex-row">
         <Avatar name={data.display_name} url={data.avatar_url} size={84} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-ink">{data.display_name}</h1>
+            <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">{data.display_name}</h1>
             <Badge tone="accent">
               <Mountains size={11} weight="fill" /> Host
             </Badge>
@@ -231,9 +231,9 @@ export function HostProfile() {
             </div>
           ) : null}
         </div>
-        <div className="flex flex-col gap-2 text-center">
+        <div className="well flex w-full items-baseline justify-center gap-2 rounded-2xl px-5 py-3 text-center sm:w-auto sm:flex-col sm:items-center sm:gap-0.5">
           <p className="tabular text-2xl font-bold text-ink">{data.stats.treks_hosted}</p>
-          <p className="text-[11px] font-semibold tracking-wide text-muted uppercase">Trips hosted</p>
+          <p className="text-sm whitespace-nowrap text-ink-2">Trips hosted</p>
         </div>
       </GlassCard>
 
@@ -242,7 +242,7 @@ export function HostProfile() {
           <SectionTitle icon={<Mountains size={20} />}>
             <span className="text-lg">Hosted trips</span>
           </SectionTitle>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {data.treks.map((trek) => (
               <TrekCard key={trek.slug} trek={trek} />
             ))}

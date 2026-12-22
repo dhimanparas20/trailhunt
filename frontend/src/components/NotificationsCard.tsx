@@ -52,7 +52,7 @@ function ToggleRow({
       aria-label={label}
       onClick={onToggle}
       disabled={busy}
-      className="press flex w-full items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 text-left hover:border-line-strong"
+      className="press flex w-full items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3 text-left hover:border-line-strong"
     >
       <span className="flex-1 text-sm text-ink-2">{label}</span>
       <span
@@ -131,7 +131,7 @@ export function NotificationsCard() {
       </p>
 
       {/* Master enable + subscription state */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm font-semibold text-ink">
             {subscribed ? <BellSimpleRinging size={16} className="text-on" /> : <BellSlash size={16} className="text-muted" />}

@@ -160,7 +160,7 @@ function CreatePoll({ slug, onDone }: { slug: string; onDone: () => void }) {
         ) : null}
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+        <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
           <input
             type="checkbox"
             checked={allowMultiple}
@@ -169,7 +169,7 @@ function CreatePoll({ slug, onDone }: { slug: string; onDone: () => void }) {
           />
           <span className="text-sm text-ink-2">Allow multiple selections</span>
         </label>
-        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+        <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
           <input
             type="checkbox"
             checked={isAnonymous}
@@ -335,12 +335,12 @@ function PollCard({
               {!poll.is_anonymous && option.votes.length > 0 ? (
                 <span className="relative mt-2 flex flex-wrap gap-1.5">
                   {option.votes.slice(0, 8).map((voteRow, index) => (
-                    <span key={index} className="flex items-center gap-1 rounded-full border border-line bg-glass-2 px-2 py-0.5 text-[10.5px] text-ink-2">
+                    <span key={index} className="flex items-center gap-1 rounded-full border border-line bg-glass-2 px-2 py-0.5 text-[11px] text-ink-2">
                       <Avatar name={voteRow.user?.display_name ?? "?"} url={voteRow.user?.avatar_url ?? null} size={14} />
                       {voteRow.user?.display_name.split(" ")[0] ?? "Anonymous"}
                     </span>
                   ))}
-                  {option.votes.length > 8 ? <span className="text-[10.5px] text-muted">+{option.votes.length - 8} more</span> : null}
+                  {option.votes.length > 8 ? <span className="text-[11px] text-muted">+{option.votes.length - 8} more</span> : null}
                 </span>
               ) : null}
             </button>

@@ -14,9 +14,9 @@ function MembershipCard({ row }: { row: api.MyTrek }) {
   const { trek, role } = row;
   return (
     <Link to={role === "HOST" ? `/organize/${trek.slug}` : `/trek/${trek.slug}`} className="group block">
-      <GlassCard className="press h-full group-hover:border-line-strong">
+      <GlassCard className="press hover-lift h-full">
         <div className="flex items-start justify-between gap-3">
-          <h3 className="truncate text-lg font-bold tracking-tight text-ink">{trek.title}</h3>
+          <h3 className="line-clamp-2 text-lg font-bold tracking-tight text-ink">{trek.title}</h3>
           <div className="flex shrink-0 items-center gap-1.5">
             {role === "HOST" && row.open_requests > 0 ? (
               <Badge tone="warn">{row.open_requests} waiting</Badge>
@@ -25,7 +25,7 @@ function MembershipCard({ row }: { row: api.MyTrek }) {
           </div>
         </div>
         <p className="mt-1 text-sm text-ink-2">{trek.location || "Location TBD"}</p>
-        <div className="mt-4 flex items-center justify-between border-t border-line/60 pt-3 text-xs text-muted">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line/60 pt-3 text-xs text-muted">
           <span>{formatDateRange(trek.start_date, trek.end_date)}</span>
           <span>{trek.member_count} participants</span>
         </div>
@@ -36,7 +36,7 @@ function MembershipCard({ row }: { row: api.MyTrek }) {
 
 function TripGrid({ rows }: { rows: api.MyTrek[] }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {rows.map((row) => (
         <MembershipCard key={`${row.trek.slug}-${row.role}`} row={row} />
       ))}
@@ -70,12 +70,12 @@ export function Dashboard() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">
+          <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">
             {view === "requests" ? "My requests" : "My trips"}
           </h1>
           <p className="mt-1 text-sm text-ink-2">
             {view === "requests"
-              ? "Every trip you asked to join — withdraw while you wait."
+              ? "Every trip you asked to join. Withdraw while you wait."
               : "Trips you're hosting and trips you've joined, clearly separated."}
           </p>
         </div>
@@ -89,7 +89,7 @@ export function Dashboard() {
       </header>
 
       {/* View tabs: trips | requests */}
-      <div className="flex gap-2">
+      <div className="tab-rail">
         {[
           { key: "trips", label: "My trips", icon: <Compass size={15} />, href: "/dashboard" },
           { key: "requests", label: "Requests", icon: <Clock size={15} />, href: "/dashboard?view=requests" },
@@ -97,11 +97,8 @@ export function Dashboard() {
           <Link
             key={tab.key}
             to={tab.href}
-            className={`press flex items-center gap-1.5 rounded-full border px-4 py-2 text-[13px] font-semibold ${
-              view === tab.key
-                ? "border-accent/40 bg-accent/15 text-accent"
-                : "border-line bg-glass-2 text-ink-2 hover:text-ink"
-            }`}
+            aria-current={view === tab.key ? "page" : undefined}
+            className="tab-key"
           >
             {tab.icon} {tab.label}
           </Link>
@@ -122,7 +119,7 @@ export function Dashboard() {
             to={`/dashboard${tab.key === "past" ? "?state=past" : ""}`}
             className={`press rounded-full border px-4 py-2 text-[13px] font-semibold ${
               state === tab.key
-                ? "border-accent/40 bg-accent/15 text-accent"
+                ? "border-transparent neu-inset text-accent"
                 : "border-line bg-glass-2 text-ink-2 hover:text-ink"
             }`}
           >
@@ -132,7 +129,7 @@ export function Dashboard() {
       </div>
 
       {active.isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2].map((key) => (
             <Skeleton key={key} className="h-40" />
           ))}
@@ -144,7 +141,7 @@ export function Dashboard() {
           note={
             state === "past"
               ? "Completed and cancelled trips will show up here."
-              : "Join one from the browse page, use a join link, or organize your own."
+              : "Join one from the browse page, use a join link, or host your own."
           }
         />
       ) : (
@@ -154,7 +151,7 @@ export function Dashboard() {
               <SectionTitle icon={<Plus size={20} />}>
                 <span className="text-lg">Hosting ({hosted.length})</span>
               </SectionTitle>
-              <p className="-mt-2 mb-3 text-sm text-muted">You organize these — manage plans, requests and expenses.</p>
+              <p className="-mt-2 mb-3 text-sm text-muted">You host these: manage plans, requests and expenses.</p>
               <TripGrid rows={hosted} />
             </section>
           ) : null}

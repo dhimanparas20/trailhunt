@@ -25,8 +25,8 @@ export function OrganizeList() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Organize</h1>
-          <p className="mt-1 text-sm text-ink-2">Trips you're running as an organizer.</p>
+          <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">Hosting</h1>
+          <p className="mt-1 text-sm text-ink-2">Trips you're running as the host.</p>
         </div>
         <Link to="/organize/new">
           <Button variant="primary">
@@ -43,20 +43,20 @@ export function OrganizeList() {
         </div>
       ) : rows.length === 0 ? (
         <EmptyState
-          title="You haven't organized a trip yet"
+          title="You haven't hosted a trip yet"
           note="Create your first trip — itinerary, packing lists, join links and expenses all come with it."
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {rows.map(({ trek }) => (
             <Link key={trek.slug} to={`/organize/${trek.slug}`}>
-              <GlassCard className="press h-full hover:border-line-strong">
+              <GlassCard className="press hover-lift h-full">
                 <div className="flex items-start justify-between gap-3">
-                  <h3 className="truncate text-lg font-bold text-ink">{trek.title}</h3>
+                  <h3 className="line-clamp-2 text-lg font-bold text-ink">{trek.title}</h3>
                   <Badge tone={STATUS_TONES[trek.status] ?? "muted"}>{trek.status}</Badge>
                 </div>
                 <p className="mt-1 text-sm text-ink-2">{trek.location || "Location TBD"}</p>
-                <div className="mt-4 flex items-center justify-between border-t border-line/60 pt-3 text-xs text-muted">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line/60 pt-3 text-xs text-muted">
                   <span>{formatDateRange(trek.start_date, trek.end_date)}</span>
                   <span>
                     {trek.member_count} participants

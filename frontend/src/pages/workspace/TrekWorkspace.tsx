@@ -7,7 +7,7 @@
  */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { NavLink, Outlet, useOutletContext, useParams } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useOutletContext, useParams } from "react-router-dom";
 import {
   CalendarDots,
   ChatCircleDots,
@@ -29,7 +29,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { Link as LinkIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import * as api from "../../api/auth";
 import { formatDateRange, formatDateTime, formatMoney, KIND_LABELS, LINK_LABELS } from "../../lib/format";
@@ -56,7 +56,7 @@ const TABS = [
 export function TabBadge({ count }: { count: number }) {
   if (!count) return null;
   return (
-    <span className="tabular absolute -top-1.5 -right-1.5 flex min-w-4.5 items-center justify-center rounded-full bg-danger px-1 py-0.5 text-[9.5px] font-bold text-white">
+    <span className="tabular absolute top-0.5 right-1 flex min-w-4.5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-[11px] leading-none font-bold text-bg">
       +{count > 99 ? "99" : count}
     </span>
   );
@@ -81,10 +81,18 @@ export function TrekWorkspace() {
   });
 
   // Keep badges honest after tab switches (Q&A/chat activity).
+  // Phones: the dock scrolls, so bring the current section into view.
+  const { pathname } = useLocation();
+  const dockRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const active = dockRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (active) dockRef.current!.scrollLeft = active.offsetLeft - (dockRef.current!.clientWidth - active.clientWidth) / 2;
+  }, [pathname, trek]);
+
   useEffect(() => {
     void summary.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname]);
+  }, [pathname]);
 
   const refreshAll = async () => {
     await Promise.all([
@@ -135,7 +143,7 @@ export function TrekWorkspace() {
   const openPolls = hasNewPolls ? summary.data?.open_polls ?? 0 : 0;
 
   return (
-    <Shell className="flex flex-col gap-6">
+    <Shell dock={false} className="flex flex-col gap-6">
       <header className="rise flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -143,9 +151,9 @@ export function TrekWorkspace() {
             {trek.kind === "TRIP" && trek.trip_type ? <Badge tone="info">{trek.trip_type}</Badge> : null}
             <Badge tone={STATUS_TONES[trek.status] ?? "muted"}>{trek.status}</Badge>
             {trek.kind === "TREK" ? <Badge tone="muted">{trek.difficulty}</Badge> : null}
-            {trek.my_role ? <Badge tone={trek.my_role === "HOST" ? "accent" : "muted"}>{trek.my_role === "HOST" ? "You host" : "Member"}</Badge> : null}
+            {trek.my_role ? <Badge tone={trek.my_role === "HOST" ? "accent" : "muted"}>{trek.my_role === "HOST" ? "You host" : "Participant"}</Badge> : null}
           </div>
-          <h1 className="mt-2 truncate text-2xl font-bold tracking-tight text-ink">{trek.title}</h1>
+          <h1 className="mt-3 text-[clamp(1.75rem,6vw,2.75rem)] leading-[1.05] font-extrabold tracking-[-0.025em] text-ink">{trek.title}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2">
             <span className="flex items-center gap-1.5">
               <MapPin size={14} className="text-muted" /> {trek.location || "Location TBD"}
@@ -161,7 +169,7 @@ export function TrekWorkspace() {
             aria-label="Refresh trip data"
             title="Refresh everything without reloading the page"
             onClick={() => void refreshAll()}
-            className="press flex size-10 items-center justify-center rounded-xl border border-line bg-glass-2 text-ink-2 hover:text-ink"
+            className="press flex size-10 items-center justify-center rounded-2xl border border-line bg-glass-2 text-ink-2 hover:text-ink"
           >
             <svg viewBox="0 0 24 24" className="size-4.5" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21 12a9 9 0 1 1-2.64-6.36" strokeLinecap="round" />
@@ -171,7 +179,7 @@ export function TrekWorkspace() {
           {trek.is_host || trek.is_platform_admin ? (
             <NavLink
               to={`/organize/${trek.slug}`}
-              className="press rounded-xl border border-line bg-glass-2 px-4 py-2.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
+              className="press rounded-2xl border border-line bg-glass-2 px-4 py-2.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
             >
               {hostBadges > 0 ? `${hostBadges} to review · ` : ""}Manage trip
             </NavLink>
@@ -180,17 +188,13 @@ export function TrekWorkspace() {
       </header>
 
       {/* Desktop tabs */}
-      <nav aria-label="Trip sections" className="no-scrollbar hidden gap-1 md:flex">
+      <nav aria-label="Trip sections" className="tab-rail sticky top-[5.25rem] z-20 max-md:hidden">
         {TABS.map((tab) => (
           <NavLink
             key={tab.label}
             to={`/trek/${slug}${tab.to ? `/${tab.to}` : ""}`}
             end={tab.to === ""}
-            className={({ isActive }) =>
-              `press relative flex items-center gap-2 rounded-xl px-4 py-2.5 text-[13px] font-semibold ${
-                isActive ? "bg-accent/15 text-accent ring-1 ring-accent/30 ring-inset" : "text-ink-2 hover:bg-glass-2 hover:text-ink"
-              }`
-            }
+            className="tab-key"
           >
             {tab.icon} {tab.label}
             {tab.badge === "unread_messages" ? <TabBadge count={unreadMessages} /> : null}
@@ -201,10 +205,11 @@ export function TrekWorkspace() {
 
       <Outlet context={{ trek, slug } satisfies WorkspaceContext} />
 
-      {/* Phone bottom nav (scrollable — 8 sections) */}
+      {/* Phone dock (scrollable, 8 sections) */}
       <nav
+        ref={dockRef}
         aria-label="Trip sections"
-        className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-line pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="glass no-scrollbar fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex gap-0.5 overflow-x-auto rounded-[1.625rem] p-1.5 md:hidden"
       >
         {TABS.map((tab) => (
           <NavLink
@@ -212,8 +217,8 @@ export function TrekWorkspace() {
             to={`/trek/${slug}${tab.to ? `/${tab.to}` : ""}`}
             end={tab.to === ""}
             className={({ isActive }) =>
-              `relative flex flex-1 flex-col items-center gap-0.5 py-2.5 text-[9.5px] font-semibold ${
-                isActive ? "text-accent" : "text-muted"
+              `press relative flex min-w-[4.6rem] flex-1 flex-col items-center gap-1 rounded-2xl px-1 py-2 text-[11px] font-semibold ${
+                isActive ? "neu-inset text-accent" : "text-ink-2"
               }`
             }
           >
@@ -319,7 +324,7 @@ export function TrekOverview() {
         ].map((stat) => (
           <GlassCard key={stat.label} className="px-2 py-3 text-center sm:px-4 sm:py-4">
             <p className="tabular text-xl font-bold text-ink sm:text-2xl">{stat.value}</p>
-            <p className="mt-1 text-[10px] font-semibold tracking-wide text-muted uppercase sm:text-[11px]">{stat.label}</p>
+            <p className="mt-1 text-[11px] font-semibold tracking-wide text-muted uppercase sm:text-[11px]">{stat.label}</p>
           </GlassCard>
         ))}
       </div>
@@ -378,7 +383,7 @@ export function TrekOverview() {
         <GlassCard>
           <SectionTitle icon={<LinkIcon size={20} />}>Trip links</SectionTitle>
           {trek.links.length === 0 ? (
-            <p className="text-sm text-muted">The organizer hasn't added links yet (WhatsApp group, photo album, maps…).</p>
+            <p className="text-sm text-muted">The host hasn't added links yet (WhatsApp group, photo album, maps…).</p>
           ) : (
             <ul className="flex flex-col gap-2">
               {trek.links.map((link) => (
@@ -387,7 +392,7 @@ export function TrekOverview() {
                     href={link.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm font-semibold text-ink hover:border-line-strong"
+                    className="press flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3 text-sm font-semibold text-ink hover:border-line-strong"
                   >
                     <span className="text-on">{LINK_ICONS[link.kind] ?? LINK_ICONS.OTHER}</span>
                     <span className="flex-1 truncate">{link.label}</span>
@@ -463,7 +468,7 @@ function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) 
               setSelected([]);
             }}
             className={`press rounded-full border px-3.5 py-1.5 text-[12.5px] font-semibold ${
-              selectMode ? "border-accent/40 bg-accent/15 text-accent" : "border-line bg-glass-2 text-ink-2 hover:text-ink"
+              selectMode ? "border-transparent neu-inset text-accent" : "border-line bg-glass-2 text-ink-2 hover:text-ink"
             }`}
           >
             {selectMode ? <X size={13} className="inline" /> : <CheckSquare size={13} className="inline" />}
@@ -502,7 +507,7 @@ function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) 
               />
             )}
             {highlight.caption ? (
-              <p className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-2 py-1 text-left text-[10.5px] font-semibold text-white">
+              <p className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-2 py-1 text-left text-[11px] font-semibold text-white">
                 {highlight.caption}
               </p>
             ) : null}

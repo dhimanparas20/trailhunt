@@ -68,7 +68,7 @@ export function MyRequests({ embedded = false }: { embedded?: boolean }) {
     return (
       <div
         key={row.id}
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 hover:border-line-strong"
+        className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3 hover:border-line-strong"
       >
         {/* The info area is the link (a button must never nest inside it). */}
         <Link to={`/treks/${row.trek_slug}`} className="press min-w-0 flex-1" aria-label={`Open ${row.trek_title}`}>
@@ -100,7 +100,7 @@ export function MyRequests({ embedded = false }: { embedded?: boolean }) {
     <div className="flex flex-col gap-6">
       {embedded ? null : (
         <header>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">My requests</h1>
+          <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">My requests</h1>
           <p className="mt-1 text-sm text-ink-2">
             Every trip you asked to join — click a card to open the trip page, or withdraw while you wait.
           </p>

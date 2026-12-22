@@ -64,8 +64,7 @@ export function FeedbackButton() {
         type="button"
         aria-label="Send feedback"
         onClick={() => setOpen(true)}
-        className="press fixed bottom-[calc(env(safe-area-inset-bottom)+84px)] right-4 z-40 flex items-center justify-center rounded-2xl border border-accent/30 bg-accent/20 text-accent backdrop-blur-xl hover:bg-accent/30 md:bottom-[calc(env(safe-area-inset-bottom)+20px)]"
-        style={{ width: 52, height: 52 }}
+        className="press glass fixed right-0 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+88px)] z-30 flex h-11 w-9 items-center justify-center rounded-l-2xl text-accent md:right-5 md:rounded-2xl md:bottom-5 md:size-12"
       >
         <Bug size={22} />
       </button>
@@ -79,7 +78,7 @@ export function FeedbackButton() {
           onClick={(event) => {
             if (event.target === event.currentTarget) setOpen(false);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="scrim"
         >
           <GlassCard className="rise w-full max-w-md">
             <div className="flex items-start justify-between gap-3">

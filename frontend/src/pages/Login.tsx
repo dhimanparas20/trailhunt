@@ -73,7 +73,7 @@ export function Login() {
                 placeholder="••••••••"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="w-full rounded-xl border border-line bg-glass-2 py-3 pr-12 pl-11 text-[15px] text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
+                className="w-full rounded-2xl border border-line bg-glass-2 py-3 pr-12 pl-11 text-[15px] text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
               />
               <button
                 type="button"

@@ -77,7 +77,7 @@ export function ChatPage() {
                   <div className="flex items-center gap-2">
                     <p className="truncate font-semibold text-ink">{row.user.display_name}</p>
                     {row.unread > 0 ? (
-                      <span className="tabular rounded-full bg-danger/20 px-2 py-0.5 text-[10.5px] font-bold text-danger">
+                      <span className="tabular rounded-full bg-danger/20 px-2 py-0.5 text-[11px] font-bold text-danger">
                         +{row.unread} new
                       </span>
                     ) : null}
@@ -192,7 +192,7 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
                       <p className="whitespace-pre-line">{message.body}</p>
                     </>
                   )}
-                  <p className="mt-1 text-right text-[10.5px] text-muted">{formatDateTime(message.created_at)}</p>
+                  <p className="mt-1 text-right text-[11px] text-muted">{formatDateTime(message.created_at)}</p>
                 </div>
                 <div className="mt-1 flex items-center gap-1.5">
                   {message.deleted ? null : (

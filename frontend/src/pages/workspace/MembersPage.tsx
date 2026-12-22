@@ -285,7 +285,7 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
       role="dialog"
       aria-modal="true"
       aria-label="Safety and fitness details"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4"
+      className="scrim"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -308,7 +308,7 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
         {health.isLoading ? (
           <div className="mt-5"><Skeleton className="h-40" /></div>
         ) : denied ? (
-          <div className="mt-5 rounded-xl border border-line bg-glass-2 p-4 text-center">
+          <div className="mt-5 rounded-2xl border border-line bg-glass-2 p-4 text-center">
             <p className="text-sm font-semibold text-ink-2">This member chose not to share their details</p>
             <p className="mt-1 text-xs text-muted">
               Only participants who tick the consent box when requesting to join appear here.
@@ -320,13 +320,13 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
               <DetailRow label="Experience" value={EXPERIENCE_LABELS[health.data.trekking_experience] ?? health.data.trekking_experience} />
             ) : null}
             {Object.keys(health.data.fitness_ratings ?? {}).length > 0 ? (
-              <div className="rounded-xl border border-line bg-glass-2 px-4 py-3">
+              <div className="rounded-2xl border border-line bg-glass-2 px-4 py-3">
                 <p className="text-xs font-semibold tracking-wide text-muted uppercase">Self-rated fitness (1-10)</p>
                 <div className="mt-2 flex flex-wrap gap-4">
                   {Object.entries(health.data.fitness_ratings).map(([key, value]) => (
                     <div key={key} className="text-center">
                       <p className="tabular text-lg font-bold text-accent">{value}</p>
-                      <p className="text-[10.5px] text-muted capitalize">{key}</p>
+                      <p className="text-[11px] text-muted capitalize">{key}</p>
                     </div>
                   ))}
                 </div>
@@ -354,7 +354,7 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+    <div className="flex items-start justify-between gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
       <p className="shrink-0 text-xs font-semibold tracking-wide text-muted uppercase">{label}</p>
       <p className="min-w-0 flex-1 text-right text-sm font-semibold text-ink">{value}</p>
     </div>

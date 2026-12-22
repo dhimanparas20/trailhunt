@@ -52,7 +52,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 export function App() {
   return (
     <Routes>
-      <Route path="/" element={<Shell><Landing /></Shell>} />
+      <Route path="/" element={<Shell bleed><Landing /></Shell>} />
       <Route path="/treks" element={<Shell><Browse /></Shell>} />
       <Route path="/treks/:slug" element={<Shell><TrekPreview /></Shell>} />
       <Route path="/host/:userId" element={<Shell><HostProfile /></Shell>} />

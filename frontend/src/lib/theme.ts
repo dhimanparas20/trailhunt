@@ -100,8 +100,8 @@ export function applyPersonalization() {
     root.style.removeProperty("--color-accent");
     root.style.removeProperty("--color-accent-strong");
   } else {
-    root.style.setProperty("--color-accent", `hsl(${accentHue} 72% ${dark ? 55 : 32}%)`);
-    root.style.setProperty("--color-accent-strong", `hsl(${accentHue} 75% ${dark ? 42 : 26}%)`);
+    root.style.setProperty("--color-accent", `hsl(${accentHue} 72% ${dark ? 68 : 34}%)`);
+    root.style.setProperty("--color-accent-strong", `hsl(${accentHue} 75% ${dark ? 56 : 27}%)`);
   }
 
   if (bgHue === null) {
@@ -110,8 +110,8 @@ export function applyPersonalization() {
     root.style.removeProperty("--aurora-1");
     root.style.removeProperty("--aurora-2");
   } else {
-    root.style.setProperty("--color-bg", `hsl(${bgHue} ${dark ? 28 : 35}% ${dark ? 5 : 96.5}%)`);
-    root.style.setProperty("--color-panel", `hsl(${bgHue} ${dark ? 22 : 30}% ${dark ? 8 : 99}%)`);
+    root.style.setProperty("--color-bg", `hsl(${bgHue} ${dark ? 28 : 35}% ${dark ? 8.5 : 91.5}%)`);
+    root.style.setProperty("--color-panel", `hsl(${bgHue} ${dark ? 22 : 30}% ${dark ? 11.5 : 95.5}%)`);
     root.style.setProperty("--aurora-1", `hsl(${bgHue} 70% 45% / ${dark ? 0.16 : 0.1})`);
     root.style.setProperty("--aurora-2", `hsl(${(bgHue + 40) % 360} 70% 55% / ${dark ? 0.1 : 0.07})`);
   }

@@ -39,7 +39,7 @@ Join paths: /join/:code → POST /join/{code}/ → redirect to /trek/:slug
 
 Dashboard: /dashboard?view=trips (default) | ?view=requests (the old
   MyRequests page, now embedded; /requests 301s client-side to the tab).
-  Navbar links: Browse trips · My trips · Organize.
+  Navbar links: Browse trips · My trips · Hosting.
 
 Workspace: TrekWorkspace fetches GET /treks/{slug} (member-only, 404 otherwise)
   → Outlet context {trek, slug} feeds itinerary/checklist/members/qa/chat/polls/expenses
@@ -81,9 +81,12 @@ Reviews: host reviews on /host/:userId (participants of that host only — the B
 3. **Buttons/inputs come from `components/ui.tsx`** (Button with `busy`, Input
    with label/hint/error, GlassCard, Badge, StarRow, Skeleton, EmptyState,
    Pagination). Extend the kit instead of restyling singles.
-4. **Glass + tokens, no raw hex.** Theme tokens live in `index.css` `@theme`
-   (accent/teal, on/emerald = success ONLY, danger, warn, info, muted). Use
-   classes like `bg-glass-2`, `text-ink-2`, `border-line` — never `bg-[#123456]`.
+4. **Two materials, tokens only, no raw hex.** Neumorphic (`surface`, `well`,
+   `neu-xs`, `neu-raised`, `neu-inset`) for anything that sits IN the page:
+   cards, inputs, buttons. Glass (`glass`, and `glass-photo` over images) only
+   for things that FLOAT: nav, dock, chips on photos. Never put backdrop blur
+   on repeated cards (slow on phones). Tokens live in `index.css` `@theme`
+   (accent = blaze orange, on/emerald = success ONLY, danger, warn, info).
 5. **URL-addressable screens** (THEME.md §3): filters/sort/page/tab in the query
    string via `useSearchParams` + `replace: true`.
 6. **Terms**: host / participant / super admin — in labels, badges, empty-state
@@ -91,9 +94,13 @@ Reviews: host reviews on /host/:userId (participants of that host only — the B
 7. **Accessibility**: aria-label on icon-only buttons, `role="radio"` star
    pickers, visible focus rings, ≥44px touch targets, reduced-motion respected
    (handled globally in index.css).
-8. **Responsive**: mobile-first classes; the trek workspace uses a fixed bottom
-   nav under `md`; browse filters collapse to a 2-col grid on phones. Test at
-   320px — no horizontal scroll.
+8. **Responsive**: mobile-first classes; under `md` the Shell shows a
+   floating dock; the workspace passes `dock={false}` and renders its own
+   scrollable 8-section dock. On phones browse filters fold behind a Filters button.
+   Tabs use `.tab-rail` + `.tab-key` (active via `aria-current="page"` or
+   `aria-pressed`) and scroll instead of hiding labels. Dialog backdrops use
+   `.scrim`. To hide a `Button`, use `max-sm:hidden`: plain `hidden` loses to
+   its own `inline-flex`. Test at 320px — no horizontal scroll.
 
 ## Build & dev loop
 
@@ -118,8 +125,10 @@ builds). `import.meta.env` only — never `process.env` in FE code.
 
 ## Component cheatsheet
 
-- `Landing.tsx` exports `TrekCard` (reused by browse + host profile) and
-  `CoverArt` (cover image or deterministic gradient placeholder). The host
+- `TrekCard.tsx` holds `TrekCard` (landing, browse, host profile) and
+  `TrekCover` (photo or drawn ridgeline placeholder). `HeroScene.tsx` is the
+  layered landing scene (paths in `lib/ridges.ts`); `LandingDemos.tsx` holds
+  the interactive samples (local state, example data only). The host
   name inside TrekCard is a **span[role=link]**, not a `<Link>` — an `<a>`
   nested inside the card's outer `<a>` is invalid HTML (React DOM error);
   keep it that way for any future card content.

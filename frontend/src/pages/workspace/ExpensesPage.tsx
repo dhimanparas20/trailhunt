@@ -254,7 +254,7 @@ function ExpenseForm({
               return (
                 <label
                   key={member.user_id}
-                  className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-3 py-2.5"
+                  className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-3 py-2.5"
                 >
                   <Avatar name={member.display_name} url={member.avatar_url} size={28} />
                   <span className="flex-1 truncate text-sm text-ink">{member.display_name}</span>
@@ -442,7 +442,7 @@ export function ExpensesPage() {
         <button
           type="button"
           onClick={() => setCreating(true)}
-          className="press flex items-center justify-center gap-2 rounded-2xl border border-dashed border-line px-4 py-3 text-sm font-semibold text-ink-2 hover:border-line-strong hover:text-ink"
+          className="press btn-primary flex min-h-12 items-center justify-center gap-2 rounded-2xl px-6 text-[15px] font-semibold sm:self-start"
         >
           <Plus size={16} /> Log an expense
         </button>
@@ -663,7 +663,7 @@ export function ExpensesPage() {
               return (
                 <div
                   key={settlement.id}
-                  className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm"
+                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-glass-2 px-4 py-3 text-sm"
                 >
                   <span className="font-semibold text-ink">{settlement.from_user.display_name}</span>
                   <ArrowRight size={14} className="text-accent" />
@@ -695,7 +695,7 @@ export function ExpensesPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Expense details"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4"
+          className="scrim"
           onClick={(event) => {
             if (event.target === event.currentTarget) setDetail(null);
           }}
@@ -722,14 +722,14 @@ export function ExpensesPage() {
             </div>
 
             {detail.notes ? (
-              <p className="mt-3 rounded-xl border border-line bg-glass-2 p-3 text-sm italic text-ink-2">{detail.notes}</p>
+              <p className="mt-3 rounded-2xl border border-line bg-glass-2 p-3 text-sm italic text-ink-2">{detail.notes}</p>
             ) : null}
 
             <div className="mt-4">
               <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Who owes what</p>
               <ul className="flex flex-col gap-2">
                 {detail.shares.map((share) => (
-                  <li key={share.member.user_id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-3 py-2">
+                  <li key={share.member.user_id} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-3 py-2">
                     <Avatar name={share.member.display_name} url={share.member.avatar_url} size={26} />
                     <span className="flex-1 truncate text-sm text-ink">{share.member.display_name}</span>
                     {share.weight > 1 ? <Badge tone="muted">×{share.weight}</Badge> : null}
@@ -797,7 +797,7 @@ export function ExpensesPage() {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4"
+          className="scrim"
           onClick={() => setSettleTo(null)}
         >
           <GlassCard

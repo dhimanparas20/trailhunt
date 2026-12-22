@@ -138,7 +138,7 @@ export function MapLocationPicker({
         <button
           type="button"
           onClick={() => void doSearch()}
-          className="press neu-raised flex min-h-11 items-center gap-2 rounded-xl border border-line bg-glass-2 px-4 text-sm font-semibold text-ink hover:bg-glass-3"
+          className="press neu-raised flex min-h-11 items-center gap-2 rounded-2xl border border-line bg-glass-2 px-4 text-sm font-semibold text-ink hover:bg-glass-3"
         >
           {searching ? <SpinnerGap size={16} className="animate-spin" /> : <CrosshairSimple size={16} />}
           Search
@@ -146,7 +146,7 @@ export function MapLocationPicker({
       </div>
 
       {results.length > 0 ? (
-        <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-xl border border-line bg-glass-2 p-1.5">
+        <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-2xl border border-line bg-glass-2 p-1.5">
           {results.map((row) => (
             <li key={`${row.lat},${row.lng}`}>
               <button

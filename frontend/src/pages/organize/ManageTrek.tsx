@@ -1,6 +1,6 @@
 /**
  * Manage trip: join link, join requests, links, announcements, itinerary
- * editor and checklist editor — the organizer's cockpit.
+ * editor and checklist editor — the host's cockpit.
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -204,14 +204,14 @@ export function ManageTrek() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-ink">{data.title}</h1>
+          <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">{data.title}</h1>
           <p className="mt-1 text-sm text-muted">
             {formatDateRange(data.start_date, data.end_date)} · {data.member_count} participants
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to={`/trek/${slug}`}>
-            <Button variant="secondary">Member view</Button>
+            <Button variant="secondary">Participant view</Button>
           </Link>
           <Link to={`/organize/${slug}/edit`}>
             <Button variant="secondary">
@@ -222,24 +222,20 @@ export function ManageTrek() {
       </header>
 
       {/* Tab nav (desktop pills + mobile bottom nav) */}
-      <nav aria-label="Host console sections" className="no-scrollbar sticky top-14 z-20 flex gap-1 overflow-x-auto md:top-[60px]">
-        <div className="glass flex gap-1 rounded-2xl border border-line p-1.5">
+      <nav aria-label="Host console sections" className="sticky top-[5.25rem] z-20">
+        <div className="tab-rail">
           {TABS.map((item) => (
             <button
               key={item.key}
               type="button"
               onClick={() => setTab(item.key)}
               aria-current={tab === item.key ? "page" : undefined}
-              className={`press flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13px] font-semibold ${
-                tab === item.key
-                  ? "bg-accent/15 text-accent ring-1 ring-accent/30 ring-inset"
-                  : "text-ink-2 hover:bg-glass-2 hover:text-ink"
-              }`}
+              className="tab-key"
             >
               {item.icon}
-              <span className="hidden sm:inline">{item.label}</span>
+              {item.label}
               {item.key === "requests" && pending.length > 0 ? (
-                <span className="tabular rounded-full bg-warn/20 px-1.5 py-0.5 text-[10px] font-bold text-warn">
+                <span className="tabular rounded-full bg-warn/20 px-1.5 py-0.5 text-[11px] font-bold text-warn">
                   {pending.length}
                 </span>
               ) : null}
@@ -280,7 +276,7 @@ export function ManageTrek() {
                   {data.spots_left !== null ? ` (${data.spots_left} spots left)` : ""}.
                 </p>
                 <div className="flex flex-wrap items-center gap-3">
-                  <code className="min-w-0 flex-1 truncate rounded-xl border border-line bg-glass-2 px-4 py-3 font-mono text-sm text-accent">
+                  <code className="min-w-0 flex-1 truncate rounded-2xl border border-line bg-glass-2 px-4 py-3 font-mono text-sm text-accent">
                     {data.join_url}
                   </code>
                   <Button
@@ -361,7 +357,7 @@ export function ManageTrek() {
               ).map(([flag, label]) => (
                 <label
                   key={flag}
-                  className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3"
+                  className="press flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3"
                 >
                   <input
                     type="checkbox"
@@ -395,7 +391,7 @@ export function ManageTrek() {
           {pending.length === 0 && !showHistory ? (
             <EmptyState
               title="No open requests"
-              note="Public join requests land here; full treks get waitlisted automatically."
+              note="Public join requests land here; full trips get waitlisted automatically."
             />
           ) : (
             <div className="flex flex-col gap-3">
@@ -442,7 +438,7 @@ export function ManageTrek() {
                     placeholder="Optional note with your decision (they'll see it)…"
                     value={notes[request.id] ?? ""}
                     onChange={(event) => setNotes((current) => ({ ...current, [request.id]: event.target.value }))}
-                    className="mt-3 w-full rounded-xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
+                    className="mt-3 w-full rounded-2xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
                   />
                   {request.status === "WAITLISTED" && data.is_full ? (
                     <p className="mt-1.5 text-xs text-warn">
@@ -463,7 +459,7 @@ export function ManageTrek() {
                 onClick={() => setShowHistory((open) => !open)}
                 className={`press flex items-center gap-2 rounded-full border px-4 py-2 text-[13px] font-semibold ${
                   showHistory
-                    ? "border-accent/40 bg-accent/15 text-accent"
+                    ? "border-transparent neu-inset text-accent"
                     : "border-line bg-glass-2 text-ink-2 hover:text-ink"
                 }`}
               >
@@ -474,7 +470,7 @@ export function ManageTrek() {
                   {decided.map((request) => (
                     <div
                       key={request.id}
-                      className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm"
+                      className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3 text-sm"
                     >
                       <Avatar name={request.display_name} url={request.avatar_url} size={34} />
                       <div className="min-w-0 flex-1">
@@ -626,7 +622,7 @@ function LinksEditor({ slug, links, onChanged }: { slug: string; links: api.Trek
       </p>
       <div className="flex flex-col gap-3">
         {links.map((link) => (
-          <div key={link.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+          <div key={link.id} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
             <Badge tone="on">{link.kind}</Badge>
             <a href={link.url} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-sm font-semibold text-ink hover:text-accent">
               {link.label}
@@ -645,7 +641,7 @@ function LinksEditor({ slug, links, onChanged }: { slug: string; links: api.Trek
             </Button>
           </div>
         ))}
-        <div className="grid gap-2 sm:grid-cols-[auto,1fr,2fr,auto]">
+        <div className="grid gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,2fr)_auto]">
           <Select
             value={draft.kind}
             onChange={(event) => setDraft((current) => ({ ...current, kind: event.target.value }))}
@@ -702,7 +698,7 @@ function AnnouncementsEditor({ slug, items, onChanged }: { slug: string; items: 
           <p className="text-sm text-muted">No announcements yet. Members see these in the trip overview.</p>
         ) : (
           items.map((item) => (
-            <div key={item.id} className="flex items-start gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+            <div key={item.id} className="flex items-start gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
               <Avatar name={item.author_name} url={item.author_avatar} size={28} />
               <p className="flex-1 text-sm text-ink-2">{item.body}</p>
               <Button variant="danger" className="min-h-8 px-2" aria-label="Remove announcement" onClick={() => remove.mutate(item.id)}>
@@ -829,7 +825,7 @@ function ItineraryEditor({ slug, days, onChanged, kind }: { slug: string; days: 
           <p className="text-sm text-muted">No days yet — add the first one below.</p>
         ) : (
           days.map((day) => (
-            <div key={day.id} className="overflow-hidden rounded-xl border border-line bg-glass-2">
+            <div key={day.id} className="overflow-hidden rounded-2xl border border-line bg-glass-2">
               <div className="p-4">
                 <div className="flex items-center gap-3">
                   <span className="flex size-8 items-center justify-center rounded-lg bg-accent/15 font-mono text-xs font-semibold text-accent">
@@ -973,7 +969,7 @@ function PlanFilesEditor({ slug, onChanged }: { slug: string; onChanged: () => v
   };
 
   return (
-    <section className="glass rounded-2xl border border-line p-5">
+    <section className="surface rounded-3xl p-5 sm:p-6">
       <SectionTitle>
         <FilePdf size={20} /> Plan files <span className="text-sm font-normal text-muted">({rows.length}/10 · max 10 MB each)</span>
       </SectionTitle>
@@ -998,7 +994,7 @@ function PlanFilesEditor({ slug, onChanged }: { slug: string; onChanged: () => v
       {rows.length > 0 ? (
         <ul className="mt-4 flex flex-col gap-2">
           {rows.map((item) => (
-            <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+            <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
               {item.kind === "PDF" ? <FilePdf size={18} className="shrink-0 text-warn" /> : <FileText size={18} className="shrink-0 text-accent" />}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-ink">{item.title}</p>
@@ -1151,7 +1147,7 @@ function ChecklistEditor({
           ) : (
             general.map((item) =>
               editGeneral?.id === item.id ? (
-                <div key={item.id} className="grid gap-2 rounded-xl border border-accent/40 bg-accent/5 p-3 sm:grid-cols-[2fr,1fr,1fr,auto,auto]">
+                <div key={item.id} className="grid gap-2 rounded-xl border border-accent/40 bg-accent/5 p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
                   <Input
                     label=""
                     aria-label="Item name"
@@ -1191,7 +1187,7 @@ function ChecklistEditor({
                   </Button>
                 </div>
               ) : (
-              <div key={item.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+              <div key={item.id} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
                 <button
                   type="button"
                   aria-pressed={item.done}
@@ -1230,7 +1226,7 @@ function ChecklistEditor({
               ),
             )
           )}
-          <div className="grid gap-2 sm:grid-cols-[2fr,auto,1fr,1fr,auto]">
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_auto_minmax(0,1fr)_minmax(0,1fr)_auto]">
             <Input placeholder="Dome tent x2" value={generalDraft.name} onChange={(event) => setGeneralDraft((current) => ({ ...current, name: event.target.value }))} />
             <Select value={generalDraft.category} onChange={(event) => setGeneralDraft((current) => ({ ...current, category: event.target.value }))} className="sm:w-32">
               {GENERAL_CATEGORIES.map((category) => (
@@ -1265,7 +1261,7 @@ function ChecklistEditor({
           ) : (
             personal.map((item) =>
               editPersonal?.id === item.id ? (
-                <div key={item.id} className="grid gap-2 rounded-xl border border-accent/40 bg-accent/5 p-3 sm:grid-cols-[2fr,auto,1fr,auto,auto]">
+                <div key={item.id} className="grid gap-2 rounded-xl border border-accent/40 bg-accent/5 p-3 sm:grid-cols-[minmax(0,2fr)_auto_minmax(0,1fr)_auto_auto]">
                   <Input
                     label=""
                     aria-label="Item name"
@@ -1312,7 +1308,7 @@ function ChecklistEditor({
                   </Button>
                 </div>
               ) : (
-              <div key={item.id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+              <div key={item.id} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-ink">{item.name}</p>
                   <p className="text-xs text-muted">
@@ -1341,7 +1337,7 @@ function ChecklistEditor({
               ),
             )
           )}
-          <div className="grid gap-2 sm:grid-cols-[2fr,auto,1fr,auto]">
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_auto_minmax(0,1fr)_auto]">
             <Input placeholder="Thermal inners (top + bottom)" value={personalDraft.name} onChange={(event) => setPersonalDraft((current) => ({ ...current, name: event.target.value }))} />
             <Select value={personalDraft.category} onChange={(event) => setPersonalDraft((current) => ({ ...current, category: event.target.value }))} className="sm:w-32">
               {PERSONAL_CATEGORIES.map((category) => (
@@ -1473,7 +1469,7 @@ function HighlightsEditor({
         </p>
       </div>
 
-      <label className="press flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+      <label className="press flex cursor-pointer items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
         <input
           type="checkbox"
           checked={showPublic}

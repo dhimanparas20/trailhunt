@@ -87,16 +87,19 @@ test("expense with new category + optional notes, and settlement can be cleared"
   await expect(page.getByText("E2E note: paid in cash at the forest office.")).toBeVisible();
 
   // ── record a settlement, then clear every open settlement ──
+  const openBefore = await page.getByLabel("Clear settlement").count();
   await page.getByRole("button", { name: /Paid Rahul back/ }).click();
   await page.locator('[role="dialog"]').getByLabel("Amount").fill("150");
   await page.getByRole("button", { name: "Record payment" }).click();
   await expect(page.getByText("Settlement recorded.")).toBeVisible();
 
+  // The toast shows before the list refetches: wait for the new row to appear.
+  await expect(page.getByLabel("Clear settlement")).toHaveCount(openBefore + 1);
   let remaining = await page.getByLabel("Clear settlement").count();
   while (remaining > 0) {
     await page.getByLabel("Clear settlement").first().click();
     await page.getByRole("button", { name: "Clear", exact: true }).click();
-    await expect(page.getByText("Settlement cleared.")).toBeVisible();
+    await expect(page.getByLabel("Clear settlement")).toHaveCount(remaining - 1);
     remaining = await page.getByLabel("Clear settlement").count();
   }
   await expect(page.getByLabel("Clear settlement")).toHaveCount(0);

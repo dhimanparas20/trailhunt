@@ -53,7 +53,7 @@ export function ItineraryPage() {
             ))}
           </div>
         ) : (days.data?.items.length ?? 0) === 0 ? (
-          <EmptyState title="No itinerary days yet" note="The organizers are still shaping the plan." />
+          <EmptyState title="No itinerary days yet" note="The host is still shaping the plan." />
         ) : (
           <ol className="flex flex-col gap-3">
             {days.data!.items.map((day) => (
@@ -89,7 +89,7 @@ export function ItineraryPage() {
         {files.isLoading ? (
           <Skeleton className="h-24" />
         ) : (files.data?.items.length ?? 0) === 0 ? (
-          <EmptyState title="No plan files yet" note="Markdown and PDF plans uploaded by the organizers appear here." />
+          <EmptyState title="No plan files yet" note="Markdown and PDF plans uploaded by the host appear here." />
         ) : (
           <div className="flex flex-col gap-3">
             {files.data!.items.map((file) => (
@@ -132,7 +132,7 @@ export function ItineraryPage() {
                 </div>
 
                 {openFileId === file.id ? (
-                  <div className="w-full rounded-xl border border-line bg-glass-2 p-4">
+                  <div className="w-full rounded-2xl border border-line bg-glass-2 p-4">
                     {markdown.isLoading ? (
                       <Skeleton className="h-32" />
                     ) : markdown.data ? (

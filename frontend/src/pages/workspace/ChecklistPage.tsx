@@ -171,7 +171,7 @@ export function ChecklistPage() {
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {progress.data.items.map((row) => (
-              <div key={row.user_id} className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+              <div key={row.user_id} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
                 <Avatar name={row.display_name} url={row.avatar_url} size={34} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-ink">
@@ -197,7 +197,7 @@ export function ChecklistPage() {
         <EmptyState
           icon={<Backpack size={28} />}
           title="Nothing to pack yet"
-          note="The organizers haven't added personal items for this trip — add your own below."
+          note="The host hasn't added personal items for this trip — add your own below."
         />
       ) : isGrouped ? (
         <div className="flex flex-col gap-5">

@@ -12,7 +12,7 @@ is its **host**, and joined users are **participants**.
 | Piece | Stack |
 |---|---|
 | BE | Django 6 + DRF + SimpleJWT (email login), Postgres, WhiteNoise / optional S3+CloudFront, no response caching, **Valkey-backed rate limiting + Huey job queue** |
-| FE | React 19 + Vite + TypeScript, Tailwind v4 (dark glass, hue-pickable accent), TanStack Query, react-hook-form, react-markdown, Phosphor icons |
+| FE | React 19 + Vite + TypeScript, Tailwind v4 (neumorphic + glass, light and dark, hue-pickable accent), TanStack Query, react-hook-form, react-markdown, Phosphor icons |
 | Infra | Docker Compose (`be`, `fe`, `postgres`, `valkey`, `huey`) — always via WSL docker, never Docker Desktop |
 
 ```
@@ -147,6 +147,8 @@ the bundle), so pass them via env or edit the compose file per deploy.
 DNS: `trailhunt.in` A → server IP · `api.trailhunt.in` A → same server IP.
 
 - FE prod env: `VITE_API_BASE_URL=https://api.trailhunt.in`
+- BE prod env: `TRUSTED_PROXY_COUNT=1` (one Caddy/nginx in front). Left at 0, all
+  visitors share one signup and login rate limit.
 - BE prod env: `FRONTEND_URL=https://trailhunt.in`,
   `CORS_ALLOWED_ORIGINS=https://trailhunt.in`,
   `DJANGO_CSRF_TRUSTED_ORIGINS=https://api.trailhunt.in` (admin logins),

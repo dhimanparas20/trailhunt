@@ -122,11 +122,11 @@ export function TrekForm() {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-bold tracking-tight text-ink">
+        <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">
           {isEdit ? "Edit trip" : "Start a trip"}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          {isEdit ? "Update the plan — members see changes immediately." : "You'll be the organizer. Everything else (checklists, links, expenses) comes after."}
+          {isEdit ? "Update the plan — members see changes immediately." : "You'll be the host. Everything else (checklists, links, expenses) comes after."}
         </p>
       </header>
 
@@ -161,7 +161,7 @@ export function TrekForm() {
               onChange={(event) => {
                 const file = event.target.files?.[0] ?? null;
                 if (file && file.size > 5 * 1024 * 1024) {
-                  alert("Cover image must be under 5 MB.");
+                  toast.error("Cover image must be under 5 MB.");
                   return;
                 }
                 setCoverImage(file);
@@ -316,7 +316,7 @@ export function TrekForm() {
           )}
         </div>
 
-        <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+        <label className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
           <input
             type="checkbox"
             checked={form.is_listed}
@@ -332,7 +332,7 @@ export function TrekForm() {
         </label>
 
         {form.is_listed ? (
-          <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+          <label className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
             <input
               type="checkbox"
               checked={form.auto_accept}
@@ -349,7 +349,7 @@ export function TrekForm() {
           </label>
         ) : null}
 
-        <label className="flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+        <label className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
           <input
             type="checkbox"
             checked={form.require_health_info}

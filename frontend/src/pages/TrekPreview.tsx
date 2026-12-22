@@ -91,7 +91,7 @@ export function TrekPreview() {
   const joinRequest = useMutation({
     mutationFn: () => api.requestJoin(slug, message.trim(), shareHealth),
     onSuccess: () => {
-      toast.success("Join request sent — the organizers will review it.");
+      toast.success("Join request sent — the host will review it.");
       setConfirmJoin(false);
       setShareHealth(false);
       void queryClient.invalidateQueries({ queryKey: ["my-join-requests"] });
@@ -145,15 +145,14 @@ export function TrekPreview() {
 
       {/* Cover banner — the same image the browse cards use, big and inviting. */}
       {trek.cover_image_url ? (
-        <figure className="rise relative overflow-hidden rounded-2xl border border-line">
+        <figure className="surface rise relative rounded-[2rem] p-2.5 sm:p-3">
           <img
             src={trek.cover_image_url}
             alt={`${trek.title} — cover`}
-            className="h-52 w-full object-cover sm:h-72"
+            className="aspect-[4/3] w-full rounded-[1.4rem] object-cover sm:aspect-[21/9]"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
           {trek.location ? (
-            <figcaption className="absolute bottom-3 left-4 flex items-center gap-1.5 text-sm font-semibold text-white drop-shadow">
+            <figcaption className="glass-photo absolute bottom-5 left-5 flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold">
               <MapPin size={14} /> {trek.location}
             </figcaption>
           ) : null}
@@ -167,7 +166,7 @@ export function TrekPreview() {
           {trek.cost_estimate ? <Badge tone="accent">{formatMoney(trek.cost_estimate, trek.currency)}</Badge> : null}
           {trek.spots_left !== null ? <Badge tone="info">{trek.spots_left} spots left</Badge> : null}
         </div>
-        <h1 className="mt-3 text-3xl font-bold tracking-tight text-ink">{trek.title}</h1>
+        <h1 className="mt-3 text-[clamp(2rem,7.5vw,3.5rem)] leading-[1.03] font-extrabold tracking-[-0.03em] text-ink">{trek.title}</h1>
 
         {/* Share this public listing — copy link, WhatsApp, native share */}
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -182,7 +181,7 @@ export function TrekPreview() {
                 toast.error("Clipboard blocked — copy from the address bar.");
               }
             }}
-            className="press flex items-center gap-1.5 rounded-full border border-line bg-glass-2 px-4 py-1.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
+            className="press flex items-center gap-1.5 min-h-10 rounded-full bg-glass-2 px-4 text-sm font-semibold text-ink-2 hover:text-ink"
           >
             <ShareNetwork size={14} /> Share trip
           </button>
@@ -193,7 +192,7 @@ export function TrekPreview() {
             onClick={() => {
               void fetch(`${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/api/v1/treks/public/${slug}/share/`, { method: "POST" }).catch(() => null);
             }}
-            className="press flex items-center gap-1.5 rounded-full border border-on/30 bg-on/10 px-4 py-1.5 text-[13px] font-semibold text-on hover:bg-on/20"
+            className="press flex items-center gap-1.5 min-h-10 rounded-full bg-on/10 px-4 text-sm font-semibold text-on hover:bg-on/20"
           >
             WhatsApp
           </a>
@@ -209,7 +208,7 @@ export function TrekPreview() {
                   })
                   .catch(() => null);
               }}
-              className="press flex items-center gap-1.5 rounded-full border border-line bg-glass-2 px-4 py-1.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
+              className="press flex items-center gap-1.5 min-h-10 rounded-full bg-glass-2 px-4 text-sm font-semibold text-ink-2 hover:text-ink"
             >
               More…
             </button>
@@ -241,7 +240,7 @@ export function TrekPreview() {
       </header>
 
       {/* Sectioned navigation */}
-      <nav aria-label="Trip sections" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+      <nav aria-label="Trip sections" className="tab-rail sticky top-[5.25rem] z-20">
         {PREVIEW_TABS.filter((entry) =>
           entry.key === "itinerary"
             ? hasItinerary
@@ -255,11 +254,8 @@ export function TrekPreview() {
             key={entry.key}
             type="button"
             onClick={() => setTab(entry.key)}
-            className={`press shrink-0 rounded-xl px-4 py-2.5 text-[13px] font-semibold ${
-              tab === entry.key
-                ? "bg-accent/15 text-accent ring-1 ring-accent/30 ring-inset"
-                : "text-ink-2 hover:bg-glass-2 hover:text-ink"
-            }`}
+            aria-current={tab === entry.key ? "page" : undefined}
+            className="tab-key"
           >
             {entry.label}
           </button>
@@ -270,7 +266,7 @@ export function TrekPreview() {
           other sections get the full width. */}
       <div
         className={`grid items-start gap-6 ${
-          tab === "overview" ? "lg:grid-cols-[2fr,1fr]" : ""
+          tab === "overview" ? "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : ""
         }`}
       >
         <div className="flex flex-col gap-6">
@@ -279,7 +275,7 @@ export function TrekPreview() {
               <GlassCard>
                 <SectionTitle>About this trip</SectionTitle>
                 <p className="whitespace-pre-line text-[15px] leading-relaxed text-ink-2">
-                  {trek.description || "The organizers haven't written a description yet."}
+                  {trek.description || "The host hasn't written a description yet."}
                 </p>
               </GlassCard>
 
@@ -422,7 +418,7 @@ export function TrekPreview() {
 
         {/* Sidebar: map, host + join — Overview tab only */}
         {tab === "overview" ? (
-          <div className="flex flex-col gap-4 lg:sticky lg:top-6">
+          <div className="flex flex-col gap-4 lg:sticky lg:top-24">
             {trek.map_location ? (
               <div>
                 <SectionTitle>Where</SectionTitle>
@@ -441,7 +437,7 @@ export function TrekPreview() {
                         href={link.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3 text-sm font-semibold text-ink hover:border-line-strong"
+                        className="press flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3 text-sm font-semibold text-ink hover:border-line-strong"
                       >
                         <span className="flex-1 truncate">{link.label}</span>
                         <span className="text-[11px] text-muted">{link.kind}</span>
@@ -454,7 +450,7 @@ export function TrekPreview() {
 
             <GlassCard>
               <SectionTitle>Hosted by</SectionTitle>
-              <Link to={`/host/${trek.host_id}`} className="press flex items-center gap-3 rounded-xl border border-line bg-glass-2 p-3 hover:border-line-strong">
+              <Link to={`/host/${trek.host_id}`} className="press flex items-center gap-3 rounded-2xl border border-line bg-glass-2 p-3 hover:border-line-strong">
                 <Avatar name={trek.host_name} url={trek.host_avatar} size={44} />
                 <div>
                   <p className="font-semibold text-ink">{trek.host_name}</p>
@@ -488,13 +484,13 @@ export function TrekPreview() {
               <GlassCard>
                 <SectionTitle>Want to join?</SectionTitle>
                 <p className="mb-3 text-sm text-ink-2">
-                  The organizers review every request. Have a join code instead? It adds you instantly.
+                  The host reviews every request. Have a join code instead? It adds you instantly.
                 </p>
                 <Textarea
                   rows={3}
                   label=""
-                  aria-label="Message to the organizers"
-                  placeholder="Anything the organizers should know… (optional)"
+                  aria-label="Message to the host"
+                  placeholder="Anything the host should know… (optional)"
                   value={message}
                   onChange={(event) => setMessage(event.target.value)}
                 />
@@ -555,7 +551,7 @@ export function TrekPreview() {
           role="dialog"
           aria-modal="true"
           aria-label="Before you request to join"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="scrim"
           onClick={(event) => {
             if (event.target === event.currentTarget) setConfirmJoin(false);
           }}
@@ -587,7 +583,7 @@ export function TrekPreview() {
               <span className="text-sm text-ink-2">
                 Share my fitness & medical details with the host
                 {trek.require_health_info ? (
-                  <span className="ml-1.5 rounded-full bg-warn/20 px-2 py-0.5 text-[10px] font-bold text-warn uppercase tracking-wide">
+                  <span className="ml-1.5 rounded-full bg-warn/20 px-2 py-0.5 text-[11px] font-bold text-warn uppercase tracking-wide">
                     Required
                   </span>
                 ) : null}
@@ -623,7 +619,7 @@ export function TrekPreview() {
           role="dialog"
           aria-modal="true"
           aria-label="Leave this trip"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="scrim"
           onClick={(event) => {
             if (event.target === event.currentTarget) setConfirmLeave(false);
           }}
