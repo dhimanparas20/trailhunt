@@ -55,7 +55,7 @@ class ThrottleTests(APITestBase):
         with mock.patch("core.throttling.get_redis", return_value=fake):
             allowed = []
             for _ in range(5):
-                request = factory.get("/api/v1/treks/public/")
+                request = factory.post("/api/v1/treks/public/")
                 request.user = type("Anon", (), {"is_authenticated": False})()
                 allowed.append(throttle.allow_request(request, View))
         self.assertEqual(allowed, [True, True, True, False, False])
@@ -68,7 +68,7 @@ class ThrottleTests(APITestBase):
         class View:
             throttle_scope = "anon"
 
-        request = factory.get("/", REMOTE_ADDR="203.0.113.9")
+        request = factory.post("/", REMOTE_ADDR="203.0.113.9")
         request.user = type("Anon", (), {"is_authenticated": False})()
         throttle = RedisScopedRateThrottle()
         throttle.scope = "anon"
@@ -89,7 +89,66 @@ class ThrottleTests(APITestBase):
 
         throttle = RedisScopedRateThrottle()
         throttle.scope = "anon"
-        request = factory.get("/")
+        request = factory.post("/")
         request.user = type("Anon", (), {"is_authenticated": False})()
         with mock.patch("core.throttling.get_redis", side_effect=boom):
             self.assertTrue(throttle.allow_request(request, View))
+
+
+class ScopedThrottleTests(APITestBase):
+    """Each view must get its own scope's rate, not the ``anon`` fallback."""
+
+    def _with_rates(self, **rates):
+        from django.conf import settings
+
+        merged = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": {
+            **settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"], **rates,
+        }}
+        fake = FakeRedis()
+        self.enterContext(override_settings(REST_FRAMEWORK=merged))
+        self.enterContext(mock.patch("core.throttling.get_redis", return_value=fake))
+
+    def test_scopes_apply_to_their_endpoints(self):
+        self._with_rates(register="2/hour", auth="2/min", join="2/hour", write="2/min")
+        self.assertEqual(self._codes("/api/v1/auth/register/"), [400, 400, 429])
+        self.assertEqual(self._codes("/api/token/"), [400, 400, 429])
+        self.authenticate(self.other)
+        self.assertEqual(self._codes("/api/v1/users/me/password/"), [400, 400, 429])
+        self.assertEqual(self._codes("/api/v1/join/ZZZZZZZZ/"), [404, 404, 429])
+        self.assertEqual(self._codes("/api/v1/notifications/subscriptions/"), [400, 400, 429])
+
+    def test_reads_do_not_spend_the_write_budget(self):
+        self._with_rates(join="1/hour")
+        self.authenticate(self.other)
+        codes = [self.client.get("/api/v1/join-requests/").status_code for _ in range(3)]
+        self.assertEqual(codes, [200, 200, 200])
+
+    def _codes(self, url):
+        return [self.client.post(url, {}).status_code for _ in range(3)]
+
+
+class AccessLogFilterTests(APITestBase):
+    def test_filter_reads_real_gunicorn_lines(self):
+        import logging
+
+        from core.logging_filters import QuietAccessFilter
+
+        def kept(line, status):
+            message = f'10.0.0.1 - - [22/Dec/2026:10:00:00 +0530] "{line} HTTP/1.1" {status} 20 "-" "curl"'
+            return QuietAccessFilter().filter(
+                logging.LogRecord("gunicorn.access", logging.INFO, "", 0, message, (), None)
+            )
+
+        self.assertFalse(kept("GET /ping/", 200))
+        self.assertTrue(kept("GET /ping/", 503))
+        self.assertTrue(kept("POST /api/token/", 200))
+
+
+class ApiLoggerMaskingTests(APITestBase):
+    def test_personal_data_is_masked_before_it_is_stored(self):
+        from drf_api_logger.utils import mask_sensitive_data
+
+        payload = {"email": "a@b.c", "profile": {"phone": "98100", "allergies": "nuts"}, "body": "private"}
+        stored = str(mask_sensitive_data(payload))
+        for secret in ("a@b.c", "98100", "nuts", "private"):
+            self.assertNotIn(secret, stored)

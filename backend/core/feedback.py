@@ -32,8 +32,6 @@ class FeedbackSerializer(serializers.Serializer):
 @permission_classes([AllowAny])
 def submit_feedback(request):
     """POST /api/v1/feedback/ — lands in Django admin for the super admin."""
-    from django.db.models import F  # noqa: F401 (unused here, kept for consistency)
-
     throttle = RedisScopedRateThrottle()
     throttle.scope = "join"  # reuse the 10/h budget
     if not throttle.allow_request(request, type("V", (), {"throttle_scope": "join"})()):

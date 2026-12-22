@@ -20,6 +20,7 @@ import logging
 import time
 
 from django.conf import settings
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.throttling import BaseThrottle
 
 from core.redis_util import get_redis
@@ -78,8 +79,7 @@ class RedisThrottle(BaseThrottle):
         raise NotImplementedError
 
     # -- DRF API -----------------------------------------------------------
-    def get_rate(self) -> tuple[int, int]:
-        scope = self.scope or "anon"
+    def get_rate(self, scope: str) -> tuple[int, int]:
         rates = settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
         return parse_rate(rates[scope])
 
@@ -88,7 +88,7 @@ class RedisThrottle(BaseThrottle):
         if not scope:
             return True
         try:
-            limit, duration = self.get_rate()
+            limit, duration = self.get_rate(scope)
         except (KeyError, ValueError):
             logger.error("Missing/invalid throttle rate for scope %s; allowing request", scope)
             return True
@@ -148,7 +148,16 @@ class RedisUserRateThrottle(RedisThrottle):
 
 
 class RedisScopedRateThrottle(RedisThrottle):
-    """Per-view budget via ``throttle_scope`` (e.g. register/join/upload/write)."""
+    """Per-view budget via ``throttle_scope`` (e.g. register/join/upload/write).
+
+    Scopes budget writes only: reads on the same view keep the default rates,
+    so listing join requests never spends the 10/h join budget.
+    """
+
+    def allow_request(self, request, view) -> bool:
+        if request.method in SAFE_METHODS:
+            return True
+        return super().allow_request(request, view)
 
     def get_scope(self, view) -> str | None:
         return getattr(view, "throttle_scope", None)
@@ -157,3 +166,8 @@ class RedisScopedRateThrottle(RedisThrottle):
         if request.user and request.user.is_authenticated:
             return f"user:{request.user.pk}"
         return client_ip(request) or "unknown"
+
+
+# For views that add a scoped write budget on top of the default limits
+# (setting ``throttle_classes`` replaces the defaults entirely).
+SCOPED_THROTTLES = [RedisAnonRateThrottle, RedisUserRateThrottle, RedisScopedRateThrottle]

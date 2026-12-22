@@ -35,10 +35,14 @@ class TrekInquirySerializer(serializers.ModelSerializer):
         return profile.avatar_url if profile else None
 
 
-class TrekInquiryCreateSerializer(serializers.Serializer):
+class TrekInquiryCreateSerializer(serializers.ModelSerializer):
     """POST /treks/{slug}/inquiries/ — a logged-in non-member asks a question."""
 
     body = serializers.CharField(max_length=600, min_length=3)
 
-    def validate_body(self, value: str) -> str:
-        return value.strip()
+    class Meta:
+        model = TrekInquiry
+        fields = ("body",)
+
+    def to_representation(self, instance) -> dict:
+        return TrekInquirySerializer(instance, context=self.context).data

@@ -10,12 +10,13 @@ from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import permissions, status
 from rest_framework.decorators import action
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
 from core.filters import SafeOrderingFilter
 from core.pagination import StandardPagination
+from core.parsers import JSONObjectParser
 from core.permissions import IsTrekHost, IsTrekMember
 from treks.models import TrekMember
 
@@ -72,7 +73,7 @@ class ItineraryFileViewSet(ModelViewSet):
     """Plan files under /treks/{trek_slug}/itinerary/files/."""
 
     serializer_class = ItineraryFileSerializer
-    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    parser_classes = [MultiPartParser, FormParser, JSONObjectParser]
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
     ordering_fields = ("uploaded_at", "title")
@@ -139,6 +140,10 @@ class ItineraryFileViewSet(ModelViewSet):
             return Response(
                 {"message": "File is missing on the server."}, status=status.HTTP_404_NOT_FOUND
             )
-        response = FileResponse(handle, content_type=_CONTENT_TYPES.get(item.kind, "application/octet-stream"))
-        response["Content-Disposition"] = f'attachment; filename="{item.filename}"'
-        return response
+        # FileResponse escapes quotes and non-ASCII characters in the file name.
+        return FileResponse(
+            handle,
+            as_attachment=True,
+            filename=item.filename,
+            content_type=_CONTENT_TYPES.get(item.kind, "application/octet-stream"),
+        )

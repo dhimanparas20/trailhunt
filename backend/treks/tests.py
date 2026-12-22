@@ -442,3 +442,276 @@ class GravatarTests(APITestBase):
         self.assertIn(expected, profile.avatar_url or "")
         self.assertIn("gravatar.com", profile.avatar_url or "")
         self.assertIn("d=404", profile.avatar_url or "")
+
+
+class PublicPackingListPrivacyTests(APITestBase):
+    """The public page shows the host's template only — never anyone's own list."""
+
+    def _public_names(self) -> list[str]:
+        response = self.client.get(f"/api/v1/treks/public/{self.trek.slug}/")
+        self.assertEqual(response.status_code, 200)
+        return [item["name"] for item in response.json()["personal_items"]]
+
+    def setUp(self):
+        from checklists.models import PersonalItem
+
+        self.add_member(self.participant)
+        PersonalItem.objects.create(trek=self.trek, name="Down jacket", created_by=self.host)
+        PersonalItem.objects.create(
+            trek=self.trek, name="Hidden meds", notes="secret", is_private=True,
+            applies_to_all=False, member=self.participant, created_by=self.participant,
+        )
+        PersonalItem.objects.create(
+            trek=self.trek, name="Inhaler for one member", applies_to_all=False,
+            member=self.participant, created_by=self.host,
+        )
+
+    def test_private_items_never_reach_the_public_page(self):
+        self.assertNotIn("Hidden meds", self._public_names())
+
+    def test_only_the_shared_template_is_public(self):
+        self.assertEqual(self._public_names(), ["Down jacket"])
+
+    def test_hidden_even_from_the_signed_in_owner_and_host(self):
+        for user in (self.participant, self.host):
+            self.authenticate(user)
+            self.assertNotIn("Hidden meds", self._public_names())
+
+
+class DepartedMemberTests(APITestBase):
+    """HELD/LEFT members: no workspace data, no seat for LEFT, able to rejoin."""
+
+    def _cap(self, seats: int):
+        self.trek.max_participants = seats
+        self.trek.save(update_fields=["max_participants"])
+
+    def test_detail_is_redacted_but_keeps_role(self):
+        from .models import TrekLink
+
+        self.trek.meeting_point = "Secret bus stop"
+        self.trek.save(update_fields=["meeting_point"])
+        TrekLink.objects.create(trek=self.trek, label="group", url="https://example.com/wa")
+        membership = self.add_member(self.participant)
+        self.authenticate(self.participant)
+        url = f"/api/v1/treks/{self.trek.slug}/"
+        self.assertEqual(self.client.get(url).json()["meeting_point"], "Secret bus stop")
+        for role in ("HELD", "LEFT"):
+            with self.subTest(role=role):
+                membership.role = role
+                membership.save()
+                payload = self.client.get(url).json()
+                self.assertEqual(payload["my_role"], role)
+                self.assertEqual(payload["meeting_point"], "")
+                self.assertEqual(payload["links"], [])
+                self.assertEqual(self.client.get(f"{url}summary/").status_code, 403)
+
+    def test_left_member_frees_the_seat(self):
+        self._cap(2)
+        self.add_member(self.participant, role="LEFT")
+        self.authenticate(self.other)
+        self.assertEqual(self.client.post(f"/api/v1/join/{self.trek.join_code}/").status_code, 201)
+
+    def test_left_member_can_rejoin_by_code(self):
+        membership = self.add_member(self.participant, role="LEFT")
+        self.authenticate(self.participant)
+        response = self.client.post(f"/api/v1/join/{self.trek.join_code}/")
+        self.assertEqual(response.status_code, 201)
+        membership.refresh_from_db()
+        self.assertEqual(membership.role, "PARTICIPANT")
+
+    def test_left_member_can_request_and_be_approved(self):
+        membership = self.add_member(self.participant, role="LEFT")
+        self.authenticate(self.participant)
+        created = self.client.post("/api/v1/join-requests/", {"trek": self.trek.slug})
+        self.assertEqual(created.status_code, 201)
+        self.authenticate(self.host)
+        self.client.post(
+            f"/api/v1/treks/{self.trek.slug}/join-requests/{created.json()['id']}/decide/",
+            {"action": "approve"},
+        )
+        membership.refresh_from_db()
+        self.assertEqual(membership.role, "PARTICIPANT")
+
+    def test_held_member_cannot_lift_own_hold(self):
+        membership = self.add_member(self.participant, role="HELD")
+        self.authenticate(self.participant)
+        self.client.post(f"/api/v1/join/{self.trek.join_code}/")
+        membership.refresh_from_db()
+        self.assertEqual(membership.role, "HELD")
+
+    def test_left_member_cannot_be_promoted_or_demoted_back_in(self):
+        self.add_member(self.participant, role="LEFT")
+        self.authenticate(self.host)
+        for action in ("promote", "demote"):
+            response = self.client.post(
+                f"/api/v1/treks/{self.trek.slug}/members/{self.participant.pk}/{action}/"
+            )
+            self.assertEqual(response.status_code, 400, action)
+
+    def test_left_trips_and_members_hidden(self):
+        self.add_member(self.participant, role="LEFT")
+        self.authenticate(self.participant)
+        self.assertEqual(self.client.get("/api/v1/me/treks/").json()["items"], [])
+        self.authenticate(self.host)
+        url = f"/api/v1/treks/{self.trek.slug}/members/"
+        self.assertEqual(self.client.get(url).json()["total"], 1)
+        self.assertEqual(self.client.get(url, {"include_left": "true"}).json()["total"], 2)
+
+    def test_leaving_withdraws_health_consent(self):
+        self.add_member(self.participant)
+        JoinRequest.objects.create(
+            trek=self.trek, user=self.participant, share_health_info=True,
+            status=JoinRequest.Status.APPROVED,
+        )
+        health = f"/api/v1/treks/{self.trek.slug}/members/{self.participant.pk}/health/"
+        self.authenticate(self.host)
+        self.assertEqual(self.client.get(health).status_code, 200)
+        self.authenticate(self.participant)
+        self.client.post(f"/api/v1/treks/{self.trek.slug}/members/leave/")
+        self.authenticate(self.host)
+        self.assertEqual(self.client.get(health).status_code, 403)
+        # Rejoining by code does not silently restore the old consent.
+        self.authenticate(self.participant)
+        self.client.post(f"/api/v1/join/{self.trek.join_code}/")
+        self.authenticate(self.host)
+        self.assertEqual(self.client.get(health).status_code, 403)
+
+
+class JoinRequestInputTests(APITestBase):
+    URL = "/api/v1/join-requests/"
+
+    def test_string_false_is_not_health_consent(self):
+        self.authenticate(self.other)
+        response = self.client.post(
+            self.URL, {"trek": self.trek.slug, "share_health_info": "false"}, format="multipart"
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertFalse(response.json()["share_health_info"])
+
+    def test_bad_input_is_400_not_500(self):
+        self.authenticate(self.other)
+        for payload in ({"withdraw": "abc"}, {"withdraw": None}, [1, 2]):
+            with self.subTest(payload=payload):
+                response = self.client.post(self.URL, payload, format="json")
+                self.assertEqual(response.status_code, 400)
+
+    def test_withdraw_stamps_decided_at(self):
+        row = JoinRequest.objects.create(trek=self.trek, user=self.other)
+        self.authenticate(self.other)
+        response = self.client.post(self.URL, {"withdraw": row.pk}, format="json")
+        self.assertEqual(response.json()["status"], "WITHDRAWN")
+        self.assertIsNotNone(response.json()["decided_at"])
+
+    def test_finished_trip_takes_no_requests(self):
+        self.trek.status = Trek.Status.COMPLETED
+        self.trek.auto_accept = True
+        self.trek.save()
+        self.authenticate(self.other)
+        self.assertEqual(self.client.post(self.URL, {"trek": self.trek.slug}).status_code, 400)
+        self.assertFalse(TrekMember.objects.filter(trek=self.trek, user=self.other).exists())
+
+    def test_auto_accept_stamps_decided_at(self):
+        self.trek.auto_accept = True
+        self.trek.save()
+        self.authenticate(self.other)
+        response = self.client.post(self.URL, {"trek": self.trek.slug})
+        self.assertEqual(response.json()["status"], "APPROVED")
+        self.assertIsNotNone(response.json()["decided_at"])
+
+    def test_overlong_decision_note_rejected(self):
+        row = JoinRequest.objects.create(trek=self.trek, user=self.other)
+        self.authenticate(self.host)
+        response = self.client.post(
+            f"/api/v1/treks/{self.trek.slug}/join-requests/{row.pk}/decide/",
+            {"action": "approve", "note": "x" * 241},
+        )
+        self.assertEqual(response.status_code, 400)
+
+
+class InquiryTests(APITestBase):
+    def setUp(self):
+        self.url = f"/api/v1/treks/{self.trek.slug}/inquiries/"
+
+    def _ask(self):
+        self.authenticate(self.other)
+        return self.client.post(self.url, {"body": "Is it dog friendly?"})
+
+    def test_ask_and_reply(self):
+        created = self._ask()
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["body"], "Is it dog friendly?")
+        self.authenticate(self.host)
+        reply = self.client.patch(f"{self.url}{created.json()['id']}/reply/", {"host_reply": "Yes"})
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json()["host_reply"], "Yes")
+
+    def test_host_cannot_rewrite_or_delete_the_question(self):
+        from .models import TrekInquiry
+
+        row = TrekInquiry.objects.create(trek=self.trek, sender=self.other, body="original")
+        self.authenticate(self.host)
+        self.assertEqual(self.client.patch(f"{self.url}{row.pk}/", {"body": "forged"}).status_code, 405)
+        self.assertEqual(self.client.delete(f"{self.url}{row.pk}/").status_code, 405)
+
+    def test_unlisted_trip_not_askable(self):
+        self.trek.is_listed = False
+        self.trek.save()
+        self.assertEqual(self._ask().status_code, 404)
+
+
+class TrekCardTests(APITestBase):
+    def test_host_list_counts_every_member(self):
+        self.add_member(self.participant)
+        self.add_member(self.other)
+        self.authenticate(self.host)
+        self.assertEqual(self.client.get("/api/v1/treks/").json()["items"][0]["member_count"], 3)
+        profile = self.client.get(f"/api/v1/hosts/{self.host.pk}/").json()
+        self.assertEqual(profile["treks"][0]["member_count"], 3)
+
+    def test_card_lists_have_constant_query_counts(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        def cost(url):
+            with CaptureQueriesContext(connection) as captured:
+                self.assertEqual(self.client.get(url).status_code, 200)
+            return len(captured)
+
+        self.authenticate(self.host)
+        urls = ("/api/v1/me/treks/", "/api/v1/treks/public/", f"/api/v1/hosts/{self.host.pk}/")
+        before = [cost(url) for url in urls]
+        for index in range(4):
+            create_trek(self.host, {"title": f"More {index}", "is_listed": True})
+        self.assertEqual([cost(url) for url in urls], before)
+
+    def test_upcoming_includes_trips_without_an_end_date(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        self.trek.start_date = timezone.localdate() + timedelta(days=5)
+        self.trek.save()
+        items = self.client.get("/api/v1/treks/public/", {"upcoming": "true"}).json()["items"]
+        self.assertEqual([item["slug"] for item in items], [self.trek.slug])
+
+    def test_share_ignores_unlisted_trips(self):
+        self.trek.is_listed = False
+        self.trek.save()
+        self.client.post(f"/api/v1/treks/public/{self.trek.slug}/share/")
+        self.trek.refresh_from_db()
+        self.assertEqual(self.trek.share_count, 0)
+
+    def test_negative_cost_rejected(self):
+        self.authenticate(self.host)
+        response = self.client.patch(f"/api/v1/treks/{self.trek.slug}/", {"cost_estimate": "-5"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_admin_bulk_reject_survives_decided_rows(self):
+        from django.contrib import admin
+
+        from .admin import JoinRequestAdmin
+
+        JoinRequest.objects.create(trek=self.trek, user=self.other, status="APPROVED")
+        model_admin = JoinRequestAdmin(JoinRequest, admin.site)
+        model_admin.message_user = lambda *args, **kwargs: None
+        model_admin.reject_selected(None, JoinRequest.objects.all())

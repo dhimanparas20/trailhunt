@@ -147,7 +147,7 @@ if env_bool("DJANGO_USE_EXTERNAL_DB", False):
             "HOST": env_str("POSTGRES_HOST", "postgres"),
             "PORT": env_str("POSTGRES_PORT", "5432"),
             "CONN_MAX_AGE": env_int("POSTGRES_CONN_MAX_AGE", 60),
-            "CONNECT_TIMEOUT": 10,
+            "OPTIONS": {"connect_timeout": 10},
         }
     }
 else:
@@ -182,6 +182,11 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_PAGINATION_CLASS": "core.pagination.StandardPagination",
     "PAGE_SIZE": 20,
+    "DEFAULT_PARSER_CLASSES": (
+        "core.parsers.JSONObjectParser",
+        "rest_framework.parsers.FormParser",
+        "rest_framework.parsers.MultiPartParser",
+    ),
     "DEFAULT_FILTER_BACKENDS": (
         "django_filters.rest_framework.DjangoFilterBackend",
         "core.filters.SafeOrderingFilter",
@@ -253,6 +258,27 @@ DRF_API_LOGGER_EXCLUDE_KEYS = [
     "authorization",
     "credential",
     "id_token",
+    # Personal data: encrypted at rest in its own tables, so it must not land
+    # here in plaintext (matches exact keys and ``*_<key>`` at any depth).
+    "email",
+    "phone",
+    "emergency_contact",
+    "blood_group",
+    "allergies",
+    "medications",
+    "medical_notes",
+    "height_cm",
+    "weight_kg",
+    "fitness_ratings",
+    # Private messages, join secrets and push credentials.
+    "body",
+    "last_message",
+    "reason",
+    "join_code",
+    "join_url",
+    "endpoint",
+    "p256dh",
+    "auth",
 ]
 DRF_API_LOGGER_SKIP_NAMESPACE = ["admin"]
 DRF_API_LOGGER_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
@@ -363,6 +389,9 @@ if DJANGO_USE_S3:
     MEDIA_URL = f"{_s3_base}/{AWS_LOCATION}/media/"
     STORAGES["staticfiles"]["BACKEND"] = "storages.backends.s3.S3StaticStorage"
     STORAGES["default"]["BACKEND"] = "storages.backends.s3.S3Storage"
+    # Uploads keep the user's file name: overwriting would let two people's
+    # "IMG_0001.jpg" replace each other. Only static files may overwrite.
+    STORAGES["default"]["OPTIONS"] = {"file_overwrite": False}
 else:
     STATIC_URL = "static/"
 

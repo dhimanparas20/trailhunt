@@ -146,8 +146,11 @@ class Trek(models.Model):
 
     @property
     def member_count(self) -> int:
+        """Occupied seats: LEFT members keep their row but free the seat."""
         # Prefer the annotated value when the queryset provides it.
-        return getattr(self, "member_count_ann", None) or self.members.count()
+        return getattr(self, "member_count_ann", None) or self.members.exclude(
+            role=TrekMember.Role.LEFT
+        ).count()
 
     @property
     def spots_left(self) -> int | None:
@@ -212,6 +215,37 @@ class TrekMember(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user.display_name} @ {self.trek.title} ({self.role})"
+
+
+def with_card_stats(queryset):
+    """Annotate what ``TrekPublicSerializer`` shows on a card.
+
+    ``distinct=True``: several reverse joins would inflate a plain Count.
+    Never call this on a queryset filtered through ``members__…`` — the
+    filter's join is reused and the count shrinks to the matched rows.
+    """
+    return queryset.annotate(
+        member_count_ann=models.Count(
+            "members",
+            filter=models.Q(
+                members__role__in=[TrekMember.Role.HOST, TrekMember.Role.PARTICIPANT, TrekMember.Role.HELD]
+            ),
+            distinct=True,
+        ),
+        avg_rating_ann=models.Avg("reviews__rating"),
+        review_count_ann=models.Count("reviews", distinct=True),
+    )
+
+
+def active_users(trek, *, exclude=None) -> list:
+    """Users with workspace access (hosts + participants): the audience for
+    crew notifications. HELD and LEFT members must not receive trip content."""
+    members = trek.members.select_related("user").filter(
+        role__in=[TrekMember.Role.HOST, TrekMember.Role.PARTICIPANT]
+    )
+    if exclude is not None:
+        members = members.exclude(user=exclude)
+    return [membership.user for membership in members]
 
 
 class JoinRequest(models.Model):

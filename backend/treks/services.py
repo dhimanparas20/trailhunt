@@ -58,26 +58,53 @@ def create_trek(user, validated: dict) -> Trek:
     return trek
 
 
+def _lock_trek(**lookup) -> Trek | None:
+    """Row-lock the trek so concurrent joins cannot both take the last seat."""
+    return Trek.objects.select_for_update().filter(**lookup).first()
+
+
+def _seat_member(trek: Trek, user) -> TrekMember:
+    """Give ``user`` a participant seat, reviving the row of someone who left."""
+    membership, created = TrekMember.objects.get_or_create(
+        trek=trek, user=user, defaults={"role": TrekMember.Role.PARTICIPANT}
+    )
+    if not created and membership.role == TrekMember.Role.LEFT:
+        membership.role = TrekMember.Role.PARTICIPANT
+        membership.joined_at = timezone.now()
+        membership.left_at = None
+        membership.leave_reason = ""
+        membership.save(update_fields=["role", "joined_at", "left_at", "leave_reason"])
+    return membership
+
+
+def revoke_health_consent(trek: Trek, user) -> None:
+    """Consent to share medical details ends with the membership; coming back
+    later must not silently restore it."""
+    JoinRequest.objects.filter(trek=trek, user=user, share_health_info=True).update(share_health_info=False)
+
+
 def join_via_code(user, code: str) -> tuple[Trek, bool]:
     """Join via a shared code; auto-join while capacity allows.
 
     Returns:
         (trek, joined_now) — joined_now is False for an existing member, so
-        sharing the link twice is idempotent.
+        sharing the link twice is idempotent. LEFT members may rejoin; HELD
+        members stay on hold.
     """
-    trek = Trek.objects.filter(join_code=code.strip().upper()).first()
-    if not trek:
-        raise exceptions.NotFound("No trek found for this join code.")
-    if TrekMember.objects.filter(trek=trek, user=user).exists():
-        return trek, False
-    if not trek.is_open_for_joining:
-        raise exceptions.ValidationError("This trek is not open for joining anymore.")
-    if trek.is_full:
-        raise exceptions.ValidationError("This trek is full.")
-
-    TrekMember.objects.create(trek=trek, user=user, role=TrekMember.Role.PARTICIPANT)
+    with transaction.atomic():
+        trek = _lock_trek(join_code=code.strip().upper())
+        if not trek:
+            raise exceptions.NotFound("No trek found for this join code.")
+        if TrekMember.objects.filter(trek=trek, user=user).exclude(role=TrekMember.Role.LEFT).exists():
+            return trek, False
+        if not trek.is_open_for_joining:
+            raise exceptions.ValidationError("This trek is not open for joining anymore.")
+        if trek.is_full:
+            raise exceptions.ValidationError("This trek is full.")
+        _seat_member(trek, user)
     logger.info("User id=%s joined trek id=%s via code", user.pk, trek.pk)
-    # Push: hosts learn about their new crew member instantly.
+    # Push: hosts learn about their new crew member instantly. (After commit:
+    # the worker must be able to see the rows it is sent.)
     hosts = [membership.user for membership in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)]
     notify(
         hosts,
@@ -90,16 +117,20 @@ def join_via_code(user, code: str) -> tuple[Trek, bool]:
     return trek, True
 
 
+@transaction.atomic
 def request_join(user, trek: Trek, message: str, share_health_info: bool = False) -> JoinRequest:
     """Ask to join a listed trek — pending, or waitlisted when the trek is full.
 
     Auto-accept trips: the request is approved instantly (the member joins
     right away) as long as there is a seat; the host still gets a push.
     """
-    if TrekMember.objects.filter(trek=trek, user=user).exists():
-        raise exceptions.ValidationError("You are already a participant of this trek.")
-    if not trek.is_listed:
+    trek = _lock_trek(pk=trek.pk)
+    if trek is None or not trek.is_listed:
         raise exceptions.NotFound("No trek found.")
+    if TrekMember.objects.filter(trek=trek, user=user).exclude(role=TrekMember.Role.LEFT).exists():
+        raise exceptions.ValidationError("You are already a participant of this trek.")
+    if not trek.is_open_for_joining:
+        raise exceptions.ValidationError("This trek is not open for joining anymore.")
     if JoinRequest.objects.filter(
         trek=trek, user=user, status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED]
     ).exists():
@@ -111,12 +142,18 @@ def request_join(user, trek: Trek, message: str, share_health_info: bool = False
             "tick the consent box in the join form to proceed."
         )
     status = JoinRequest.Status.WAITLISTED if trek.is_full else JoinRequest.Status.PENDING
+    # Auto-accept: approve immediately when there is room.
+    auto_accepted = trek.auto_accept and status == JoinRequest.Status.PENDING
+    if auto_accepted:
+        status = JoinRequest.Status.APPROVED
+        _seat_member(trek, user)
     request_obj = JoinRequest.objects.create(
         trek=trek,
         user=user,
         message=message.strip(),
         status=status,
         share_health_info=share_health_info,
+        decided_at=timezone.now() if auto_accepted else None,
     )
     logger.info(
         "Join request created id=%s trek_id=%s user_id=%s status=%s",
@@ -125,14 +162,6 @@ def request_join(user, trek: Trek, message: str, share_health_info: bool = False
         user.pk,
         status,
     )
-    # Auto-accept: approve immediately when there is room.
-    if trek.auto_accept and status == JoinRequest.Status.PENDING:
-        TrekMember.objects.get_or_create(
-            trek=trek, user=user, defaults={"role": TrekMember.Role.PARTICIPANT}
-        )
-        request_obj.status = JoinRequest.Status.APPROVED
-        request_obj.save(update_fields=["status", "decided_at"])
-        logger.info("Auto-accepted: user_id=%s joined trek_id=%s instantly", user.pk, trek.pk)
     return request_obj
 
 
@@ -142,19 +171,26 @@ def decide_join_request(join_request: JoinRequest, approve: bool, note: str = ""
     Approving a waitlisted request requires an open seat. ``note`` is the
     host's optional comment shown with the decision.
     """
-    if join_request.status not in (JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED):
-        raise exceptions.ValidationError("This join request was already decided.")
-    if approve:
-        trek = join_request.trek
-        if trek.is_full:
-            raise exceptions.ValidationError("This trek is full — free a seat before approving.")
-        TrekMember.objects.get_or_create(
-            trek=trek,
-            user=join_request.user,
-            defaults={"role": TrekMember.Role.PARTICIPANT},
+    with transaction.atomic():
+        trek = _lock_trek(pk=join_request.trek_id)
+        # Re-read under the lock: a co-host or the requester may have closed it.
+        join_request = (
+            JoinRequest.objects.select_for_update(of=("self",))
+            .select_related("trek", "user")
+            .get(pk=join_request.pk)
         )
-        join_request.status = JoinRequest.Status.APPROVED
-        logger.info("Join request approved id=%s", join_request.pk)
+        if join_request.status not in (JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED):
+            raise exceptions.ValidationError("This join request was already decided.")
+        if approve:
+            if trek.is_full:
+                raise exceptions.ValidationError("This trek is full — free a seat before approving.")
+            _seat_member(trek, join_request.user)
+        join_request.status = JoinRequest.Status.APPROVED if approve else JoinRequest.Status.REJECTED
+        join_request.decided_note = note.strip()
+        join_request.decided_at = timezone.now()
+        join_request.save(update_fields=["status", "decided_note", "decided_at"])
+    logger.info("Join request %s id=%s", join_request.status.lower(), join_request.pk)
+    if approve:
         # Push: tell the new participant they're in.
         notify(
             [join_request.user],
@@ -164,10 +200,4 @@ def decide_join_request(join_request: JoinRequest, approve: bool, note: str = ""
             url=f"/trek/{trek.slug}",
             trek_title=trek.title,
         )
-    else:
-        join_request.status = JoinRequest.Status.REJECTED
-        logger.info("Join request rejected id=%s", join_request.pk)
-    join_request.decided_note = note.strip()
-    join_request.decided_at = timezone.now()
-    join_request.save(update_fields=["status", "decided_note", "decided_at"])
     return join_request

@@ -156,7 +156,9 @@ def sweep_notifications() -> dict:
     for row in stuck:
         if paused:
             break  # keep rows PENDING while the queue is paused
-        Notification.objects.filter(pk=row.pk).update(status=Notification.Status.PENDING)
+        # Stamp updated_at (update() skips auto_now): otherwise the next sweep
+        # sees the row as still stale and queues it a second time.
+        Notification.objects.filter(pk=row.pk).update(status=Notification.Status.PENDING, updated_at=now)
         if requeue_notification(row):
             requeued += 1
 

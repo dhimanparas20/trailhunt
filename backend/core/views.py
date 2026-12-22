@@ -15,6 +15,8 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+from core.throttling import SCOPED_THROTTLES
+
 logger = logging.getLogger(__name__)
 
 
@@ -42,6 +44,9 @@ class LoggedTokenObtainPairView(TokenObtainPairView):
     The access log only shows the URL (and successful GETs are filtered),
     so without this line a login is invisible in the container logs.
     """
+
+    throttle_classes = SCOPED_THROTTLES
+    throttle_scope = "auth"
 
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)

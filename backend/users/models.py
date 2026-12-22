@@ -10,6 +10,7 @@ Security notes:
 """
 
 from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import models
 from django.db.models.signals import post_save
@@ -47,6 +48,10 @@ class User(AbstractUser):
         if self.email:
             self.email = self.email.strip().lower()
             validate_email(self.email)
+            # unique=True cannot see duplicates in an encrypted column; without
+            # this the admin form fails on email_hash with a server error.
+            if User.objects.filter(email_hash=lookup_hash(self.email)).exclude(pk=self.pk).exists():
+                raise ValidationError({"email": "An account with this email already exists."})
 
     def save(self, *args, **kwargs):
         if self.email:

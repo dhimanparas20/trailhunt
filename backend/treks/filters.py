@@ -1,5 +1,6 @@
 """Whitelisted filters for the public trek browse (BACKEND.md 48)."""
 
+from django.db.models import Q
 from django.utils import timezone
 from django_filters import rest_framework as dfilters
 
@@ -43,5 +44,7 @@ class PublicTrekFilter(dfilters.FilterSet):
 
     def filter_upcoming(self, queryset, name, value):
         if value:
-            return queryset.filter(end_date__gte=timezone.localdate())
+            today = timezone.localdate()
+            # One-day trips often carry only a start date.
+            return queryset.filter(Q(end_date__gte=today) | Q(end_date__isnull=True, start_date__gte=today))
         return queryset

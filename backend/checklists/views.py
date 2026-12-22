@@ -13,11 +13,13 @@ from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import exceptions, permissions
 from rest_framework.decorators import api_view
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
 from core.filters import SafeOrderingFilter
+from core.params import parse_bool
+from core.parsers import JSONObjectParser
 from core.permissions import IsTrekHost, IsTrekMember
 from treks.models import Trek, TrekMember
 
@@ -41,7 +43,7 @@ class GeneralItemViewSet(ModelViewSet):
     """Shared items: members read (with their assignments), hosts manage."""
 
     serializer_class = GeneralItemSerializer
-    parser_classes = [JSONParser, MultiPartParser, FormParser]
+    parser_classes = [JSONObjectParser, MultiPartParser, FormParser]
     filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
     filterset_fields = ("category", "done")
     ordering_fields = ("category", "name", "created_at")
@@ -94,7 +96,7 @@ class GeneralItemViewSet(ModelViewSet):
             ).exists()
         )
         if only_toggle and (is_assignee or is_host):
-            done = bool(request.data.get("done", False))
+            done = parse_bool(request.data.get("done", False), "done")
             item.done = done
             item.done_by = request.user if done else None
             item.save(update_fields=["done", "done_by", "updated_at"])
@@ -132,7 +134,7 @@ class PersonalItemViewSet(ModelViewSet):
 
     serializer_class = PersonalItemSerializer
     permission_classes = [permissions.IsAuthenticated, IsTrekMember]
-    parser_classes = [JSONParser, MultiPartParser, FormParser]
+    parser_classes = [JSONObjectParser, MultiPartParser, FormParser]
     filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
     filterset_fields = ("category", "applies_to_all")
     ordering_fields = ("category", "name", "created_at")
@@ -147,8 +149,9 @@ class PersonalItemViewSet(ModelViewSet):
         base = PersonalItem.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related("member")
         user = self.request.user
         if getattr(self, "swagger_fake_view", False) or self._is_host():
-            # Hosts see templates they coordinate — never members' private items.
-            return base.exclude(is_private=True)
+            # Hosts see templates they coordinate plus their own private items —
+            # never members' private items.
+            return base.filter(Q(is_private=False) | Q(member_id=user.pk))
         return base.filter(Q(applies_to_all=True) | Q(member=user))
 
     def get_serializer_context(self):
@@ -209,7 +212,8 @@ def checklist_progress(request, trek_slug: str):
         completions.setdefault(completion.user_id, set()).add(completion.item_id)
 
     rows = []
-    for membership in trek.members.select_related("user", "user__profile"):
+    active = trek.members.exclude(role__in=[TrekMember.Role.HELD, TrekMember.Role.LEFT])
+    for membership in active.select_related("user", "user__profile"):
         packed_ids = completions.get(membership.user_id, set())
         rows.append(
             {
@@ -232,7 +236,10 @@ def my_checklist(request, trek_slug: str):
     user = request.user
     _require_member(user, trek_slug)
 
-    completions = {completion.item_id: completion for completion in ItemCompletion.objects.filter(user=user)}
+    completions = {
+        completion.item_id: completion
+        for completion in ItemCompletion.objects.filter(user=user, item__trek__slug=trek_slug)
+    }
     items = sorted(
         PersonalItem.objects.filter(Q(applies_to_all=True) | Q(member=user), trek__slug=trek_slug),
         key=lambda item: (item.category, item.name),
@@ -292,7 +299,7 @@ def toggle_checklist_item(request, trek_slug: str, item_pk: int):
         # Member-specific items are only visible to their owner + hosts.
         raise exceptions.NotFound("Item not found.")
 
-    checked = bool(request.data.get("checked", False))
+    checked = parse_bool(request.data.get("checked", False), "checked")
     completion, _ = ItemCompletion.objects.get_or_create(
         item=item, user=user, defaults={"checked": checked}
     )

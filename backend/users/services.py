@@ -67,10 +67,10 @@ def get_or_create_google_user(claims: dict):
     user = User.objects.create_user(
         email=email,
         password=None,
-        first_name=name_parts[0] if name_parts else "",
-        last_name=name_parts[1] if len(name_parts) > 1 else "",
+        first_name=name_parts[0][:150] if name_parts else "",
+        last_name=name_parts[1][:150] if len(name_parts) > 1 else "",
     )
     profile = user.profile
-    profile.display_name = claims.get("name") or user.display_name
+    profile.display_name = (claims.get("name") or user.display_name)[:120]
     profile.save(update_fields=["display_name", "updated_at"])
     return user, True

@@ -7,12 +7,13 @@ requires a JWT. Responses never include other users' private data.
 import logging
 
 from drf_spectacular.utils import extend_schema
-from rest_framework import generics, permissions, status
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework import exceptions, generics, permissions, status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.throttling import RedisScopedRateThrottle
+from core.parsers import JSONObjectParser
+from core.throttling import SCOPED_THROTTLES, RedisScopedRateThrottle
 
 from .serializers import (
     ChangePasswordSerializer,
@@ -69,6 +70,8 @@ class GoogleAuthView(APIView):
         serializer.is_valid(raise_exception=True)
         claims = serializer.validated_data["google_user"]
         user, created = get_or_create_google_user(claims)
+        if not user.is_active:
+            raise exceptions.ValidationError({"credential": "This account is disabled."})
         logger.info("Google sign-in user_id=%s created=%s", user.pk, created)
         payload = UserMeSerializer(user, context={"request": request}).data
         payload.update(token_pair_for(user))
@@ -79,14 +82,20 @@ class MeView(generics.RetrieveUpdateAPIView):
     """GET/PATCH /api/v1/users/me/ — own account + private profile."""
 
     serializer_class = UserMeSerializer
-    parser_classes = [JSONParser, MultiPartParser, FormParser]  # multipart for avatar
+    parser_classes = [JSONObjectParser, MultiPartParser, FormParser]  # multipart for avatar
 
     def get_object(self):
         return self.request.user
 
 
 class ChangePasswordView(APIView):
-    """POST /api/v1/users/me/password/ — change own password (fresh tokens)."""
+    """POST /api/v1/users/me/password/ — change own password (fresh tokens).
+
+    Every other session is signed out: older refresh tokens are blacklisted.
+    """
+
+    throttle_classes = SCOPED_THROTTLES
+    throttle_scope = "auth"
 
     def post(self, request):
         serializer = ChangePasswordSerializer(data=request.data, context={"request": request})

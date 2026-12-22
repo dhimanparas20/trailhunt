@@ -253,3 +253,34 @@ class ControlsTests(APITestBase):
             with mock.patch("tasks.notifications_tasks.send_notification") as task:
                 self.assertFalse(requeue_notification(row))
         task.assert_not_called()
+
+
+class NotificationApiTests(APITestBase):
+    SETTINGS = "/api/v1/notifications/settings/"
+
+    def test_string_false_disables_and_bad_payload_changes_nothing(self):
+        self.authenticate(self.host)
+        off = self.client.patch(self.SETTINGS, {"new_poll": "false"})
+        self.assertFalse(off.json()["events"]["new_poll"])
+        bad = self.client.patch(self.SETTINGS, {"announcement": False, "bogus": True})
+        self.assertEqual(bad.status_code, 400)
+        self.assertTrue(self.client.get(self.SETTINGS).json()["events"]["announcement"])
+
+    def test_subscription_endpoint_must_be_a_public_https_host(self):
+        self.authenticate(self.host)
+        keys = {"p256dh": "k", "auth": "a"}
+        for endpoint in (
+            "http://push.example.com/1", "https://127.0.0.1/x", "https://localhost/x",
+            "https://valkey/x", "https://[::1]/x", "https://db.internal/x", "https://push.example.com:6379/x",
+        ):
+            with self.subTest(endpoint=endpoint):
+                response = self.client.post(
+                    "/api/v1/notifications/subscriptions/", {"endpoint": endpoint, "keys": keys}
+                )
+                self.assertEqual(response.status_code, 400)
+        good = self.client.post("/api/v1/notifications/subscriptions/", {"endpoint": ENDPOINT, "keys": keys})
+        self.assertEqual(good.status_code, 201)
+        malformed = self.client.post(
+            "/api/v1/notifications/subscriptions/", {"endpoint": ENDPOINT, "keys": "nope"}
+        )
+        self.assertEqual(malformed.status_code, 400)

@@ -9,6 +9,7 @@ raises; retries and status transitions are the task layer's job.
 
 import logging
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.db import close_old_connections
@@ -151,6 +152,32 @@ def _enabled_for(user_id: int, event: str) -> bool:
     return master.enabled if master else True
 
 
+_PRIVATE_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+
+
+def is_public_push_endpoint(url: str) -> bool:
+    """True for ``https://<public host name>`` on the default port.
+
+    The worker POSTs to whatever endpoint a user registers, so internal
+    targets (IP literals, single-label service names, custom ports) are
+    refused. Every real push service is a public https host name.
+    """
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").rstrip(".")
+    if parts.scheme != "https" or port not in (None, 443) or parts.username is not None:
+        return False
+    # A top-level domain never starts with a digit; every IP spelling does
+    # (127.0.0.1, 127.1, 0x7f.0.0.0x1). ":" means an IPv6 literal.
+    top_level = host.rpartition(".")[2]
+    if "." not in host or ":" in host or not top_level[:1].isalpha():
+        return False
+    return not host.endswith(_PRIVATE_SUFFIXES)
+
+
 def deliver_notification(row: Notification) -> tuple[str, str]:
     """Deliver one Notification row to every registered browser of its user.
 
@@ -163,6 +190,7 @@ def deliver_notification(row: Notification) -> tuple[str, str]:
 
     from django.contrib.auth import get_user_model
     from pywebpush import WebPushException, webpush
+    from requests import Session
 
     close_old_connections()
     if not _enabled_for(row.user_id, row.event):
@@ -178,9 +206,16 @@ def deliver_notification(row: Notification) -> tuple[str, str]:
         return (Notification.Status.SKIPPED, "user deleted")
 
     payload = json.dumps({"title": row.title, "body": row.body, "url": row.url, "tag": row.event}).encode()
+    # Push services answer directly; following a redirect could lead inside
+    # our network.
+    session = Session()
+    session.max_redirects = 0
     delivered = 0
     errors: list[str] = []
     for subscription in subscriptions:
+        if not is_public_push_endpoint(subscription.endpoint):
+            errors.append("endpoint is not a public push service")
+            continue
         try:
             webpush(
                 subscription_info={
@@ -191,6 +226,8 @@ def deliver_notification(row: Notification) -> tuple[str, str]:
                 vapid_private_key=keys["private"],
                 vapid_claims={"sub": keys["subject"]},
                 ttl=86400,
+                timeout=10,
+                requests_session=session,
             )
             delivered += 1
             subscription.last_used_at = timezone_now()
@@ -198,8 +235,8 @@ def deliver_notification(row: Notification) -> tuple[str, str]:
         except WebPushException as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
             if status in (404, 410):
-                subscription.delete()  # endpoint expired — prune quietly
-                logger.info("Pruned expired push subscription id=%s", subscription.pk)
+                logger.info("Pruning expired push subscription id=%s", subscription.pk)
+                subscription.delete()
             else:
                 errors.append(f"status={status} {str(exc)[:120]}")
         except Exception as exc:  # noqa: BLE001 — one bad endpoint must not stop the rest

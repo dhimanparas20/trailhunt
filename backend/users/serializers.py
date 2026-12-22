@@ -8,6 +8,7 @@ import logging
 
 from django.contrib.auth import password_validation
 from rest_framework import serializers
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.crypto import lookup_hash
@@ -21,6 +22,12 @@ def token_pair_for(user: User) -> dict:
     """Fresh JWT pair (register/google responses include tokens)."""
     refresh = RefreshToken.for_user(user)
     return {"refresh": str(refresh), "access": str(refresh.access_token)}
+
+
+def revoke_refresh_tokens(user: User) -> None:
+    """Blacklist every refresh token issued to ``user`` so far."""
+    for token in OutstandingToken.objects.filter(user=user, blacklistedtoken=None):
+        BlacklistedToken.objects.get_or_create(token=token)
 
 
 class ProfilePublicSerializer(serializers.ModelSerializer):
@@ -156,7 +163,10 @@ class RegisterSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         if attrs.get("password") != attrs.get("password_confirm"):
             raise serializers.ValidationError({"password_confirm": "Passwords do not match."})
-        password_validation.validate_password(attrs.get("password", ""))
+        # An unsaved user lets the similarity validator compare against the
+        # email and names being registered.
+        candidate = User(**{key: attrs.get(key, "") for key in ("email", "first_name", "last_name")})
+        password_validation.validate_password(attrs.get("password", ""), candidate)
         return attrs
 
     def create(self, validated_data: dict) -> User:
@@ -170,7 +180,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             last_name=validated_data.get("last_name", ""),
         )
         profile = user.profile
-        profile.display_name = display_name or user.display_name
+        profile.display_name = (display_name or user.display_name)[:120]
         if gender:
             profile.gender = gender
         profile.save(update_fields=["display_name", "gender", "updated_at"])
@@ -223,6 +233,7 @@ class ChangePasswordSerializer(serializers.Serializer):
         user = self.context["request"].user
         user.set_password(self.validated_data["new_password"])
         user.save(update_fields=["password"])
+        revoke_refresh_tokens(user)
         logger.info("Password changed for user id=%s", user.pk)
         return user
 

@@ -15,7 +15,8 @@ from rest_framework.viewsets import ModelViewSet
 
 from core.filters import SafeOrderingFilter
 from core.pagination import StandardPagination
-from core.permissions import IsTrekHost, IsTrekMember
+from core.params import parse_bool
+from core.permissions import IsTrekHost, IsTrekMember, _is_member
 from notifications.services import notify
 from treks.models import Trek, TrekMember
 
@@ -46,7 +47,7 @@ class QuestionViewSet(ModelViewSet):
     def get_queryset(self):
         queryset = Question.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
             "trek", "author", "author__profile"
-        )
+        ).prefetch_related("replies__author__profile")
         user = self.request.user
         if not getattr(self, "swagger_fake_view", False) and not _is_host(user, self.kwargs["trek_slug"]):
             queryset = queryset.filter(is_hidden=False)
@@ -54,7 +55,11 @@ class QuestionViewSet(ModelViewSet):
 
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
-        serializer.save(trek=trek)
+        if _is_host(self.request.user, trek.slug):
+            serializer.save(trek=trek)
+        else:
+            # Who may reply is the host's call.
+            serializer.save(trek=trek, reply_policy=Question.ReplyPolicy.MEMBERS)
         # Push: hosts get pinged for every new question.
         hosts = [
             membership.user
@@ -69,8 +74,8 @@ class QuestionViewSet(ModelViewSet):
             trek_title=trek.title,
         )
 
-    def partial_update(self, request, *args, **kwargs):
-        """Authors edit their body; hosts may toggle hide + reply_policy."""
+    def update(self, request, *args, **kwargs):
+        """PATCH/PUT: authors edit their body; hosts toggle hide + reply_policy."""
         question = self.get_object()
         is_host = _is_host(request.user, self.kwargs["trek_slug"])
         is_author = question.author_id == request.user.pk
@@ -80,7 +85,19 @@ class QuestionViewSet(ModelViewSet):
         restricted = {"is_hidden", "reply_policy"}
         if any(key in request.data for key in restricted) and not is_host:
             raise exceptions.PermissionDenied("Only hosts can change those settings.")
-        return super().partial_update(request, *args, **kwargs)
+        if "body" in request.data and not is_author:
+            raise exceptions.PermissionDenied("Only the author can change the text.")
+        serializer = self.get_serializer(question, data=request.data, partial=kwargs.get("partial", False))
+        serializer.is_valid(raise_exception=True)
+        changes = dict(serializer.validated_data)
+        if "is_hidden" in request.data:
+            changes["is_hidden"] = parse_bool(request.data["is_hidden"], "is_hidden")
+        for field, value in changes.items():
+            setattr(question, field, value)
+        # updated_at drives the "edited" badge, so only a new text bumps it.
+        touched = ["updated_at"] if "body" in changes else []
+        question.save(update_fields=[*changes, *touched])
+        return Response(self.get_serializer(question).data)
 
     def destroy(self, request, *args, **kwargs):
         """Authors (or hosts) delete their own question."""
@@ -108,20 +125,33 @@ class ReplyViewSet(ModelViewSet):
         return [permissions.IsAuthenticated(), IsTrekMember()]
 
     def get_queryset(self):
-        return Reply.objects.filter(question__trek__slug=self.kwargs["trek_slug"]).filter(
-            question__pk=self.kwargs["question_pk"]
+        if getattr(self, "swagger_fake_view", False):
+            return Reply.objects.none()
+        queryset = Reply.objects.filter(
+            question__trek__slug=self.kwargs["trek_slug"], question__pk=self._question_pk()
         ).select_related("question", "author", "author__profile")
+        if not _is_host(self.request.user, self.kwargs["trek_slug"]):
+            queryset = queryset.filter(question__is_hidden=False)
+        return queryset
+
+    def _question_pk(self) -> int:
+        try:
+            return int(self.kwargs["question_pk"])
+        except ValueError:
+            raise exceptions.NotFound("Question not found.") from None
 
     def perform_create(self, serializer):
         question = get_object_or_404(
-            Question, pk=self.kwargs["question_pk"], trek__slug=self.kwargs["trek_slug"]
+            Question, pk=self._question_pk(), trek__slug=self.kwargs["trek_slug"]
         )
         is_host = _is_host(self.request.user, self.kwargs["trek_slug"])
+        if question.is_hidden and not is_host:
+            raise exceptions.NotFound("Question not found.")
         if not is_host and question.reply_policy == Question.ReplyPolicy.HOSTS_ONLY:
             raise exceptions.PermissionDenied("The host allows only hosts to reply on this question.")
         serializer.save(question=question, is_answer=is_host)
         # Push: the asker learns their question got an answer.
-        if question.author_id != self.request.user.pk:
+        if question.author_id != self.request.user.pk and _is_member(question.author, question.trek.slug):
             notify(
                 [question.author],
                 "reply_on_my_question",
@@ -131,8 +161,8 @@ class ReplyViewSet(ModelViewSet):
                 trek_title=question.trek.title,
             )
 
-    def partial_update(self, request, *args, **kwargs):
-        """Authors edit their body; hosts may toggle ``is_answer``."""
+    def update(self, request, *args, **kwargs):
+        """PATCH/PUT: authors edit their body; hosts toggle ``is_answer``."""
         reply = self.get_object()
         organizer = _is_host(request.user, self.kwargs["trek_slug"])
         author = reply.author_id == request.user.pk
@@ -140,7 +170,19 @@ class ReplyViewSet(ModelViewSet):
             raise exceptions.PermissionDenied("You cannot edit this reply.")
         if "is_answer" in request.data and not organizer:
             raise exceptions.PermissionDenied("Only hosts can mark answers.")
-        return super().partial_update(request, *args, **kwargs)
+        if "body" in request.data and not author:
+            raise exceptions.PermissionDenied("Only the author can change the text.")
+        serializer = self.get_serializer(reply, data=request.data, partial=kwargs.get("partial", False))
+        serializer.is_valid(raise_exception=True)
+        changes = dict(serializer.validated_data)
+        if "is_answer" in request.data:
+            changes["is_answer"] = parse_bool(request.data["is_answer"], "is_answer")
+        for field, value in changes.items():
+            setattr(reply, field, value)
+        # updated_at drives the "edited" badge, so only a new text bumps it.
+        touched = ["updated_at"] if "body" in changes else []
+        reply.save(update_fields=[*changes, *touched])
+        return Response(self.get_serializer(reply).data)
 
     def destroy(self, request, *args, **kwargs):
         reply = self.get_object()

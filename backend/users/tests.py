@@ -262,7 +262,8 @@ class HostProfileTests(APITestBase):
         second = self.client.post(f"/api/v1/reviews/{review_id}/reply/", {"reply": "again"})
         self.assertEqual(second.status_code, 400)
         self.assertTrue(HostReview.objects.get(pk=review_id).host_reply)
-def test_review_images_upload_and_list(self):
+
+    def test_review_images_upload_and_list(self):
         import io
 
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -277,6 +278,94 @@ def test_review_images_upload_and_list(self):
         response = self.client.post(
             f"/api/v1/hosts/{self.host.pk}/reviews/",
             {"rating": "4", "comment": "photos attached", "images": image},
+            format="multipart",
         )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(len(response.json()["images"]), 1)
+
+    def test_review_with_trek_slug_and_bad_uploads(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from .models import HostReview
+
+        self.add_member(self.participant)
+        self.authenticate(self.participant)
+        url = f"/api/v1/hosts/{self.host.pk}/reviews/"
+        script = SimpleUploadedFile("x.svg", b"<svg onload='alert(1)'/>", content_type="image/svg+xml")
+        rejected = self.client.post(url, {"rating": "4", "images": script}, format="multipart")
+        self.assertEqual(rejected.status_code, 400)
+        self.assertFalse(HostReview.objects.exists())  # nothing half-saved
+
+        created = self.client.post(url, {"rating": "4", "trek": self.trek.slug})
+        self.assertEqual(created.status_code, 201)
+
+    def test_script_links_rejected(self):
+        self.authenticate(self.host)
+        response = self.client.post(
+            "/api/v1/users/me/links/", {"kind": "WEBSITE", "value": " JavaScript:alert(1)"}
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_unlisted_trek_reviews_are_member_only(self):
+        self.trek.is_listed = False
+        self.trek.save()
+        url = f"/api/v1/treks/{self.trek.slug}/reviews/"
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.authenticate(self.host)
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+
+class SessionSecurityTests(APITestBase):
+    def test_password_change_revokes_old_refresh_tokens(self):
+        login = self.client.post(
+            "/api/token/", {"email": "participant@example.com", "password": DEFAULT_PASSWORD}
+        ).json()
+        self.authenticate(self.participant)
+        changed = self.client.post("/api/v1/users/me/password/", {
+            "current_password": DEFAULT_PASSWORD,
+            "new_password": "BrandNew!456", "new_password_confirm": "BrandNew!456",
+        }).json()
+        old = self.client.post("/api/token/refresh/", {"refresh": login["refresh"]})
+        new = self.client.post("/api/token/refresh/", {"refresh": changed["refresh"]})
+        self.assertEqual((old.status_code, new.status_code), (401, 200))
+
+    def test_google_refuses_disabled_accounts(self):
+        self.participant.is_active = False
+        self.participant.save()
+        claims = {"email": "participant@example.com", "email_verified": True, "name": "P"}
+        with mock.patch("users.services.verify_google_id_token", return_value=claims):
+            response = self.client.post("/api/v1/auth/google/", {"credential": "tok"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_long_names_fit_the_display_name_column(self):
+        response = self.client.post("/api/v1/auth/register/", {
+            "email": "long@example.com", "password": DEFAULT_PASSWORD, "password_confirm": DEFAULT_PASSWORD,
+            "first_name": "a" * 150, "last_name": "b" * 150,
+        })
+        self.assertEqual(response.status_code, 201)
+        self.assertLessEqual(len(response.json()["profile"]["display_name"]), 120)
+
+
+class UserAdminTests(APITestBase):
+    def setUp(self):
+        from .models import User
+
+        self.admin_user = User.objects.create_superuser(email="root@example.com", password="x")
+        self.client.force_login(self.admin_user)
+
+    def test_duplicate_email_is_a_form_error(self):
+        response = self.client.post(
+            "/admin/users/user/add/",
+            {"email": "HOST@example.com", "password1": "Trail-pass-91", "password2": "Trail-pass-91",
+             "profile-TOTAL_FORMS": "0", "profile-INITIAL_FORMS": "0"},
+            format="multipart",
+        )
+        self.assertContains(response, "already exists")
+
+    def test_export_has_no_password_hashes(self):
+        from .admin import UserResource
+
+        headers = UserResource().export().headers
+        self.assertIn("email", headers)
+        self.assertNotIn("password", headers)
+        self.assertNotIn("email_hash", headers)

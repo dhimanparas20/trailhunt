@@ -19,26 +19,38 @@ Endpoint map (all under /api/v1/):
 
 import logging
 
-from django.db.models import Avg, Count
+from django.db import transaction
+from django.db.models import Count, Prefetch
 from django.db.models import Q as ModelsQ
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import exceptions, permissions, status
-from rest_framework.decorators import action, api_view
+from rest_framework import exceptions, mixins, permissions, status
+from rest_framework.decorators import action, api_view, throttle_classes
 from rest_framework.generics import ListAPIView, ListCreateAPIView
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
-from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
+from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelViewSet
 
 from core.filters import SafeOrderingFilter, SafeSearchFilter
 from core.pagination import StandardPagination
-from core.permissions import IsTrekHost, IsTrekMember
-from core.throttling import RedisScopedRateThrottle
+from core.params import parse_bool, parse_int, parse_text
+from core.permissions import IsTrekHost, IsTrekMember, _is_member
+from core.throttling import SCOPED_THROTTLES
 from notifications.services import notify
 
 from .filters import PublicTrekFilter
 from .inquiry_serializers import TrekInquiryCreateSerializer, TrekInquirySerializer
-from .models import Announcement, JoinRequest, Trek, TrekInquiry, TrekLink, TrekMember, TripHighlight
+from .models import (
+    Announcement,
+    JoinRequest,
+    Trek,
+    TrekInquiry,
+    TrekLink,
+    TrekMember,
+    TripHighlight,
+    with_card_stats,
+)
 from .serializers import (
     AnnouncementSerializer,
     JoinRequestSerializer,
@@ -50,7 +62,7 @@ from .serializers import (
     TrekWriteSerializer,
     TripHighlightSerializer,
 )
-from .services import decide_join_request, join_via_code, request_join
+from .services import decide_join_request, join_via_code, request_join, revoke_health_consent
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +124,7 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
         """POST /treks/public/{slug}/share/ — increment the share counter."""
         from django.db.models import F
 
-        Trek.objects.filter(slug=slug).update(share_count=F("share_count") + 1)
+        Trek.objects.filter(pk=self.get_object().pk).update(share_count=F("share_count") + 1)
         return Response({"shared": True}, status=status.HTTP_200_OK)
 
     def get_queryset(self):
@@ -120,13 +132,11 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
         from django.db.models.functions import Coalesce
 
         return (
-            Trek.objects.filter(is_listed=True)
-            .exclude(status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED])
-            .select_related("created_by", "created_by__profile")
-            # distinct=True: multiple reverse joins would inflate plain Count.
-            .annotate(member_count_ann=Count("members", distinct=True))
-            .annotate(avg_rating_ann=Avg("reviews__rating"))
-            .annotate(review_count_ann=Count("reviews", distinct=True))
+            with_card_stats(
+                Trek.objects.filter(is_listed=True)
+                .exclude(status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED])
+                .select_related("created_by", "created_by__profile")
+            )
             # Sort key for "most spots left" (NULL max = unlimited → sorts
             # as a huge number so unlimited trips top the list).
             .annotate(spots_sort_ann=Coalesce(F("max_participants"), Value(1000000)) - F("member_count_ann"))
@@ -148,16 +158,16 @@ class TrekViewSet(ModelViewSet):
         # Spectacular introspects views as anonymous (in60z pattern).
         if getattr(self, "swagger_fake_view", False):
             return Trek.objects.all()
+        queryset = with_card_stats(Trek.objects.select_related("created_by", "created_by__profile"))
         if self.action == "list":
+            # Subquery, not a join: see with_card_stats.
+            hosted = TrekMember.objects.filter(user=self.request.user, role=TrekMember.Role.HOST)
             return (
-                Trek.objects.filter(members__user=self.request.user, members__role=TrekMember.Role.HOST)
-                .select_related("created_by", "created_by__profile")
-                .annotate(member_count_ann=Count("members"))
-                .distinct()
+                queryset.filter(pk__in=hosted.values("trek_id"))
+                .prefetch_related("links", "highlights")
+                .order_by("-created_at", "-id")
             )
-        return Trek.objects.select_related("created_by", "created_by__profile").annotate(
-            member_count_ann=Count("members")
-        )
+        return queryset
 
     def retrieve(self, request, *args, **kwargs):
         trek = self.get_object()
@@ -217,17 +227,21 @@ class TrekViewSet(ModelViewSet):
         Members get unread chat messages; hosts also get open join requests.
         """
         trek = self.get_object()
-        if not (request.user.is_superuser or trek.members.filter(user=request.user).exists()):
+        if not (request.user.is_superuser or _is_member(request.user, trek.slug)):
             raise exceptions.PermissionDenied("You are not a participant of this trek.")
         from interactions.models import DirectMessage, Poll
 
         unread = DirectMessage.objects.filter(
             trek=trek, recipient=request.user, read_at__isnull=True
         ).count()
-        newest_poll = Poll.objects.filter(trek=trek, closed=False).order_by("-created_at").first()
+        # Past the deadline counts as closed (Poll.is_effectively_closed).
+        open_polls = Poll.objects.filter(trek=trek, closed=False).filter(
+            ModelsQ(closes_at__isnull=True) | ModelsQ(closes_at__gt=timezone.now())
+        )
+        newest_poll = open_polls.order_by("-created_at").first()
         data = {
             "unread_messages": unread,
-            "open_polls": Poll.objects.filter(trek=trek, closed=False).count(),
+            "open_polls": open_polls.count(),
             "newest_poll_at": newest_poll.created_at if newest_poll else None,
         }
         if is_host_view(request.user, self):
@@ -251,6 +265,7 @@ class TrekViewSet(ModelViewSet):
 
 
 @api_view(["POST"])
+@throttle_classes(SCOPED_THROTTLES)
 def join_via_code_view(request, code: str):
     """POST /api/v1/join/{code}/ — auto-join with a shared code."""
     trek, joined_now = join_via_code(request.user, code)
@@ -264,11 +279,15 @@ def join_via_code_view(request, code: str):
     )
 
 
+# DRF reads the scope off the view class; codes must not be guessable at speed.
+join_via_code_view.cls.throttle_scope = "join"
+
+
 class MyJoinRequestView(ListCreateAPIView):
     """GET my join requests / POST a join request for a listed trek."""
 
     serializer_class = JoinRequestSerializer
-    throttle_classes = [RedisScopedRateThrottle]
+    throttle_classes = SCOPED_THROTTLES
     throttle_scope = "join"
 
     def get_queryset(self):
@@ -281,19 +300,20 @@ class MyJoinRequestView(ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         # Withdraw: cancel my own PENDING/WAITLISTED request.
         if "withdraw" in request.data:
-            pk = int(request.data.get("withdraw", 0))
+            pk = parse_int(request.data.get("withdraw"), "withdraw")
             request_obj = get_object_or_404(
                 JoinRequest, pk=pk, user=request.user,
                 status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED],
             )
             request_obj.status = JoinRequest.Status.WITHDRAWN
+            request_obj.decided_at = timezone.now()
             request_obj.save(update_fields=["status", "decided_at"])
             logger.info("Join request withdrawn id=%s by user_id=%s", request_obj.pk, request.user.pk)
             return Response(JoinRequestSerializer(request_obj, context={"request": request}).data)
 
-        slug = (request.data.get("trek") or "").strip()
-        message = (request.data.get("message") or "").strip()
-        share_health_info = bool(request.data.get("share_health_info", False))
+        slug = parse_text(request.data.get("trek"), "trek", 180)
+        message = parse_text(request.data.get("message"), "message", 2000)
+        share_health_info = parse_bool(request.data.get("share_health_info", False), "share_health_info")
         trek = get_object_or_404(
             Trek.objects.filter(is_listed=True).exclude(
                 status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED]
@@ -334,10 +354,10 @@ class HostJoinRequestViewSet(ReadOnlyModelViewSet):
     def decide(self, request, *args, **kwargs):
         """POST {action: "approve" | "reject", note?: str} → JoinRequest."""
         join_request = self.get_object()
-        action = (request.data.get("action") or "").strip().lower()
+        action = str(request.data.get("action") or "").strip().lower()
         if action not in ("approve", "reject"):
             raise exceptions.ValidationError({"action": "Must be 'approve' or 'reject'."})
-        note = (request.data.get("note") or "").strip()
+        note = parse_text(request.data.get("note"), "note", 240)
         join_request = decide_join_request(join_request, approve=(action == "approve"), note=note)
         return Response(JoinRequestSerializer(join_request, context={"request": request}).data)
 
@@ -353,9 +373,15 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
     lookup_url_kwarg = "pk"
 
     def get_queryset(self):
-        return TrekMember.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
+        queryset = TrekMember.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
             "user", "user__profile"
         )
+        if self.action == "list":
+            # The crew list; hosts can ask for the history with ?include_left=true.
+            wants_left = self.request.query_params.get("include_left", "").lower() in ("true", "1")
+            if not (wants_left and is_host_view(self.request.user, self)):
+                queryset = queryset.exclude(role=TrekMember.Role.LEFT)
+        return queryset
 
     def destroy(self, request, *args, **kwargs):
         """DELETE — host removes a participant; creator/superuser may remove co-hosts too."""
@@ -368,7 +394,9 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             raise exceptions.ValidationError("Cannot remove the trip creator.")
         if membership.role == TrekMember.Role.HOST and not is_creator_or_admin:
             raise exceptions.PermissionDenied("Only the trip creator can remove a co-host.")
-        membership.delete()
+        with transaction.atomic():
+            revoke_health_consent(trek, membership.user)
+            membership.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"])
@@ -381,6 +409,8 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             raise exceptions.ValidationError("The creator is already a host.")
         if membership.role == TrekMember.Role.HELD:
             raise exceptions.ValidationError("Activate this member first.")
+        if membership.role != TrekMember.Role.PARTICIPANT:
+            raise exceptions.ValidationError("Only participants can be promoted.")
         membership.role = TrekMember.Role.HOST
         membership.save(update_fields=["role"])
         logger.info("User id=%s promoted to HOST on trek id=%s", membership.user_id, membership.trek_id)
@@ -404,20 +434,22 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
         """
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
         membership = TrekMember.objects.filter(trek=trek, user=request.user).first()
-        if not membership or membership.role not in (TrekMember.Role.PARTICIPANT, TrekMember.Role.HELD):
-            raise exceptions.ValidationError("You are not a participant on this trip.")
-        if membership.role == TrekMember.Role.HOST and trek.created_by_id == request.user.pk:
+        if trek.created_by_id == request.user.pk:
             raise exceptions.ValidationError(
                 "The trip creator cannot leave their own trip — cancel or delete it instead."
             )
-        from django.utils import timezone
+        if not membership or membership.role not in (TrekMember.Role.PARTICIPANT, TrekMember.Role.HELD):
+            raise exceptions.ValidationError("You are not a participant on this trip.")
 
         reason = str(request.data.get("reason", "")).strip()[:400]
         membership.role = TrekMember.Role.LEFT
         membership.left_at = timezone.now()
         membership.leave_reason = reason
-        membership.save(update_fields=["role", "left_at", "leave_reason"])
-        logger.info("User id=%s left trek id=%s (reason=%s)", request.user.pk, trek.pk, reason[:60])
+        with transaction.atomic():
+            membership.save(update_fields=["role", "left_at", "leave_reason"])
+            revoke_health_consent(trek, request.user)
+        # The reason is host-only (and often medical): never log it.
+        logger.info("User id=%s left trek id=%s", request.user.pk, trek.pk)
         # Notify every host via DM + push so it shows in the chat.
         hosts = [m.user for m in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)]
         from interactions.models import DirectMessage
@@ -448,6 +480,8 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             raise exceptions.PermissionDenied("Only the creator can demote a co-host.")
         if membership.user_id == trek.created_by_id:
             raise exceptions.ValidationError("Cannot demote the creator.")
+        if membership.role != TrekMember.Role.HOST:
+            raise exceptions.ValidationError("Only co-hosts can be demoted.")
         membership.role = TrekMember.Role.PARTICIPANT
         membership.save(update_fields=["role"])
         return Response(TrekMemberSerializer(membership).data)
@@ -467,7 +501,7 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             or trek.members.filter(user=request.user, role=TrekMember.Role.HOST).exists()
         ):
             raise exceptions.PermissionDenied("Only hosts can view safety details.")
-        consent = trek.join_requests.filter(
+        consent = membership.role != TrekMember.Role.LEFT and trek.join_requests.filter(
             user=membership.user, share_health_info=True, status=JoinRequest.Status.APPROVED
         ).exists()
         if not consent:
@@ -616,13 +650,18 @@ class TripHighlightViewSet(ModelViewSet):
         serializer.save()
 
 
-class TrekInquiryViewSet(ModelViewSet):
+class TrekInquiryViewSet(
+    mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, GenericViewSet
+):
     """Pre-join questions to the host.
 
     - POST: any logged-in non-member asks a question (3-600 chars).
     - GET: hosts see every inquiry for their trek; inquirers see their own.
-    - PATCH {host_reply}: hosts reply (the inquirer sees it on the trek page
-      and in their My requests area).
+    - PATCH /{pk}/reply/ {host_reply}: hosts reply (the inquirer sees it on
+      the trek page and in their My requests area).
+
+    Questions cannot be edited or deleted: a host must not be able to rewrite
+    what the inquirer asked.
     """
 
     serializer_class = TrekInquirySerializer
@@ -651,8 +690,14 @@ class TrekInquiryViewSet(ModelViewSet):
 
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
-        if TrekMember.objects.filter(trek=trek, user=self.request.user).exists():
+        if (
+            TrekMember.objects.filter(trek=trek, user=self.request.user)
+            .exclude(role=TrekMember.Role.LEFT)
+            .exists()
+        ):
             raise exceptions.ValidationError("You already joined this trip — use the chat tab to message the host.")
+        if not trek.is_listed or trek.status in (Trek.Status.DRAFT, Trek.Status.CANCELLED):
+            raise exceptions.NotFound("Trek not found.")
         if TrekInquiry.objects.filter(trek=trek, sender=self.request.user, host_reply="").exists():
             raise exceptions.ValidationError("You already have an open question with this host — wait for their reply.")
         inquiry = serializer.save(trek=trek, sender=self.request.user)
@@ -680,7 +725,6 @@ class TrekInquiryViewSet(ModelViewSet):
         reply_text = str(request.data.get("host_reply", "")).strip()
         if not reply_text or len(reply_text) > 600:
             raise exceptions.ValidationError({"host_reply": "Write a reply (up to 600 characters)."})
-        from django.utils import timezone
 
         inquiry.host_reply = reply_text
         inquiry.replied_by = request.user
@@ -744,12 +788,16 @@ class MeTreksView(ListAPIView):
 
         queryset = (
             TrekMember.objects.filter(user=self.request.user)
-            # HELD members lose workspace access (IsTrekMember) — the
+            # HELD/LEFT members lose workspace access (IsTrekMember) — the
             # dashboard must not tease them with a trip they cannot open.
-            .exclude(role=TrekMember.Role.HELD)
-            .select_related("trek", "trek__created_by", "trek__created_by__profile")
+            .exclude(role__in=[TrekMember.Role.HELD, TrekMember.Role.LEFT])
+            .prefetch_related(
+                Prefetch(
+                    "trek",
+                    queryset=with_card_stats(Trek.objects.select_related("created_by", "created_by__profile")),
+                )
+            )
             .annotate(
-                member_count_ann=Count("trek__members", distinct=True),
                 # Open join requests for this trek (pending + waitlisted), so
                 # hosts see a badge on their dashboards.
                 open_requests=Count(
@@ -758,7 +806,7 @@ class MeTreksView(ListAPIView):
                     filter=ModelsQ(trek__join_requests__status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED]),
                 ),
             )
-            .order_by("trek__start_date")
+            .order_by("trek__start_date", "id")
         )
         role = self.request.query_params.get("role", "").strip().upper()
         if role in ("HOST", "PARTICIPANT"):

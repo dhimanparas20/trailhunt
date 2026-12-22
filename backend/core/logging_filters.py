@@ -10,6 +10,10 @@ The access log is for **actions and failures**, not traffic measurement
 """
 
 import logging
+import re
+
+# gunicorn: '<ip> - - [<time>] "GET /path HTTP/1.1" 200 …'
+_QUIET_GET = re.compile(r'"GET [^"]*" [23]\d\d\b')
 
 
 class QuietAccessFilter(logging.Filter):
@@ -20,13 +24,7 @@ class QuietAccessFilter(logging.Filter):
             message = record.getMessage()
         except Exception:
             return True
-        if not message.startswith("GET "):
-            return True
-        # " 200 " / " 201 " / " 304 " … — anything 2xx/3xx is a quiet success.
-        for prefix in (" 2", " 3"):
-            if f" {prefix}" in message[4:]:
-                return False
-        return True
+        return _QUIET_GET.search(message) is None
 
 
 # Compatibility alias (settings.py / gunicorn.conf.py import this name).

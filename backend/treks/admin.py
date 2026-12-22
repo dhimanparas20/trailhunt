@@ -155,9 +155,14 @@ class JoinRequestAdmin(ExportActionModelAdmin):
     def reject_selected(self, request, queryset):
         from .services import decide_join_request
 
+        rejected = 0
         for join_request in queryset:
-            decide_join_request(join_request, approve=False)
-        self.message_user(request, f"Rejected {queryset.count()} join request(s).")
+            try:
+                decide_join_request(join_request, approve=False)
+                rejected += 1
+            except Exception as exc:
+                self.message_user(request, f"Could not reject #{join_request.pk}: {exc}", level="ERROR")
+        self.message_user(request, f"Rejected {rejected} join request(s).")
 
 
 @admin.register(Announcement)

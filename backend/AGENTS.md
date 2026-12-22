@@ -26,6 +26,8 @@ core/                # NOT a plain settings folder — it is an installed app
 ├── pagination.py   # {items, page, page_size, total, pages, next, previous}
 ├── filters.py      # SafeOrderingFilter (sort=) + SafeSearchFilter (q=)
 ├── permissions.py   # IsTrekMember / IsTrekOrganizer→IsTrekHost (slug from URL)
+├── params.py        # parse_bool/int/text: strict reads of request.data (400, not 500)
+├── parsers.py       # JSONObjectParser: JSON bodies must be objects
 ├── s3_urls.py       # sign_media_url: read-time presigned URLs (in60z §3.0.1)
 ├── analytics.py    # /admin/analytics/ dashboard (stat groups, charts, ?days=)
 ├── jobs.py          # /admin/tasks/ Huey dashboard (queue, controls, ledger)
@@ -58,7 +60,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `POST /auth/register/` | anon | user + JWT pair; email uniqueness via hash column |
 | `POST /auth/google/` | anon | verifies Google ID token (fail-closed, email_verified required) |
 | `POST /api/token/`, `/refresh/`, `/verify/` | anon | SimpleJWT, rotation + blacklist |
-| `GET/PATCH /users/me/`, `POST /users/me/password/` | JWT | own profile (avatar multipart) |
+| `GET/PATCH /users/me/`, `POST /users/me/password/` | JWT | own profile (avatar multipart); a password change signs out other sessions |
 | `GET/POST/DELETE /users/me/links/` | JWT | public host links (values encrypted at rest) |
 | `GET /hosts/<id>/` | anon | host profile: bio, links, stats, hosted treks, reviews, can_review |
 | `POST /hosts/<id>/reviews/` | JWT | participants only, stars + comment + ≤3 images |
@@ -70,7 +72,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `POST /join/<code>/` | JWT | auto-join, capacity-checked, idempotent |
 | `POST /join-requests/` | JWT | listed treks; WAITLISTED automatically when full |
 | `GET /treks/{slug}/join-requests/` + `POST .../{pk}/decide/` | host | approve/reject + optional note |
-| `GET /treks/{slug}/members/` + `DELETE /{user_id}/` | member/host | display identity only |
+| `GET /treks/{slug}/members/` + `DELETE /{user_id}/` | member/host | display identity only; LEFT rows only for hosts with `?include_left=true` |
 | `POST /treks/{slug}/members/{user_pk}/promote\|demote\|hold\|activate/` | host (demote = creator) | HELD members lose workspace access until reactivated |
 | `GET /treks/{slug}/summary/` | member | badge counters: unread_messages, open_polls, newest_poll_at, (hosts) pending_requests |
 | CRUD `/treks/{slug}/highlights/` (≤7, 50MB each) | member read / host write | public display follows trek `show_highlights` |
@@ -82,13 +84,13 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | GET `/treks/{slug}/checklist/` (+`?group_by=category`) + `PATCH /{item_pk}/` | member | my ticks + assigned shared items |
 | GET `/treks/{slug}/checklist/progress/` | host | per-member packed/total on applies-to-all templates |
 | CRUD `/treks/{slug}/general-items/` (assignee may toggle `done`) | read member / write host | |
-| CRUD `/treks/{slug}/personal-items/` | member read/create own **private** items; hosts manage templates | private items are invisible to hosts (queryset excludes them) |
-| GET/POST `/treks/{slug}/questions/` + `/questions/{pk}/replies/` | member | host replies auto `is_answer`; `reply_policy=HOSTS_ONLY` blocks member replies |
-| GET/POST `/treks/{slug}/expenses/` + `PATCH /{pk}/` (payer or host) + DELETE (host) · `/settlements/` (delete = creator or host) | member | equal/weights/exact; PATCH rebuilds shares |
+| CRUD `/treks/{slug}/personal-items/` | member read/create own **private** items; hosts manage templates | members' private items are invisible to hosts (a host sees only their own) |
+| GET/POST `/treks/{slug}/questions/` + `/questions/{pk}/replies/` | member | host replies auto `is_answer`; `reply_policy=HOSTS_ONLY` blocks member replies; hosts toggle `is_hidden`/`is_answer` but cannot edit others' text |
+| GET/POST `/treks/{slug}/expenses/` + `PATCH /{pk}/` (payer or host) + DELETE (host) · `/settlements/` (delete = creator or host) | member | equal/weights/exact; PATCH only (no PUT), re-splits when the split changes |
 | GET `/treks/{slug}/expenses/balances/` · `/stats/` · `/export/` (host) | member/host | balances + fewest-transfers; by member/category/date; CSV |
 | GET `/notifications/public-key/` | anon | VAPID key for `pushManager.subscribe` (generated on first ask) |
 | GET/PATCH `/notifications/settings/` | JWT | `{master, events…}` preference map; PATCH upserts |
-| POST/DELETE `/notifications/subscriptions/` | JWT | register/unregister a browser push subscription |
+| POST/DELETE `/notifications/subscriptions/` | JWT | register/unregister a browser push subscription; endpoint must be a public https host |
 
 **Background jobs (Huey + Valkey, compose `huey` service):** every
 `notify()` call persists one `Notification` row (PENDING) per recipient,
@@ -114,12 +116,19 @@ stops new jobs; running work drains). Throttles now live in Valkey too
    `search_fields`, `ordering_fields`). Never pass user strings into querysets.
 4. **Throttles**: default anon/user classes from settings; scoped via
    `throttle_scope` (register 10/h, auth 30/min, join 10/h, write 30/min).
+   A scope budgets **writes only**; use `core.throttling.SCOPED_THROTTLES` so
+   reads keep the default limits. On `@api_view` functions set the scope on
+   the class (`my_view.cls.throttle_scope = "write"`) — setting it on the
+   request does nothing. `TRUSTED_PROXY_COUNT` must match the real proxy
+   count in production, or all anonymous users share one IP's budget.
    The store is Valkey (`REDIS_URL`, keys hash the identifier — no PII) and
    **fails open** on store errors; tests use `core.test_helpers.FakeRedis`.
 5. **Capacity flows** live in `treks/services.py` — join code (idempotent,
    capacity-checked), request (auto-WAITLIST when full, optional
    `share_health_info` consent), decide (host note, seats enforced). Views
-   never inline this logic.
+   never inline this logic. Seat changes run under a row lock on the trek
+   (`_lock_trek`); call `notify()` after the atomic block, not inside it.
+   Rejoining revives a LEFT row; HELD members cannot rejoin by code.
 5b. **Member lifecycle**: hosts manage participants via promote/demote/hold/
    activate; `IsTrekMember` excludes HELD rows so held members lose access.
    CONFIRMED treks refuse deletion (serializer-level error) until unconfirmed.
@@ -128,11 +137,22 @@ stops new jobs; running work drains). Throttles now live in Valkey too
    interactions `_member`) reuses `core.permissions._is_member` or excludes
    `HELD`+`LEFT` — a plain `.filter(user=…).exists()` lets departed/held
    members back into the workspace (regression-tested per app).
-6. **Money**: Decimal everywhere; equal splits floor the per-head share and hand
-   remainder cents to the first members; the computed share is stored in
-   `exact_amount` so `share_amount()` is authoritative.
+   HELD keeps the seat, LEFT frees it. Crew notifications go to
+   `treks.models.active_users()`. The trek detail endpoint still answers
+   HELD/LEFT members, with workspace data blanked (the FE needs `my_role`).
+   Leaving or removal withdraws health-info consent.
+5c. **Never public**: private packing items and items addressed to one member.
+   DMs are visible to their two parties only — that covers quotes
+   (`reply_to`), reactions and previews (use `DirectMessage.visible_body`).
+6. **Money**: Decimal everywhere; equal and weighted splits allot leftover cents
+   by largest remainder (`_allocate`) and store the result in `exact_amount`,
+   so `share_amount()` is authoritative and nets sum to zero. Equal splits
+   skip LEFT members. PATCH re-splits only when amount, type or shares
+   change. Balances include removed members who are still in the ledger.
 7. **Annotations with multiple reverse joins need `distinct=True`** on every
-   `Count(...)` — otherwise counts multiply across the joined rows.
+   `Count(...)` — otherwise counts multiply across the joined rows. For trek
+   cards use `treks.models.with_card_stats()`, and never on a queryset
+   filtered through `members__…` (the count shrinks to the matched rows).
 8. **Migrations**: run `makemigrations` on the host after model edits; the BE
    container entry point applies them on every boot (idempotent).
 9. **Read-time presign**: review images etc. store plain file names; serve URLs
@@ -155,7 +175,7 @@ without scheme once CloudFront is live).
 ## Testing
 
 `DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test`
-(91 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
+(173 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
 forces DEBUG=false), SQLite `:memory:`, throttles off, `WEBPUSH_DISABLE=True`
 (notify is a no-op; task/delivery paths are unit-tested directly in
 `notifications/tests.py` with a mocked `pywebpush`). Test factories live in

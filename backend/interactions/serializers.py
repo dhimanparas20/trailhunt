@@ -124,8 +124,7 @@ class DirectMessageSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance) -> dict:
         data = super().to_representation(instance)
-        if instance.deleted_at:
-            data["body"] = ""
+        data["body"] = instance.visible_body
         return data
 
     def get_deleted(self, obj) -> bool:
@@ -141,7 +140,7 @@ class DirectMessageSerializer(serializers.ModelSerializer):
         return {
             "id": quoted.id,
             "sender": quoted.sender.display_name,
-            "body": quoted.body[:120],
+            "body": quoted.visible_body[:120],
         }
 
     def get_reactions(self, obj) -> list[dict]:

@@ -82,10 +82,10 @@ class QuestionSerializer(serializers.ModelSerializer):
         return obj.updated_at and (obj.updated_at - obj.created_at).total_seconds() > 60
 
     def get_replies(self, obj) -> list:
-        return ReplySerializer(obj.replies.all(), many=True).data
+        return ReplySerializer(obj.replies.all(), many=True, context=self.context).data
 
     def get_reply_count(self, obj) -> int:
-        return obj.replies.count()
+        return len(obj.replies.all())
 
     def create(self, validated: dict) -> Question:
         validated["author"] = self.context["request"].user

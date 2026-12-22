@@ -221,3 +221,48 @@ class SharedItemAssignmentTests(APITestBase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("assigned_to", str(response.json()))
+
+
+class PrivacyAndInputTests(APITestBase):
+    def setUp(self):
+        self.membership = self.add_member(self.participant)
+        self.base = f"/api/v1/treks/{self.trek.slug}"
+
+    def test_host_manages_own_private_items(self):
+        self.authenticate(self.host)
+        created = self.client.post(f"{self.base}/personal-items/", {"name": "Mine", "is_private": True})
+        self.assertEqual(created.status_code, 201)
+        rows = self.client.get(f"{self.base}/personal-items/").json()["items"]
+        self.assertIn("Mine", [row["name"] for row in rows])
+        url = f"{self.base}/personal-items/{created.json()['id']}/"
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+    def test_host_cannot_plant_private_item_on_a_member(self):
+        self.authenticate(self.host)
+        created = self.client.post(
+            f"{self.base}/personal-items/",
+            {"name": "X", "is_private": True, "member": self.participant.pk},
+        )
+        self.assertEqual(created.json()["member"], self.host.pk)
+
+    def test_string_false_unticks(self):
+        item = PersonalItem.objects.create(trek=self.trek, name="Torch", created_by=self.host)
+        shared = GeneralItem.objects.create(
+            trek=self.trek, name="Tent", created_by=self.host, assigned_to=self.membership
+        )
+        self.authenticate(self.participant)
+        ticked = self.client.patch(f"{self.base}/checklist/{item.pk}/", {"checked": "false"})
+        self.assertFalse(ticked.json()["checked"])
+        done = self.client.patch(f"{self.base}/general-items/{shared.pk}/", {"done": "false"})
+        self.assertFalse(done.json()["done"])
+
+    def test_departed_members_leave_progress_and_assignment(self):
+        self.membership.role = "LEFT"
+        self.membership.save()
+        self.authenticate(self.host)
+        rows = self.client.get(f"{self.base}/checklist/progress/").json()["items"]
+        self.assertEqual([row["user_id"] for row in rows], [self.host.pk])
+        response = self.client.post(
+            f"{self.base}/general-items/", {"name": "Pot", "assigned_to": self.participant.pk}
+        )
+        self.assertEqual(response.status_code, 400)

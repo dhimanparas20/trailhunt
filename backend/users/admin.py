@@ -7,6 +7,7 @@ match), alongside name/display-name substring search.
 
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+from import_export import resources
 from import_export.admin import ExportActionMixin
 
 from core.crypto import lookup_hash
@@ -21,9 +22,19 @@ class ProfileInline(admin.StackedInline):
     fields = ("display_name", "bio", "phone", "emergency_contact", "blood_group", "avatar")
 
 
+class UserResource(resources.ModelResource):
+    """Export columns: never credentials or lookup hashes."""
+
+    class Meta:
+        model = User
+        exclude = ("password", "email_hash")
+
+
 @admin.register(User)
 class UserAdmin(DjangoUserAdmin, ExportActionMixin):
     """Custom user admin: email login, profile inline, CSV/XLSX export."""
+
+    resource_classes = [UserResource]
 
     fieldsets = (
         (None, {"fields": ("email", "password")}),

@@ -7,6 +7,15 @@ from treks.models import TrekMember
 from .models import GeneralItem, PersonalItem
 
 
+def _active_member(trek_slug: str, user_id: int) -> TrekMember | None:
+    """HELD/LEFT members cannot open the checklist, so nothing is assigned to them."""
+    return (
+        TrekMember.objects.filter(trek__slug=trek_slug, user_id=user_id)
+        .exclude(role__in=[TrekMember.Role.HELD, TrekMember.Role.LEFT])
+        .first()
+    )
+
+
 class GeneralItemSerializer(serializers.ModelSerializer):
     """Shared item; ``assigned_to`` is a trek member's USER id.
 
@@ -46,7 +55,10 @@ class GeneralItemSerializer(serializers.ModelSerializer):
         trek_slug = self.context.get("trek_slug")
         if trek_slug is None and self.instance is not None:
             trek_slug = self.instance.trek.slug
-        membership = TrekMember.objects.filter(trek__slug=trek_slug, user_id=user_id).first()
+        current = getattr(self.instance, "assigned_to", None)
+        if current is not None and current.user_id == user_id:
+            return current  # unchanged: re-saving the form must not fail
+        membership = _active_member(trek_slug, user_id)
         if membership is None:
             raise serializers.ValidationError("This user is not a member of this trek.")
         return membership
@@ -83,11 +95,14 @@ class PersonalItemSerializer(serializers.ModelSerializer):
         member = attrs.get("member", getattr(self.instance, "member", None))
         if is_private:
             # Private items are always the author's own, never for-all.
-            attrs["applies_to_all"] = False
-            member = member or getattr(self, "context", {}).get("request_user")
-            if member is None:
+            author = self.context.get("request_user")
+            if author is None:
                 raise serializers.ValidationError({"member": "Private items need a member (you)."})
-            attrs["member"] = member
+            assignee_id = getattr(self.instance, "member_id", None)
+            if assignee_id not in (None, author.pk):
+                raise serializers.ValidationError({"is_private": "This item belongs to another member."})
+            attrs["applies_to_all"] = False
+            attrs["member"] = author
             return attrs
         if not applies_to_all and member is None:
             raise serializers.ValidationError({"member": "Pick a member, or mark the item as for everyone."})
@@ -95,7 +110,8 @@ class PersonalItemSerializer(serializers.ModelSerializer):
             attrs["member"] = None
         else:
             trek_slug = self.context.get("trek_slug")
-            if trek_slug and not TrekMember.objects.filter(trek__slug=trek_slug, user=member).exists():
+            unchanged = self.instance is not None and self.instance.member_id == member.pk
+            if trek_slug and not unchanged and _active_member(trek_slug, member.pk) is None:
                 raise serializers.ValidationError({"member": "This user is not a member of the trek."})
         return attrs
 

@@ -10,17 +10,21 @@
 
 import logging
 
+from django.db import transaction
 from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import exceptions, permissions, serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.generics import ListCreateAPIView
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
+from core.params import parse_text
+from core.parsers import JSONObjectParser
+from core.permissions import _is_member
 from core.s3_urls import sign_media_url
 from notifications.services import notify
-from treks.models import Trek, TrekMember
+from treks.models import Trek, TrekMember, with_card_stats
 from treks.serializers import TrekPublicSerializer
 
 from .models import HostReview, HostReviewImage, ProfileLink, User
@@ -29,6 +33,52 @@ logger = logging.getLogger(__name__)
 
 MAX_REVIEW_IMAGES = 3
 MAX_IMAGE_MB = 5
+MAX_COMMENT_LENGTH = 5000
+_SCRIPT_SCHEMES = ("javascript:", "data:", "vbscript:")
+
+
+def _review_input(request) -> tuple[dict, list]:
+    """Validated (fields, images) from a multipart review body.
+
+    Everything is checked before the caller writes anything, and images must
+    decode as real PNG/JPG/WebP — an SVG or HTML "photo" would run as script
+    when opened from the media host.
+    """
+    try:
+        rating = int(request.data.get("rating", "0"))
+    except (TypeError, ValueError):
+        raise exceptions.ValidationError({"rating": "Rating must be 1-5."}) from None
+    if not 1 <= rating <= 5:
+        raise exceptions.ValidationError({"rating": "Rating must be 1-5."})
+
+    images = request.FILES.getlist("images")[:MAX_REVIEW_IMAGES]
+    for image in images:
+        if image.size > MAX_IMAGE_MB * 1024 * 1024:
+            raise exceptions.ValidationError({"images": f"Each image must be under {MAX_IMAGE_MB} MB."})
+        if not (image.name or "").lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+            raise exceptions.ValidationError({"images": "Only PNG, JPG, or WebP images are supported."})
+        try:
+            serializers.ImageField().run_validation(image)
+        except serializers.ValidationError as exc:
+            raise exceptions.ValidationError({"images": exc.detail}) from None
+
+    fields = {
+        "rating": rating,
+        "comment": parse_text(request.data.get("comment"), "comment", MAX_COMMENT_LENGTH),
+        "is_anonymous": str(request.data.get("is_anonymous", "")).lower() in ("true", "1"),
+    }
+    return fields, images
+
+
+@transaction.atomic
+def _save_review(target: dict, author: User, fields: dict, images: list) -> tuple[HostReview, bool]:
+    """Create or edit the author's review of ``target``; an edit replaces its photos."""
+    review, created = HostReview.objects.update_or_create(**target, author=author, defaults=fields)
+    if not created:
+        review.images.all().delete()
+    for image in images:
+        HostReviewImage.objects.create(review=review, image=image)
+    return review, created
 
 
 def _identity(user: User) -> dict:
@@ -48,7 +98,13 @@ class HostLinkSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "created_at")
 
     def validate_value(self, value: str) -> str:
-        return value.strip()
+        value = value.strip()
+        # Published as a clickable link; browsers ignore whitespace/control
+        # characters inside the scheme, so drop them before checking.
+        compact = "".join(char for char in value if char.isprintable() and not char.isspace()).lower()
+        if compact.startswith(_SCRIPT_SCHEMES):
+            raise serializers.ValidationError("That link type is not allowed.")
+        return value
 
     def validate_kind(self, value: str) -> str:
         if value not in ProfileLink.Kind.values:
@@ -118,14 +174,16 @@ def host_profile(request, user_id: int):
     links = [
         HostLinkSerializer(link).data for link in host.public_links.all()
     ]
-    treks = (
-        Trek.objects.filter(members__user=host, members__role=TrekMember.Role.HOST)
+    treks = with_card_stats(
+        # Subquery, not a join: a joined members filter would also restrict
+        # the member count to the host's own row.
+        Trek.objects.filter(
+            pk__in=TrekMember.objects.filter(user=host, role=TrekMember.Role.HOST).values("trek_id")
+        )
         .filter(Q(is_listed=True) | Q(status__in=[Trek.Status.COMPLETED]))
         .exclude(status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED])
         .select_related("created_by", "created_by__profile")
-        .annotate(member_count_ann=Count("members"))
-        .order_by("-start_date")
-        .distinct()
+        .order_by("-start_date", "-id")
     )
     reviews = HostReview.objects.filter(host=host).select_related("author", "author__profile", "trek").prefetch_related("images")[:20]
 
@@ -155,7 +213,7 @@ class MyHostLinksView(ListCreateAPIView):
     """GET my public links / POST a new one."""
 
     serializer_class = HostLinkSerializer
-    parser_classes = [JSONParser, MultiPartParser, FormParser]
+    parser_classes = [JSONObjectParser, MultiPartParser, FormParser]
 
     def get_queryset(self):
         return self.request.user.public_links.all()
@@ -176,8 +234,8 @@ def delete_my_link(request, pk: int):
 def create_review(request, host_id: int):
     """POST /api/v1/hosts/<host_id>/reviews/ — a participant reviews the host.
 
-    Multipart body: rating (1-5), comment, is_anonymous, optional trek slug,
-    up to 3 images (<= 5 MB each).
+    Multipart body: rating (1-5), comment, is_anonymous, optional trek slug
+    (context for the notification), up to 3 images (<= 5 MB each).
     """
     host = get_object_or_404(User, pk=host_id, is_active=True)
     caller = request.user
@@ -187,43 +245,20 @@ def create_review(request, host_id: int):
     if not _can_review(caller, host):
         raise exceptions.PermissionDenied("Only participants of this host's treks can review.")
 
-    try:
-        rating = int(request.data.get("rating", "0"))
-    except (TypeError, ValueError):
-        raise exceptions.ValidationError({"rating": "Rating must be 1-5."}) from None
-    if not 1 <= rating <= 5:
-        raise exceptions.ValidationError({"rating": "Rating must be 1-5."})
+    fields, images = _review_input(request)
+    # A review targets a host OR a trek (DB constraint); the optional trek
+    # slug is only context for the notification.
+    trek_slug = parse_text(request.data.get("trek"), "trek", 180)
+    trek = Trek.objects.filter(slug=trek_slug, members__user=caller).first() if trek_slug else None
+    review, created = _save_review({"host": host}, caller, fields, images)
 
-    trek_slug = (request.data.get("trek") or "").strip()
-    trek = Trek.objects.filter(slug=trek_slug).first() if trek_slug else None
-
-    review, created = HostReview.objects.update_or_create(
-        host=host,
-        author=caller,
-        defaults={
-            "rating": rating,
-            "comment": (request.data.get("comment") or "").strip(),
-            "is_anonymous": str(request.data.get("is_anonymous", "")).lower() in ("true", "1"),
-            "trek": trek,
-        },
-    )
-    if not created:
-        # Editing an existing review replaces its photos.
-        review.images.all().delete()
-
-    images = request.FILES.getlist("images")[:MAX_REVIEW_IMAGES]
-    for image in images:
-        if image.size > MAX_IMAGE_MB * 1024 * 1024:
-            raise exceptions.ValidationError({"images": f"Each image must be under {MAX_IMAGE_MB} MB."})
-        HostReviewImage.objects.create(review=review, image=image)
-
-    logger.info("Review for host_id=%s by user_id=%s rating=%s", host.pk, caller.pk, rating)
+    logger.info("Review for host_id=%s by user_id=%s rating=%s", host.pk, caller.pk, review.rating)
     # Push: the host earns a star — tell them.
     if created:
         notify(
             [host],
             "new_review",
-            title=f"⭐ New {rating}-star review",
+            title=f"⭐ New {review.rating}-star review",
             body=f"{caller.display_name if not review.is_anonymous else 'An anonymous participant'} reviewed you.",
             url=f"/host/{host.pk}",
             trek_title=trek.title if trek else "",
@@ -250,6 +285,16 @@ def trek_reviews(request, slug: str):
     """
     trek = get_object_or_404(Trek, slug=slug)
     if request.method == "GET":
+        # Same audience as the trip itself: public trips and finished ones
+        # (host profiles show those) for everyone, the rest for members.
+        is_public = trek.status not in (Trek.Status.DRAFT, Trek.Status.CANCELLED) and (
+            trek.is_listed or trek.status == Trek.Status.COMPLETED
+        )
+        viewer = request.user
+        if not is_public and not (
+            viewer.is_authenticated and (viewer.is_superuser or _is_member(viewer, trek.slug))
+        ):
+            raise exceptions.NotFound("Trek not found.")
         reviews = (
             HostReview.objects.filter(trek=trek)
             .select_related("author", "author__profile")
@@ -273,30 +318,10 @@ def trek_reviews(request, slug: str):
     if not _can_review_trek(caller, trek):
         raise exceptions.PermissionDenied("Only participants of this trek can review it.")
 
-    try:
-        rating = int(request.data.get("rating", "0"))
-    except (TypeError, ValueError):
-        raise exceptions.ValidationError({"rating": "Rating must be 1-5."}) from None
-    if not 1 <= rating <= 5:
-        raise exceptions.ValidationError({"rating": "Rating must be 1-5."})
+    fields, images = _review_input(request)
+    review, created = _save_review({"trek": trek}, caller, fields, images)
 
-    review, created = HostReview.objects.update_or_create(
-        trek=trek,
-        author=caller,
-        defaults={
-            "rating": rating,
-            "comment": (request.data.get("comment") or "").strip(),
-            "is_anonymous": str(request.data.get("is_anonymous", "")).lower() in ("true", "1"),
-        },
-    )
-    if not created:
-        review.images.all().delete()
-    for image in request.FILES.getlist("images")[:MAX_REVIEW_IMAGES]:
-        if image.size > MAX_IMAGE_MB * 1024 * 1024:
-            raise exceptions.ValidationError({"images": f"Each image must be under {MAX_IMAGE_MB} MB."})
-        HostReviewImage.objects.create(review=review, image=image)
-
-    logger.info("Trek review for slug=%s by user_id=%s rating=%s", slug, caller.pk, rating)
+    logger.info("Trek review for slug=%s by user_id=%s rating=%s", slug, caller.pk, review.rating)
     return Response(
         HostReviewSerializer(review).data,
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
@@ -323,9 +348,9 @@ def reply_to_review(request, review_id: int):
         raise exceptions.NotFound("Review not found.")
     if review.host_reply:
         raise exceptions.ValidationError("This review already has a reply.")
-    reply = (request.data.get("reply") or "").strip()
+    reply = parse_text(request.data.get("reply"), "reply", 600)
     if not reply:
         raise exceptions.ValidationError({"reply": "Write something first."})
-    review.host_reply = reply[:600]
+    review.host_reply = reply
     review.save(update_fields=["host_reply", "updated_at"])
     return Response(HostReviewSerializer(review, context={"request": request}).data)

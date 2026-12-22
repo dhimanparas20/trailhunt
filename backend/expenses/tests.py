@@ -198,3 +198,86 @@ class WeightSplitTests(APITestBase):
         shares = {s.member_id: s for s in expense.shares.all()}
         self.assertEqual(share_amount(expense, shares[self.host.pk]), Decimal("200.00"))
         self.assertEqual(share_amount(expense, shares[self.participant.pk]), Decimal("100.00"))
+
+
+class LedgerIntegrityTests(APITestBase):
+    """Money never disappears: rounding, departures and edits keep nets at zero."""
+
+    def setUp(self):
+        self.url = f"/api/v1/treks/{self.trek.slug}/expenses/"
+
+    def _expense(self, amount="100.00", split="EQUAL", shares=None):
+        return create_expense(
+            self.trek, self.host,
+            {"amount": Decimal(amount), "split_type": split, "shares": shares or []},
+        )
+
+    def test_weighted_shares_sum_to_the_amount(self):
+        self.add_member(self.participant)
+        self.add_member(self.other)
+        self._expense(split="WEIGHTS", shares=[
+            {"user_id": user.pk, "weight": 1} for user in (self.host, self.participant, self.other)
+        ])
+        self.assertEqual(sum(row["net"] for row in compute_balances(self.trek)), Decimal("0.00"))
+
+    def test_removed_member_keeps_their_debt(self):
+        membership = self.add_member(self.participant)
+        self._expense()
+        membership.delete()
+        self.authenticate(self.host)
+        data = self.client.get(f"{self.url}balances/").json()
+        nets = {row["user"]["user_id"]: row["net"] for row in data["balances"]}
+        self.assertEqual(nets, {self.host.pk: "50.00", self.participant.pk: "-50.00"})
+        self.assertEqual(len(data["suggested_transfers"]), 1)
+        self.assertEqual(self.client.get(f"{self.url}stats/").status_code, 200)
+
+    def test_equal_split_skips_departed_members(self):
+        self.add_member(self.participant, role="LEFT")
+        self.assertEqual(self._expense().shares.count(), 1)
+
+    def test_editing_text_does_not_touch_shares(self):
+        self.add_member(self.participant)
+        expense = self._expense()
+        self.add_member(self.other)
+        self.authenticate(self.host)
+        response = self.client.patch(f"{self.url}{expense.pk}/", {"description": "Bus"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(expense.shares.count(), 2)
+
+    def test_partial_patch_of_weighted_expense(self):
+        self.add_member(self.participant)
+        expense = self._expense(split="WEIGHTS", shares=[
+            {"user_id": self.host.pk, "weight": 3}, {"user_id": self.participant.pk, "weight": 1},
+        ])
+        self.authenticate(self.host)
+        response = self.client.patch(f"{self.url}{expense.pk}/", {"amount": "200.00"})
+        self.assertEqual(response.status_code, 200)
+        amounts = {row["member"]["user_id"]: row["amount"] for row in response.json()["shares"]}
+        self.assertEqual(amounts, {self.host.pk: "150.00", self.participant.pk: "50.00"})
+
+    def test_malformed_shares_are_400(self):
+        self.authenticate(self.host)
+        for split, share in (
+            ("WEIGHTS", {"weight": "abc"}), ("WEIGHTS", {"weight": "0"}),
+            ("WEIGHTS", {"weight": "99999999999999"}),
+            ("EXACT", {"exact_amount": "abc"}), ("EXACT", {"exact_amount": "NaN"}),
+            ("EXACT", {"exact_amount": "1e999"}),
+        ):
+            with self.subTest(split=split, share=share):
+                response = self.client.post(self.url, {
+                    "amount": "10.00", "split_type": split,
+                    "shares": [{"user_id": self.host.pk, **share}],
+                }, format="json")
+                self.assertEqual(response.status_code, 400)
+
+    def test_put_is_not_a_500(self):
+        expense = self._expense()
+        self.authenticate(self.host)
+        self.assertEqual(self.client.put(f"{self.url}{expense.pk}/", {"amount": "1"}).status_code, 405)
+
+    def test_csv_export_neutralises_formulas(self):
+        expense = self._expense()
+        Expense.objects.filter(pk=expense.pk).update(description='=HYPERLINK("http://evil")')
+        self.authenticate(self.host)
+        body = self.client.get(f"{self.url}export/").content.decode()
+        self.assertIn("'=HYPERLINK", body)

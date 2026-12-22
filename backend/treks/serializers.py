@@ -130,9 +130,8 @@ class TrekPublicSerializer(serializers.ModelSerializer):
 
     def get_avg_rating(self, obj) -> str | None:
         # Prefer the annotated aggregate on list querysets.
-        value = getattr(obj, "avg_rating_ann", None)
-        if value is not None:
-            return f"{value:.1f}"
+        if hasattr(obj, "avg_rating_ann"):
+            return f"{obj.avg_rating_ann:.1f}" if obj.avg_rating_ann is not None else None
         reviews = obj.reviews.all()
         if not reviews:
             return None
@@ -219,6 +218,8 @@ class TrekPublicDetailSerializer(TrekPublicSerializer):
         ]
 
     def get_personal_items(self, obj) -> list[dict]:
+        """The host's for-everyone template. Members' private items and items
+        addressed to one member (often medicines) are never public."""
         if not obj.show_personal_items:
             return []
         return [
@@ -227,7 +228,7 @@ class TrekPublicDetailSerializer(TrekPublicSerializer):
                 "category": item.category,
                 "notes": item.notes,
             }
-            for item in obj.personal_items.all()
+            for item in obj.personal_items.filter(applies_to_all=True, is_private=False)
         ]
 
     def get_highlights(self, obj) -> list[dict]:
@@ -273,6 +274,19 @@ class TrekDetailSerializer(TrekPublicSerializer):
             "view_count",
             "share_count",
         )
+
+    def to_representation(self, instance) -> dict:
+        """HELD/LEFT members get the public card plus ``my_role`` (the FE shows
+        "your spot is on hold" from it), never the workspace data."""
+        data = super().to_representation(instance)
+        if data["my_role"] in (TrekMember.Role.HELD, TrekMember.Role.LEFT) and not data["is_platform_admin"]:
+            data.update(
+                meeting_point="",
+                links=[],
+                highlights=[],
+                counts=dict.fromkeys(data["counts"], 0),
+            )
+        return data
 
     def _viewer_is_host(self, obj) -> bool:
         """Strictly a HOST-role member of this trek.
@@ -395,6 +409,11 @@ class TrekWriteSerializer(serializers.ModelSerializer):
         if len(title) < 3:
             raise serializers.ValidationError("Title must be at least 3 characters.")
         return title
+
+    def validate_cost_estimate(self, value):
+        if value is not None and value < 0:
+            raise serializers.ValidationError("Cost cannot be negative.")
+        return value
 
     def validate_max_participants(self, value):
         if value is not None and value < 1:

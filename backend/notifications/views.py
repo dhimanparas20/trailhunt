@@ -8,10 +8,19 @@ from rest_framework import exceptions, permissions, serializers, status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.response import Response
 
-from core.throttling import RedisScopedRateThrottle
+from core.params import parse_bool
+from core.throttling import SCOPED_THROTTLES
 
 from .models import MASTER, NotificationPreference, PushSubscription
-from .services import EVENTS, HOST_EVENTS, PARTICIPANT_EVENTS, ensure_vapid_keys, preferences_for, vapid_keys
+from .services import (
+    EVENTS,
+    HOST_EVENTS,
+    PARTICIPANT_EVENTS,
+    ensure_vapid_keys,
+    is_public_push_endpoint,
+    preferences_for,
+    vapid_keys,
+)
 
 
 @api_view(["GET"])
@@ -34,14 +43,14 @@ def settings_view(request):
         raise exceptions.PermissionDenied("Sign in to manage notifications.")
 
     if request.method == "PATCH":
-        incoming = request.data
-        if not isinstance(incoming, dict):
-            raise serializers.ValidationError("Send {event_key: true|false}.")
-        for event, enabled in incoming.items():
+        changes = {}
+        for event, enabled in request.data.items():
             if event != MASTER and event not in EVENTS:
                 raise serializers.ValidationError({event: "Unknown notification event."})
+            changes[event] = parse_bool(enabled, event)
+        for event, enabled in changes.items():
             NotificationPreference.objects.update_or_create(
-                user=user, event=event, defaults={"enabled": bool(enabled)}
+                user=user, event=event, defaults={"enabled": enabled}
             )
     return Response(
         {
@@ -53,11 +62,10 @@ def settings_view(request):
 
 
 @api_view(["POST", "DELETE"])
-@throttle_classes([RedisScopedRateThrottle])
+@throttle_classes(SCOPED_THROTTLES)
 def subscriptions_view(request):
     """POST   {endpoint, keys:{p256dh, auth}} → register this browser.
     DELETE ?endpoint=… → unregister it."""
-    request.throttle_scope = "write"
     user = request.user
     if not (user and user.is_authenticated):
         raise exceptions.PermissionDenied("Sign in to manage notifications.")
@@ -70,10 +78,12 @@ def subscriptions_view(request):
         return Response({"deleted": deleted})
 
     endpoint = str(request.data.get("endpoint") or "")
-    keys = request.data.get("keys") or {}
+    keys = request.data.get("keys")
+    if not isinstance(keys, dict):
+        raise serializers.ValidationError({"keys": "Send {p256dh, auth}."})
     p256dh = str(keys.get("p256dh") or "")
     auth_key = str(keys.get("auth") or "")
-    if not (endpoint.startswith("http") and p256dh and auth_key):
+    if not (is_public_push_endpoint(endpoint) and p256dh and auth_key):
         raise serializers.ValidationError({"subscription": "Malformed push subscription."})
     if len(endpoint) > 500:
         raise serializers.ValidationError({"endpoint": "Endpoint too long."})
@@ -90,3 +100,7 @@ def subscriptions_view(request):
         {"id": subscription.pk, "created": created, "settings": preferences_for(user)},
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
     )
+
+
+# DRF reads the scope off the view class, not the request.
+subscriptions_view.cls.throttle_scope = "write"

@@ -98,6 +98,11 @@ class DirectMessage(models.Model):
         verbose_name = "direct message"
         verbose_name_plural = "direct messages"
 
+    @property
+    def visible_body(self) -> str:
+        """The text to show anywhere: empty once unsent."""
+        return "" if self.deleted_at else self.body
+
     def __str__(self):
         return f"DM {self.sender.display_name} → {self.recipient.display_name}"
 
