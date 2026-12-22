@@ -1,6 +1,6 @@
 /** Public trip preview: details + host-chosen sections + request-to-join + participant reviews. */
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, CalendarDots, MapPin, ShareNetwork, Star, Users, Warning } from "@phosphor-icons/react";
@@ -42,6 +42,7 @@ export function TrekPreview() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  const queryClient = useQueryClient();
   const [message, setMessage] = useState("");
   const [tab, setTab] = useState<PreviewTab>("overview");
   const [confirmJoin, setConfirmJoin] = useState(false);
@@ -52,12 +53,12 @@ export function TrekPreview() {
     queryFn: () => api.getPublicTrek(slug),
   });
 
-  // My open join request on this trek (drives the Withdraw button).
+  // My open join request on this trek (drives the Withdraw button). Shares
+  // the exact cache key with the Requests page so mutations invalidate both.
   const myRequests = useQuery({
-    queryKey: ["my-join-requests", slug],
+    queryKey: ["my-join-requests"],
     queryFn: () => api.listMyJoinRequests(),
     enabled: Boolean(user),
-    staleTime: 10_000,
   });
   const openRequest = (myRequests.data?.items ?? []).find(
     (item) =>
@@ -68,7 +69,7 @@ export function TrekPreview() {
     mutationFn: () => api.withdrawJoinRequest(openRequest!.id),
     onSuccess: () => {
       toast.success("Request withdrawn.");
-      void myRequests.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["my-join-requests"] });
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not withdraw."),
   });
@@ -79,7 +80,7 @@ export function TrekPreview() {
       toast.success("Join request sent — the organizers will review it.");
       setConfirmJoin(false);
       setShareHealth(false);
-      void myRequests.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["my-join-requests"] });
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not send the request."),
   });

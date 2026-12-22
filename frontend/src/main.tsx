@@ -17,7 +17,10 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: 1,
-      staleTime: 30_000,
+      // Short staleness window: switching pages (browse → requests → trips…)
+      // always shows current data without a manual refresh. Mutations still
+      // invalidate the queries they touch, so flows update instantly.
+      staleTime: 5_000,
       refetchOnWindowFocus: false,
     },
   },
