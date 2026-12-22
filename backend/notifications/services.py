@@ -1,18 +1,19 @@
-"""Push notification delivery: event vocabulary, VAPID, fan-out.
+"""Push notification fan-out: event vocabulary, VAPID, delivery.
 
-Everything here is fire-and-forget: a daemon thread delivers payloads with
-pywebpush, so request paths never wait on the push service. Failed and
-expired (410) endpoints are pruned silently.
+``notify()`` persists one ``Notification`` row per recipient and enqueues a
+Huey job (``tasks.notifications_tasks.send_notification``) carrying only the
+row id — durable by construction: if the worker is down, rows stay PENDING
+and the periodic sweep re-enqueues them. Delivery itself (below) never
+raises; retries and status transitions are the task layer's job.
 """
 
 import logging
-import threading
 from dataclasses import dataclass
 
 from django.conf import settings
 from django.db import close_old_connections
 
-from .models import MASTER, NotificationPreference, PushSubscription, VapidKey
+from .models import MASTER, Notification, NotificationPreference, PushSubscription, VapidKey
 
 logger = logging.getLogger(__name__)
 
@@ -126,49 +127,62 @@ def _enabled_for(user_id: int, event: str) -> bool:
     return master.enabled if master else True
 
 
-def _deliver(user_id: int, event: str, payload: dict) -> None:
-    """Runs on a worker thread: send to every subscription of one user."""
+def deliver_notification(row: Notification) -> tuple[str, str]:
+    """Deliver one Notification row to every registered browser of its user.
+
+    Returns ``(status, detail)`` — status is "SENT" (detail = endpoint count),
+    "SKIPPED" (detail = why) or "FAILED" (detail = error). Never raises:
+    push is best-effort and the task layer owns retries. Expired (404/410)
+    endpoints are pruned silently.
+    """
     import json
 
     from django.contrib.auth import get_user_model
     from pywebpush import WebPushException, webpush
 
     close_old_connections()
-    try:
-        if not _enabled_for(user_id, event):
-            return
-        keys = vapid_keys()
-        if not keys:
-            return
-        subscriptions = list(PushSubscription.objects.filter(user_id=user_id))
-        if not subscriptions:
-            return
-        user = get_user_model().objects.filter(pk=user_id).first()
-        if user is None:
-            return
-        for subscription in subscriptions:
-            try:
-                webpush(
-                    subscription_info={
-                        "endpoint": subscription.endpoint,
-                        "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth_key},
-                    },
-                    data=json.dumps(payload).encode(),
-                    vapid_private_key=keys["private"],
-                    vapid_claims={"sub": keys["subject"]},
-                    ttl=86400,
-                )
-                subscription.last_used_at = timezone_now()
-                subscription.save(update_fields=["last_used_at"])
-            except WebPushException as exc:
-                status = getattr(getattr(exc, "response", None), "status_code", None)
-                if status in (404, 410):
-                    subscription.delete()  # endpoint expired — prune quietly
-                    logger.info("Pruned expired push subscription id=%s", subscription.pk)
-                else:
-                    logger.warning("Push failed (status=%s): %s", status, str(exc)[:200])
-    except Exception:  # noqa: BLE001 — never let a push thread crash loudly
-        logger.exception("Push delivery thread failed for user_id=%s event=%s", user_id, event)
+    if not _enabled_for(row.user_id, row.event):
+        return (Notification.Status.SKIPPED, "disabled by preference")
+    keys = vapid_keys()
+    if not keys:
+        return (Notification.Status.FAILED, "no VAPID keys available")
+    subscriptions = list(PushSubscription.objects.filter(user_id=row.user_id))
+    if not subscriptions:
+        return (Notification.Status.SKIPPED, "no registered browsers")
+    user = get_user_model().objects.filter(pk=row.user_id).first()
+    if user is None:
+        return (Notification.Status.SKIPPED, "user deleted")
+
+    payload = json.dumps({"title": row.title, "body": row.body, "url": row.url, "tag": row.event}).encode()
+    delivered = 0
+    errors: list[str] = []
+    for subscription in subscriptions:
+        try:
+            webpush(
+                subscription_info={
+                    "endpoint": subscription.endpoint,
+                    "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth_key},
+                },
+                data=payload,
+                vapid_private_key=keys["private"],
+                vapid_claims={"sub": keys["subject"]},
+                ttl=86400,
+            )
+            delivered += 1
+            subscription.last_used_at = timezone_now()
+            subscription.save(update_fields=["last_used_at"])
+        except WebPushException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status in (404, 410):
+                subscription.delete()  # endpoint expired — prune quietly
+                logger.info("Pruned expired push subscription id=%s", subscription.pk)
+            else:
+                errors.append(f"status={status} {str(exc)[:120]}")
+        except Exception as exc:  # noqa: BLE001 — one bad endpoint must not stop the rest
+            errors.append(str(exc)[:160])
+    if delivered:
+        return (Notification.Status.SENT, str(delivered))
+    return (Notification.Status.FAILED, "; ".join(errors)[:280] or "no endpoint accepted the push")
 
 
 def timezone_now():
@@ -178,31 +192,33 @@ def timezone_now():
 
 
 def notify(users, event: str, *, title: str, body: str, url: str = "/") -> None:
-    """Fire-and-forget web push to a user iterable.
+    """Persist + queue a web push for a user iterable (fire-and-forget).
 
-    Respects the master switch + the per-event preference. Payload shape is
-    the contract with public/sw.js: {title, body, url, tag}.
+    One ``Notification`` row per recipient is written first, then a Huey
+    job per row is enqueued; the API response never waits on delivery. The
+    payload shape {title, body, url, tag} is the contract with public/sw.js.
+    Tests disable this entirely (WEBPUSH_DISABLE) so view tests stay free
+    of queue + push side effects.
     """
+    from tasks.notifications_tasks import requeue_notification
+
     if event not in EVENTS:
         raise ValueError(f"Unknown notification event: {event}")
-    # Tests disable push entirely: the delivery threads would outlive the
-    # test runner's teardown and hold database connections.
     if getattr(settings, "WEBPUSH_DISABLE", False):
         return
     user_ids = {user.pk for user in users if user is not None and user.pk}
     if not user_ids:
         return
-    payload = {"title": title[:80], "body": body[:180], "url": url, "tag": event}
 
-    def runner():
-        for user_id in user_ids:
-            thread = threading.Thread(
-                target=_deliver, args=(user_id, event, payload), daemon=True
-            )
-            thread.start()
-            # Stagger sends a hair so bursts don't stampede the push service.
-            import time
-
-            time.sleep(0.05)
-
-    threading.Thread(target=runner, daemon=True).start()
+    rows = Notification.objects.bulk_create(
+        Notification(
+            user_id=user_id,
+            event=event,
+            title=title[:80],
+            body=body[:180],
+            url=url[:200],
+        )
+        for user_id in sorted(user_ids)
+    )
+    for row in rows:
+        requeue_notification(row)

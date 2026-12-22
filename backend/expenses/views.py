@@ -17,7 +17,8 @@ from rest_framework.viewsets import ModelViewSet
 from core.filters import SafeOrderingFilter
 from core.pagination import StandardPagination
 from core.permissions import IsTrekHost, IsTrekMember
-from core.throttling import DbScopedRateThrottle
+from core.throttling import RedisScopedRateThrottle
+from notifications.services import notify
 from treks.models import Trek, TrekMember
 
 from .models import Expense, Settlement
@@ -29,7 +30,6 @@ from .serializers import (
     SettlementSerializer,
 )
 from .services import compute_balances, create_expense, share_amount, simplify_debts, update_expense
-from notifications.services import notify
 
 
 def _organizer(user, trek_slug: str) -> bool:
@@ -41,7 +41,7 @@ def _organizer(user, trek_slug: str) -> bool:
 class ExpenseViewSet(ModelViewSet):
     """Expenses on a trek: members create, hosts edit/delete."""
 
-    throttle_classes = [DbScopedRateThrottle]
+    throttle_classes = [RedisScopedRateThrottle]
     throttle_scope = "write"
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
@@ -144,7 +144,7 @@ class SettlementViewSet(ModelViewSet):
     """Direct repayments between members."""
 
     serializer_class = SettlementSerializer
-    throttle_classes = [DbScopedRateThrottle]
+    throttle_classes = [RedisScopedRateThrottle]
     throttle_scope = "write"
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, SafeOrderingFilter]

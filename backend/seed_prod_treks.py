@@ -10,10 +10,10 @@ Run inside the Django shell:  exec(open("seed_prod_treks.py").read())
 Demo password for every user: TrailHunt@2026
 """
 
-from datetime import date, timedelta
-from decimal import Decimal
 import random
 import urllib.request
+from datetime import date, timedelta
+from decimal import Decimal
 
 from django.core.files.base import ContentFile
 
@@ -547,6 +547,7 @@ print("  3 pending requests created.")
 
 print("Polls, DMs, reply policy…")
 from interactions.models import DirectMessage, Poll, PollOption, PollVote  # noqa: E402
+
 poll = Poll.objects.create(trek=t6, created_by=meera, question="Bungee jump on Day 3 — who's in?", allow_multiple=False)
 for order, text in enumerate(["Jumping!", "Watching, thanks", "Beach day instead"]):
     PollOption.objects.create(poll=poll, text=text, sort_order=order)

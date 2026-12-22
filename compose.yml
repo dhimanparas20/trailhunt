@@ -7,6 +7,24 @@
 name: trailhunt
 
 services:
+  valkey:
+    # Redis-compatible store for the Huey job queue + rate limiting.
+    # AOF keeps queued jobs across container restarts; compose-network only.
+    # Host port 6380 — 6379 is taken by the in60z stack on this machine.
+    image: valkey/valkey:8
+    restart: unless-stopped
+    command: valkey-server --appendonly yes
+    volumes:
+      - valkey_data:/data
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -41,6 +59,8 @@ services:
       DJANGO_STATIC_ROOT: /tmp/staticfiles
       # IPython shell profile (history + rich/autoreload startup).
       IPYTHONDIR: /workspace/.ipython
+      # Job queue + throttle store (compose network service name).
+      REDIS_URL: redis://valkey:6379/0
       TZ: Asia/Kolkata
     volumes:
       - ./backend:/workspace
@@ -57,6 +77,8 @@ services:
       - "127.0.0.1:8001:8000"
     depends_on:
       postgres:
+        condition: service_healthy
+      valkey:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ping/', timeout=3)"]
@@ -94,8 +116,40 @@ services:
       retries: 10
       start_period: 90s
 
+  huey:
+    # Background worker (web-push delivery + notification sweeps) — same
+    # image/env as be; entrypoint arg `worker` swaps gunicorn for
+    # huey_consumer. Shares the live venv volume, so dependency changes
+    # only need a restart of be + huey.
+    build:
+      context: ./backend
+    restart: unless-stopped
+    command: ["worker"]
+    env_file: ./backend/.env
+    environment:
+      DJANGO_USE_EXTERNAL_DB: "true"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      REDIS_URL: redis://valkey:6379/0
+      TZ: Asia/Kolkata
+    volumes:
+      - ./backend:/workspace
+      - be_venv:/opt/venv
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, redis; redis.from_url(os.environ['REDIS_URL']).ping()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
 volumes:
   pgdata:
   fe_node_modules:
   be_venv:
   be_media:
+  valkey_data:

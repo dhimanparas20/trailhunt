@@ -6,12 +6,13 @@ requires a JWT. Responses never include other users' private data.
 
 import logging
 
+from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.throttling import DbScopedRateThrottle
+from core.throttling import RedisScopedRateThrottle
 
 from .serializers import (
     ChangePasswordSerializer,
@@ -29,7 +30,7 @@ class RegisterView(generics.CreateAPIView):
     """POST /api/v1/auth/register/ → user + JWT pair."""
 
     permission_classes = [permissions.AllowAny]
-    throttle_classes = [DbScopedRateThrottle]
+    throttle_classes = [RedisScopedRateThrottle]
     throttle_scope = "register"
     serializer_class = RegisterSerializer
 
@@ -47,9 +48,22 @@ class GoogleAuthView(APIView):
     """POST /api/v1/auth/google/ {credential} → user + JWT pair."""
 
     permission_classes = [permissions.AllowAny]
-    throttle_classes = [DbScopedRateThrottle]
+    throttle_classes = [RedisScopedRateThrottle]
     throttle_scope = "auth"
 
+    @extend_schema(
+        request=GoogleAuthSerializer,
+        # User fields + access/refresh; documented inline to keep the
+        # serializer module free of a one-off response type.
+        responses={
+            "type": "object",
+            "properties": {
+                "access": {"type": "string"},
+                "refresh": {"type": "string"},
+            },
+            "additionalProperties": True,
+        },
+    )
     def post(self, request):
         serializer = GoogleAuthSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

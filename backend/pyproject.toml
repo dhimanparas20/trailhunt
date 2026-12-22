@@ -21,6 +21,8 @@ dependencies = [
     "qrcode>=7.4",
     "whitenoise>=6.8",
     "pywebpush>=2.0",
+    "huey>=2.5",
+    "redis>=5.2",
     "gunicorn>=23.0",
     "psycopg[binary]>=3.2",
     "python-dotenv>=1.0",
@@ -45,4 +47,4 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["core", "users", "treks", "itinerary", "checklists", "qa", "expenses"]
+known-first-party = ["core", "users", "treks", "itinerary", "checklists", "qa", "expenses", "interactions", "notifications", "tasks"]

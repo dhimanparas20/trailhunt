@@ -11,15 +11,15 @@ is its **host**, and joined users are **participants**.
 
 | Piece | Stack |
 |---|---|
-| BE | Django 6 + DRF + SimpleJWT (email login), Postgres, WhiteNoise / optional S3+CloudFront, no caching, DB-backed rate limiting |
+| BE | Django 6 + DRF + SimpleJWT (email login), Postgres, WhiteNoise / optional S3+CloudFront, no response caching, **Valkey-backed rate limiting + Huey job queue** |
 | FE | React 19 + Vite + TypeScript, Tailwind v4 (dark glass, hue-pickable accent), TanStack Query, react-hook-form, react-markdown, Phosphor icons |
-| Infra | Docker Compose (`be`, `fe`, `postgres`) — always via WSL docker, never Docker Desktop |
+| Infra | Docker Compose (`be`, `fe`, `postgres`, `valkey`, `huey`) — always via WSL docker, never Docker Desktop |
 
 ```
 trailhunt/
-├── backend/        # Django API + admin (uv, own Dockerfile, .env)
+├── backend/        # Django API + admin (uv, own Dockerfile, .env) + tasks/ (Huey jobs)
 ├── frontend/        # React SPA (own .env)
-└── compose.yml      # be + fe + postgres
+└── compose.yml      # be + fe + postgres + valkey + huey
 ```
 
 ## Quickstart (WSL)
@@ -75,7 +75,9 @@ any member creates), expenses (log/edit/detail dialog, subset splits, settle-up 
 fewest-transfer suggestions, WhatsApp-ready summary copy), review hosts. Personal
 theme: light/dark + accent and background hue rings (browser-local).
 
-**Super admin:** Django admin for everything, analytics dashboard, QR join codes,
+**Super admin:** Django admin for everything, analytics dashboard,
+**background-jobs dashboard at `/admin/tasks/`** (live queue, in-flight jobs,
+notification ledger, pause/resume/cancel controls), QR join codes,
 drf-api-logger with masked bodies, import/export (CSV/XLSX) on users/treks/expenses.
 `is_host` is strictly the HOST role; superusers get a separate `is_platform_admin` flag
 in the API.
@@ -83,7 +85,7 @@ in the API.
 **Security:** emails/phones/emergency contacts **encrypted at rest** (Fernet) with keyed
 HMAC lookup columns; passwords hashed (Django PBKDF2); JWT 15 min access + 7 day refresh
 with rotation + DB blacklist; review photos on S3 served via **short-lived signed URLs**
-(when S3 enabled); rate limiting stored in Postgres; security headers; secrets never
+(when S3 enabled); rate limiting + the job queue stored in Valkey; security headers; secrets never
 committed (`.env` files are gitignored, `.env.sample` documents every variable).
 
 ## Env files
@@ -128,6 +130,7 @@ the WSL host directly.
 |---|---|---|
 | FE (React app) | `https://trailhunt.in` | `frontend/Dockerfile` — vite build → nginx static (SPA fallback, hashed-asset caching) |
 | BE (Django API + admin) | `https://api.trailhunt.in` | `backend/Dockerfile` — gunicorn, TLS-terminated, `PROD_ENV=true` |
+| Worker (Huey) | internal only | same image, entrypoint arg `worker` — web-push delivery + sweeps, `REDIS_URL` → the box's valkey |
 | Postgres | internal only | compose network, never exposed |
 
 Deploy the whole stack in one command on the server:
@@ -148,6 +151,7 @@ DNS: `trailhunt.in` A → server IP · `api.trailhunt.in` A → same server IP.
   `CORS_ALLOWED_ORIGINS=https://trailhunt.in`,
   `DJANGO_CSRF_TRUSTED_ORIGINS=https://api.trailhunt.in` (admin logins),
   `DJANGO_ALLOWED_HOSTS=api.trailhunt.in`, `PROD_ENV=true`, strong secrets,
+  `REDIS_URL=redis://<box valkey>:6379/0` (queue + throttles),
   `DJANGO_USE_S3=true` (optional — local media works without it).
 - Today CORS is locked to the FE origin; the admin + API are exposed via the BE host.
 - Later (not yet): restrict the API network so only the FE can call non-admin endpoints.

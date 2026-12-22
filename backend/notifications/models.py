@@ -52,6 +52,51 @@ class NotificationPreference(models.Model):
         return f"{self.user.display_name}: {self.event} {state}"
 
 
+class Notification(models.Model):
+    """One durable web-push notification with its delivery state.
+
+    Rows are written before anything is queued, so a worker crash can never
+    lose a notification: the Huey task only carries the row id and the
+    periodic sweep (tasks.notifications_tasks) re-enqueues PENDING/FAILED
+    rows. SKIPPED means "user preference off / no registered browser", not
+    an error.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        SENT = "SENT", "Sent"
+        FAILED = "FAILED", "Failed"
+        SKIPPED = "SKIPPED", "Skipped"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications"
+    )
+    event = models.CharField(max_length=30)
+    title = models.CharField(max_length=120)
+    body = models.CharField(max_length=200)
+    url = models.CharField(max_length=200)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True
+    )
+    attempts = models.PositiveSmallIntegerField(default=0)
+    delivered = models.PositiveSmallIntegerField(default=0)
+    last_error = models.CharField(max_length=300, blank=True)
+    # Huey job id of the latest enqueued delivery (status lookups / dedupe).
+    task_id = models.CharField(max_length=64, blank=True, db_index=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        indexes = [models.Index(fields=["status", "updated_at"])]
+        verbose_name = "notification"
+        verbose_name_plural = "notifications"
+
+    def __str__(self) -> str:
+        return f"{self.event} → {self.user.display_name} ({self.status})"
+
+
 class VapidKey(models.Model):
     """Server-side VAPID keypair, generated once and cached here.
 

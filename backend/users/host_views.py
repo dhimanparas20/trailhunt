@@ -19,11 +19,11 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from core.s3_urls import sign_media_url
+from notifications.services import notify
 from treks.models import Trek, TrekMember
 from treks.serializers import TrekPublicSerializer
 
 from .models import HostReview, HostReviewImage, ProfileLink, User
-from notifications.services import notify
 
 logger = logging.getLogger(__name__)
 

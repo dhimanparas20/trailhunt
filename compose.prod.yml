@@ -6,6 +6,7 @@
 #
 #   fe-prod  -> nginx static SPA      (trailhunt.in, port 80)
 #   be-prod  -> gunicorn Django API   (api.trailhunt.in, port 8001)
+#   huey     -> background worker     (web push + notification sweeps)
 #   postgres -> DB (internal only)
 #
 # Usage:
@@ -55,6 +56,29 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+      start_period: 20s
+
+  huey:
+    # Background worker (web push + notification sweeps). REDIS_URL must
+    # point at the box's existing valkey/redis instance via backend/.env.
+    build:
+      context: ./backend
+    restart: unless-stopped
+    command: ["worker"]  # entrypoint arg → huey_consumer
+    env_file: ./backend/.env
+    environment:
+      DJANGO_USE_EXTERNAL_DB: "true"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      TZ: Asia/Kolkata
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, redis; redis.from_url(os.environ['REDIS_URL']).ping()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
       start_period: 20s
 
   fe:

@@ -1,23 +1,30 @@
 # TrailHunt — Backend (BE)
 
 Django 6 + DRF API for the trek portal. Hosts create treks, participants join,
-everyone's data stays encrypted where it matters. Postgres via compose, no caching
-(by design), DB-backed rate limiting, optional S3/CloudFront media.
+everyone's data stays encrypted where it matters. Postgres via compose, **Valkey
+(Redis-compatible) for the Huey job queue + rate limiting** (still no response
+caching by design), optional S3/CloudFront media.
 
-**Admin (super admin):** `http://localhost:8001/admin/` — including the platform
-analytics dashboard at `/admin/analytics/` and per-trek QR join codes.
+**Admin (super admin):** `http://localhost:8001/admin/` — the platform analytics
+dashboard at `/admin/analytics/` (range-filtered stats, charts, delivery
+health), the **background jobs dashboard at `/admin/tasks/`** (live queue,
+executing threads, notification ledger, pause/resume/inspect/cancel controls),
+plus per-trek QR join codes.
 
 ## Apps
 
 | App | What lives there |
 |---|---|
-| `core` | settings (`settings.py`, prod mode via `PROD_ENV`), DB throttling, Fernet crypto + keyed lookup hashes, presigned media URLs, permissions, analytics admin view |
+| `core` | settings (`settings.py`, prod mode via `PROD_ENV`), **Valkey throttles + shared Redis client (`redis_util`)**, Fernet crypto + keyed lookup hashes, presigned media URLs, permissions, analytics + jobs admin dashboards |
+| `tasks` | Huey background jobs on Valkey: web-push delivery with retries, notification sweep, pause gate, job status helpers (`get_task_status`, `stop_task`, `list_active_jobs`) |
 | `users` | custom email-login `User` (encrypted email + `email_hash` lookups), `UserProfile` (bio, avatar, encrypted phone/emergency), public `ProfileLink`, `HostReview` (host + trek reviews, images, replies) |
 | `treks` | `Trek` (state/dates/seats/cost/status/listed), `TrekMember` (HOST/PARTICIPANT), `JoinRequest` (pending/waitlisted/approved/rejected + notes), `TrekLink`, `Announcement` |
 | `itinerary` | day-by-day plan + uploaded `.md`/`.pdf` files (authenticated download) |
 | `checklists` | shared items with carry assignments, per-person packing items, tick completions |
 | `qa` | questions + threaded replies (host answers highlighted) |
 | `expenses` | equal/weights/exact splits, balances, fewest-transfer settlement, CSV export |
+| `interactions` | polls (anonymous, auto-close), host↔member direct chat, emoji reactions |
+| `notifications` | web-push subscriptions + preferences + **durable `Notification` ledger** (PENDING/SENT/FAILED/SKIPPED); Huey delivers with retries and a sweep recovers stuck rows |
 
 ## Everyday commands (WSL)
 

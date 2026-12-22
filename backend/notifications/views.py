@@ -4,12 +4,12 @@ All routes under /api/v1/notifications/. Anonymous access only for the
 public key; everything else is JWT + lightly throttled.
 """
 
-from django.contrib.auth import get_user_model
 from rest_framework import exceptions, permissions, serializers, status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.response import Response
 
-from core.throttling import DbScopedRateThrottle
+from core.throttling import RedisScopedRateThrottle
+
 from .models import MASTER, NotificationPreference, PushSubscription
 from .services import EVENTS, HOST_EVENTS, PARTICIPANT_EVENTS, ensure_vapid_keys, preferences_for, vapid_keys
 
@@ -53,7 +53,7 @@ def settings_view(request):
 
 
 @api_view(["POST", "DELETE"])
-@throttle_classes([DbScopedRateThrottle])
+@throttle_classes([RedisScopedRateThrottle])
 def subscriptions_view(request):
     """POST   {endpoint, keys:{p256dh, auth}} → register this browser.
     DELETE ?endpoint=… → unregister it."""

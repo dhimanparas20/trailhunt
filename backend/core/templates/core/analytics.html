@@ -1,5 +1,4 @@
 {% extends "admin/base_site.html" %}
-{% load static %}
 
 {% block title %}Platform analytics | TrailHunt{% endblock %}
 
@@ -7,30 +6,47 @@
 {{ block.super }}
 <style>
   :root { color-scheme: dark; }
-  .analytics-wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px 40px; }
-  .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin: 18px 0; }
+  .analytics-wrap { max-width: 1280px; margin: 0 auto; padding: 0 16px 40px; font-size: 13px; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 4px; }
+  .topbar h1 { margin: 0; font-size: 22px; flex: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(255,255,255,.14);
+    background: rgba(255,255,255,.06); color: #eef1f7; border-radius: 8px; padding: 6px 13px;
+    font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover { background: rgba(255,255,255,.11); }
+  .btn.on { background: rgba(45,212,191,.18); border-color: rgba(45,212,191,.45); color: #2dd4bf; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
   .stat-tile { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09);
-    border-radius: 14px; padding: 16px 18px; }
-  .stat-tile .label { color: #9aa0bd; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-  .stat-tile .value { font-size: 26px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    border-radius: 12px; padding: 12px 14px; }
+  .stat-tile .label { color: #9aa0bd; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .stat-tile .value { font-size: 21px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .panel { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09);
-    border-radius: 14px; padding: 18px 20px; margin-bottom: 22px; }
-  .panel h2 { font-size: 15px; font-weight: 700; margin: 0 0 12px; }
-  .chart { display: flex; align-items: flex-end; gap: 6px; height: 140px; }
-  .chart .bar-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
-  .chart .bar { width: 100%; max-width: 34px; border-radius: 6px 6px 2px 2px;
+    border-radius: 12px; padding: 16px 18px; margin-bottom: 18px; }
+  .panel h2 { font-size: 14px; font-weight: 700; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .panel-group { margin-top: 20px; }
+  .panel-group > h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #9aa0bd; margin: 0 0 2px; }
+  .chart { display: flex; align-items: flex-end; gap: 6px; height: 120px; }
+  .chart .bar-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; }
+  .chart .bar { width: 100%; max-width: 30px; border-radius: 6px 6px 2px 2px;
     background: linear-gradient(180deg, #2dd4bf, #0d9488); min-height: 2px; }
-  .chart .day { font-size: 10px; color: #9aa0bd; white-space: nowrap; }
+  .chart .bar.alt { background: linear-gradient(180deg, #38bdf8, #0369a1); }
+  .chart .day { font-size: 9.5px; color: #9aa0bd; white-space: nowrap; }
   .chart .count { font-size: 10px; color: #eef1f7; font-variant-numeric: tabular-nums; }
   table.analytics { width: 100%; border-collapse: collapse; }
-  table.analytics th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
-    color: #9aa0bd; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.12); }
-  table.analytics td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; }
-  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  table.analytics th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em;
+    color: #9aa0bd; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.12); }
+  table.analytics td { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 12.5px; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
   .badge.pending { background: rgba(251,191,36,.15); color: #fbbf24; }
   .badge.live { background: rgba(52,211,153,.15); color: #34d399; }
   .badge.done { background: rgba(56,189,248,.15); color: #38bdf8; }
+  .badge.failed { background: rgba(248,113,113,.15); color: #f87171; }
+  .badge.muted { background: rgba(148,163,184,.15); color: #94a3b8; }
   .pill-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .muted { color: #9aa0bd; }
+  .rate-bar { height: 8px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 8px; }
+  .rate-bar > span { display: block; height: 100%; background: linear-gradient(90deg, #2dd4bf, #34d399); }
+  .chart-panel-row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 900px) { .chart-panel-row { grid-template-columns: 1fr; } }
 </style>
 {% endblock %}
 
@@ -40,32 +56,57 @@
 
 {% block content %}
 <div class="analytics-wrap">
-  <h1>Platform analytics</h1>
-
-  <div class="stat-grid">
-    {% for stat in stats %}
-    <div class="stat-tile">
-      <div class="label">{{ stat.label }}</div>
-      <div class="value">{{ stat.value }}</div>
-    </div>
+  <div class="topbar">
+    <h1>Platform analytics</h1>
+    {% for choice in range_choices %}
+      <a class="btn {% if choice == days %}on{% endif %}" href="?days={{ choice }}">{{ choice }}d</a>
     {% endfor %}
+    <a class="btn" href="{% url 'admin:admin-tasks' %}">⚙ Background jobs</a>
   </div>
 
-  <div class="panel">
-    <h2>New users — last 14 days</h2>
-    <div class="chart">
-      {% for row in chart_rows %}
-      <div class="bar-wrap">
-        <span class="count">{{ row.count }}</span>
-        <div class="bar" style="height: {% widthratio row.count chart_max 100 %}%;"></div>
-        <span class="day">{{ row.day|date:"d M" }}</span>
+  {% for group in stat_groups %}
+  <div class="panel-group">
+    <h3>{{ group.label }}</h3>
+    <div class="stat-grid">
+      {% for stat in group.tiles %}
+      <div class="stat-tile">
+        <div class="label">{{ stat.label }}</div>
+        <div class="value">{{ stat.value|default:"—" }}</div>
       </div>
       {% endfor %}
     </div>
   </div>
+  {% endfor %}
+
+  <div class="chart-panel-row">
+    <div class="panel">
+      <h2>New users — last {{ days }} days</h2>
+      <div class="chart">
+        {% for row in signup_rows %}
+        <div class="bar-wrap">
+          <span class="count">{{ row.count }}</span>
+          <div class="bar" style="height: {% widthratio row.count signup_max 100 %}%;"></div>
+          <span class="day">{{ row.day|date:"d M" }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Trips created — last {{ days }} days</h2>
+      <div class="chart">
+        {% for row in trek_rows %}
+        <div class="bar-wrap">
+          <span class="count">{{ row.count }}</span>
+          <div class="bar alt" style="height: {% widthratio row.count trek_max 100 %}%;"></div>
+          <span class="day">{{ row.day|date:"d M" }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
 
   <div class="panel">
-    <h2>Treks by status</h2>
+    <h2>Trips by status</h2>
     <div class="pill-row">
       {% for row in status_rows %}
       <span class="badge {% if row.value == 'PLANNING' or row.value == 'CONFIRMED' or row.value == 'ONGOING' %}live{% elif row.value == 'COMPLETED' %}done{% else %}pending{% endif %}">
@@ -75,27 +116,81 @@
     </div>
   </div>
 
-  <div class="panel">
-    <h2>Largest treks by members</h2>
-    <table class="analytics">
-      <tr><th>Trek</th><th>Status</th><th>Members</th><th>Starts</th></tr>
-      {% for trek in largest_treks %}
-      <tr>
-        <td><a href="{% url 'admin:treks_trek_change' trek.pk %}">{{ trek.title }}</a></td>
-        <td>{{ trek.get_status_display }}</td>
-        <td>{{ trek.member_total }}</td>
-        <td>{{ trek.start_date|default:"—" }}</td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="4">No treks yet.</td></tr>
-      {% endfor %}
-    </table>
+  <div class="chart-panel-row">
+    <div class="panel">
+      <h2>Notification delivery</h2>
+      <div class="pill-row">
+        <span class="badge live">Sent: {{ notifications.sent }}</span>
+        <span class="badge pending">Waiting: {{ notifications.pending }}</span>
+        <span class="badge failed">Failed: {{ notifications.failed }}</span>
+        <span class="badge muted">Skipped: {{ notifications.skipped }}</span>
+      </div>
+      {% if notifications.success_rate != None %}
+      <div class="rate-bar"><span style="width: {{ notifications.success_rate }}%;"></span></div>
+      <p class="muted" style="margin:6px 0 0;">Success rate {{ notifications.success_rate }}% (sent vs attempted)</p>
+      {% endif %}
+    </div>
+    <div class="panel">
+      <h2>Feedback inbox</h2>
+      <table class="analytics">
+        <tr><th>Subject</th><th>From</th><th>When</th><th>Read?</th></tr>
+        {% for fb in recent_feedback %}
+        <tr>
+          <td><a href="{% url 'admin:core_feedback_change' fb.pk %}">{{ fb.subject|truncatechars:44 }}</a></td>
+          <td>{{ fb.name }}</td>
+          <td>{{ fb.created_at|date:"d M Y, H:i" }}</td>
+          <td>{% if fb.is_read %}<span class="badge muted">read</span>{% else %}<span class="badge pending">unread</span>{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4">No feedback yet.</td></tr>
+        {% endfor %}
+      </table>
+      <p style="margin:8px 0 0;"><a class="btn" href="{% url 'admin:core_feedback_changelist' %}?is_read__exact=0">{{ unread_feedback }} unread →</a></p>
+    </div>
+  </div>
+
+  <div class="chart-panel-row">
+    <div class="panel">
+      <h2>Largest trips by members</h2>
+      <table class="analytics">
+        <tr><th>Trip</th><th>Status</th><th>Members</th><th>Starts</th></tr>
+        {% for trek in largest_treks %}
+        <tr>
+          <td><a href="{% url 'admin:treks_trek_change' trek.pk %}">{{ trek.title }}</a></td>
+          <td>{{ trek.get_status_display }}</td>
+          <td>{{ trek.member_total }}</td>
+          <td>{{ trek.start_date|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4">No trips yet.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+    <div class="panel">
+      <h2>Top hosts by members hosted</h2>
+      <table class="analytics">
+        <tr><th>Host</th><th>Trips hosted</th><th>Members hosted</th></tr>
+        {% for host in top_hosts %}
+        <tr>
+          <td><a href="{% url 'admin:users_user_change' host.pk %}">{{ host.display_name }}</a></td>
+          <td>{{ host.treks_hosted }}</td>
+          <td>{{ host.members_hosted }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="3">No hosts yet.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
   </div>
 
   <div class="panel">
-    <h2>Pending join requests</h2>
+    <h2>
+      Pending join requests
+      {% if pending_requests_total > 8 %}<span class="badge pending">{{ pending_requests_total }} total</span>{% endif %}
+      {% if waitlisted_total %}<span class="badge done">{{ waitlisted_total }} waitlisted</span>{% endif %}
+    </h2>
     <table class="analytics">
-      <tr><th>User</th><th>Trek</th><th>Requested</th><th>Message</th></tr>
+      <tr><th>User</th><th>Trip</th><th>Requested</th><th>Message</th></tr>
       {% for join_request in pending_requests %}
       <tr>
         <td>{{ join_request.user.display_name }}</td>

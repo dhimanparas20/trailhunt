@@ -1,12 +1,13 @@
-"""Core tests: ping, pagination envelope, DB throttling."""
+"""Core tests: ping, pagination envelope, Redis throttling."""
+
+from unittest import mock
 
 from django.test import override_settings
 from rest_framework.test import APIRequestFactory
 
-from core.models import RateLimitCounter
-from core.throttling import DbScopedRateThrottle, parse_rate
+from core.throttling import RedisScopedRateThrottle, parse_rate
 
-from .test_helpers import APITestBase
+from .test_helpers import APITestBase, FakeRedis
 
 
 class PingTests(APITestBase):
@@ -27,7 +28,7 @@ class PaginationEnvelopeTests(APITestBase):
 
 
 class ThrottleTests(APITestBase):
-    """The DB throttle store (no Redis in this project)."""
+    """The Redis throttle store (FakeRedis; no server needed)."""
 
     def test_parse_rate(self):
         self.assertEqual(parse_rate("10/hour"), (10, 3600))
@@ -43,25 +44,25 @@ class ThrottleTests(APITestBase):
         }
     )
     def test_blocks_after_limit(self):
+        fake = FakeRedis()
         factory = APIRequestFactory()
 
         class View:
             throttle_scope = "anon"
 
-        throttle = DbScopedRateThrottle()
+        throttle = RedisScopedRateThrottle()
         throttle.scope = "anon"
-        allowed = []
-        for _ in range(5):
-            request = factory.get("/api/v1/treks/public/")
-            request.user = type("Anon", (), {"is_authenticated": False})()
-            allowed.append(throttle.allow_request(request, View))
+        with mock.patch("core.throttling.get_redis", return_value=fake):
+            allowed = []
+            for _ in range(5):
+                request = factory.get("/api/v1/treks/public/")
+                request.user = type("Anon", (), {"is_authenticated": False})()
+                allowed.append(throttle.allow_request(request, View))
         self.assertEqual(allowed, [True, True, True, False, False])
-        self.assertGreaterEqual(RateLimitCounter.objects.count(), 1)
-        # Keys must not contain PII: they are scope + hash + window.
-        counter = RateLimitCounter.objects.first()
-        self.assertTrue(counter.key.startswith("anon:"))
+        self.assertTrue(any(key.startswith("throttle:anon:") for key in fake.store))
 
-    def test_keys_hash_identifier(self):
+    def test_keys_hash_identifier_no_pii(self):
+        fake = FakeRedis()
         factory = APIRequestFactory()
 
         class View:
@@ -69,9 +70,26 @@ class ThrottleTests(APITestBase):
 
         request = factory.get("/", REMOTE_ADDR="203.0.113.9")
         request.user = type("Anon", (), {"is_authenticated": False})()
-        throttle = DbScopedRateThrottle()
+        throttle = RedisScopedRateThrottle()
         throttle.scope = "anon"
-        throttle.allow_request(request, View)
-        counter = RateLimitCounter.objects.first()
-        self.assertIn("anon:", counter.key)
-        self.assertNotIn("203.0.113.9", counter.key)
+        with mock.patch("core.throttling.get_redis", return_value=fake):
+            self.assertTrue(throttle.allow_request(request, View))
+        keys = " ".join(fake.store)
+        self.assertIn("throttle:anon:", keys)
+        self.assertNotIn("203.0.113.9", keys)  # identifiers are hashed, never raw
+
+    def test_fails_open_when_store_down(self):
+        def boom():
+            raise ConnectionError("store down")
+
+        factory = APIRequestFactory()
+
+        class View:
+            throttle_scope = "anon"
+
+        throttle = RedisScopedRateThrottle()
+        throttle.scope = "anon"
+        request = factory.get("/")
+        request.user = type("Anon", (), {"is_authenticated": False})()
+        with mock.patch("core.throttling.get_redis", side_effect=boom):
+            self.assertTrue(throttle.allow_request(request, View))

@@ -20,15 +20,24 @@ core/                # NOT a plain settings folder — it is an installed app
 ├── settings_test.py # SQLite :memory:, explicit test keys, throttles off
 ├── crypto.py        # Fernet encrypt/decrypt + lookup_hash (HMAC, purpose-bound)
 ├── fields.py        # EncryptedTextField (plaintext in Python, ciphertext in DB)
-├── throttling.py    # DbThrottle: Postgres fixed-window counters, hashed keys
+├── throttling.py    # RedisThrottle: fixed-window counters in Valkey, hashed keys
+├── redis_util.py    # Shared Redis client (validated URL, lazy, decode_responses)
 ├── exceptions.py    # {message, errors} envelope for every DRF error
 ├── pagination.py   # {items, page, page_size, total, pages, next, previous}
 ├── filters.py      # SafeOrderingFilter (sort=) + SafeSearchFilter (q=)
 ├── permissions.py   # IsTrekMember / IsTrekOrganizer→IsTrekHost (slug from URL)
-├── s3_urls.py      # sign_media_url: read-time presigned URLs (in60z §3.0.1)
-├── analytics.py    # /admin/analytics/ dashboard (stats + signup chart)
+├── s3_urls.py       # sign_media_url: read-time presigned URLs (in60z §3.0.1)
+├── analytics.py    # /admin/analytics/ dashboard (stat groups, charts, ?days=)
+├── jobs.py          # /admin/tasks/ Huey dashboard (queue, controls, ledger)
 ├── logging_filters.py  # drops successful /ping/ access lines
 └── gunicorn.conf.py    # prod config (also wires the ping filter)
+
+tasks/               # Huey background jobs (in60z tasks/ pattern, plain package)
+├── huey_app.py      # shared RedisHuey instance (REDIS_URL; django.setup() safe)
+├── notifications_tasks.py # send_notification (retries) + 5-min sweep (requeue/prune)
+├── controls.py      # admin pause gate (Redis flag; stops NEW jobs, drains rest)
+├── executing.py     # in-flight job tracker (Redis hash + pre/post hooks)
+└── tasks.py         # consumer entry + get_task_status / stop_task / list_active_jobs
 
 users/  # User(email, encrypted) + UserProfile + ProfileLink + HostReview(+images)
 treks/  # Trek(kind: TREK|TRIP, trip_type, cost_includes) + TrekMember(HOST/PARTICIPANT/HELD)
@@ -38,6 +47,8 @@ checklists/ # GeneralItem(assigned) + PersonalItem(for-all/member/private) + Ite
 qa/     # Question(reply_policy: MEMBERS|HOSTS_ONLY) + Reply (host answers auto-flagged)
 expenses/ # Expense(notes) + ExpenseShare + Settlement + services.py (balances, simplify, update)
 interactions/ # Poll(anonymous, closes_at) + PollOption/PollVote + DirectMessage(reply_to) + Reaction(6 emojis)
+notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKIPPED ledger)
+                # + NotificationPreference + VapidKey; services: notify() persists rows → Huey
 ```
 
 ## Endpoint map (all under `/api/v1/`)
@@ -75,6 +86,21 @@ interactions/ # Poll(anonymous, closes_at) + PollOption/PollVote + DirectMessage
 | GET/POST `/treks/{slug}/questions/` + `/questions/{pk}/replies/` | member | host replies auto `is_answer`; `reply_policy=HOSTS_ONLY` blocks member replies |
 | GET/POST `/treks/{slug}/expenses/` + `PATCH /{pk}/` (payer or host) + DELETE (host) · `/settlements/` (delete = creator or host) | member | equal/weights/exact; PATCH rebuilds shares |
 | GET `/treks/{slug}/expenses/balances/` · `/stats/` · `/export/` (host) | member/host | balances + fewest-transfers; by member/category/date; CSV |
+| GET `/notifications/public-key/` | anon | VAPID key for `pushManager.subscribe` (generated on first ask) |
+| GET/PATCH `/notifications/settings/` | JWT | `{master, events…}` preference map; PATCH upserts |
+| POST/DELETE `/notifications/subscriptions/` | JWT | register/unregister a browser push subscription |
+
+**Background jobs (Huey + Valkey, compose `huey` service):** every
+`notify()` call persists one `Notification` row (PENDING) per recipient,
+then enqueues `tasks.notifications_tasks.send_notification` by row id.
+Delivery is best-effort with capped in-task retries (3 attempts, 60/120s
+delays → FAILED); a 5-minute periodic sweep re-enqueues stale PENDING and
+FAILED rows (up to 5 attempts total) and prunes delivered rows after 90
+days. The super admin dashboard at **/admin/tasks/** shows the queue
+(executing/pending/scheduled), the durable ledger, store health, and has
+pause/resume/flush/sweep/inspect/cancel controls (pause = a Redis gate that
+stops new jobs; running work drains). Throttles now live in Valkey too
+(`core.throttling` RedisThrottle classes, fail-open).
 
 ## Rules you must keep
 
@@ -88,7 +114,8 @@ interactions/ # Poll(anonymous, closes_at) + PollOption/PollVote + DirectMessage
    `search_fields`, `ordering_fields`). Never pass user strings into querysets.
 4. **Throttles**: default anon/user classes from settings; scoped via
    `throttle_scope` (register 10/h, auth 30/min, join 10/h, write 30/min).
-   The store is Postgres `RateLimitCounter`; keys hash the identifier (no PII).
+   The store is Valkey (`REDIS_URL`, keys hash the identifier — no PII) and
+   **fails open** on store errors; tests use `core.test_helpers.FakeRedis`.
 5. **Capacity flows** live in `treks/services.py` — join code (idempotent,
    capacity-checked), request (auto-WAITLIST when full, optional
    `share_health_info` consent), decide (host note, seats enforced). Views
@@ -114,28 +141,38 @@ interactions/ # Poll(anonymous, closes_at) + PollOption/PollVote + DirectMessage
 `backend/.env` only (gitignored); `.env.sample` documents every key. Compose
 injects `env_file` + container overrides (`POSTGRES_HOST=postgres`,
 `DJANGO_STATIC_ROOT=/tmp/staticfiles` because drvfs rejects chmod,
-`IPYTHONDIR=/workspace/.ipython`). `PROD_ENV=true` hardens: required secrets,
-secure cookies/HSTS, manifest statics, JSON logs. `DJANGO_USE_S3=true` switches
-static+media to S3 (`AWS_S3_CUSTOM_DOMAIN` without scheme once CloudFront is live).
+`IPYTHONDIR=/workspace/.ipython`, `REDIS_URL=redis://valkey:6379/0`).
+Production points `REDIS_URL` at the box's existing valkey. `PROD_ENV=true`
+hardens: required secrets, secure cookies/HSTS, manifest statics, JSON logs.
+`DJANGO_USE_S3=true` switches static+media to S3 (`AWS_S3_CUSTOM_DOMAIN`
+without scheme once CloudFront is live).
 
 ## Testing
 
 `DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test`
-(73 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner forces
-DEBUG=false), SQLite `:memory:`, throttles off. Test factories live in
-`core/test_helpers.py` (`make_user`, `APITestBase.add_member`).
-When you add behavior, extend the app's `tests.py` in the same change — mirror
-the existing style (force_authenticate, not raw JWT).
+(91 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
+forces DEBUG=false), SQLite `:memory:`, throttles off, `WEBPUSH_DISABLE=True`
+(notify is a no-op; task/delivery paths are unit-tested directly in
+`notifications/tests.py` with a mocked `pywebpush`). Test factories live in
+`core/test_helpers.py` (`make_user`, `APITestBase.add_member`, `FakeRedis`
+for the throttle/queue store). When you add behavior, extend the app's
+`tests.py` in the same change — mirror the existing style
+(force_authenticate, not raw JWT).
 
 ## Pitfalls (learned, verified)
 
 See `../AGENTS.md` § Learned pitfalls — Fernet wants the *encoded* key, Django 6.1
 `CheckConstraint(condition=)`, import-export MRO, DRF filter backend import path,
 drvfs chmod, ports 5433/8001, LazyDocker shell, inotify across the bind mount,
-`--settings` vs `DJANGO_SETTINGS_MODULE`, nested router path shadowing.
+`--settings` vs `DJANGO_SETTINGS_MODULE`, nested router path shadowing, and the
+admin-dashboard URL namespace rule (`{% url 'admin:admin-tasks' %}`, never bare).
 
 ## Roadmap (not built yet)
 
-Network-restricted API (only the FE calls non-admin endpoints), email verification
-+ password reset, notifications (announcements → email), PWA offline checklist data,
+OpenAPI schema hygiene: ~21 `@api_view` endpoints and the nested viewsets
+lack `@extend_schema`/`queryset = Model.objects.none()` hints, so each
+`/api/schema/` render logs drf-spectacular fallback warnings and those
+routes stay out of the Swagger docs. Network-restricted API (only the FE
+calls non-admin endpoints), email verification + password reset,
+notifications (announcements → email), PWA offline checklist data,
 map-based search, follow hosts.

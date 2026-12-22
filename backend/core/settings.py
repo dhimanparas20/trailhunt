@@ -188,8 +188,8 @@ REST_FRAMEWORK = {
         "rest_framework.filters.SearchFilter",
     ),
     "DEFAULT_THROTTLE_CLASSES": (
-        "core.throttling.DbAnonRateThrottle",
-        "core.throttling.DbUserRateThrottle",
+        "core.throttling.RedisAnonRateThrottle",
+        "core.throttling.RedisUserRateThrottle",
     ),
     "DEFAULT_THROTTLE_RATES": {
         "anon": "60/min",
@@ -222,6 +222,19 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    # Same field name ("category"/"kind"/"status") on different models →
+    # name the enums explicitly so /api/schema/ renders warning-free.
+    "ENUM_NAME_OVERRIDES": {
+        "TrekKindEnum": "treks.models.Trek.Kind.choices",
+        "TrekStatusEnum": "treks.models.Trek.Status.choices",
+        "JoinRequestStatusEnum": "treks.models.JoinRequest.Status.choices",
+        "TrekLinkKindEnum": "treks.models.TrekLink.Kind.choices",
+        "ProfileLinkKindEnum": "users.models.ProfileLink.Kind.choices",
+        "ItineraryFileKindEnum": "itinerary.models.ItineraryFile.Kind.choices",
+        "ExpenseCategoryEnum": "expenses.models.Expense.Category.choices",
+        "ChecklistCategoryEnum": "checklists.models.GeneralItem.Category.choices",
+        "PersonalItemCategoryEnum": "checklists.models.PersonalItem.Category.choices",
+    },
 }
 
 # drf-api-logger: admin-visible access logs; bodies masked, admin + ping skipped.
@@ -273,6 +286,21 @@ X_FRAME_OPTIONS = "DENY"
 # Trusted reverse-proxy hops for X-Forwarded-For (counted from the right).
 # 0 = directly exposed app; spoofed client IPs must not reach the throttles.
 TRUSTED_PROXY_COUNT = env_int("TRUSTED_PROXY_COUNT", 0)
+
+# --------------------------------------------------------------------------- #
+# Redis / Valkey (job queue + rate limiting; still no response caching)
+# --------------------------------------------------------------------------- #
+# Used by: core.throttling (fixed-window counters) and the Huey worker
+# (tasks/ — web push delivery + notification sweeps). Compose injects
+# redis://valkey:6379/0; production points this at the box's valkey.
+REDIS_URL = env_str("REDIS_URL", "redis://localhost:6379/0")
+
+# Web push (notifications app). WEBPUSH_DISABLE is for the test suite only;
+# VAPID keys are optional — the first send generates + caches a DB pair.
+WEBPUSH_DISABLE = env_bool("WEBPUSH_DISABLE", False)
+WEBPUSH_VAPID_PUBLIC_KEY = env_str("WEBPUSH_VAPID_PUBLIC_KEY")
+WEBPUSH_VAPID_PRIVATE_KEY = env_str("WEBPUSH_VAPID_PRIVATE_KEY")
+WEBPUSH_VAPID_SUBJECT = env_str("WEBPUSH_VAPID_SUBJECT", "mailto:admin@trailhunt.in")
 
 # --------------------------------------------------------------------------- #
 # Static / media
@@ -359,6 +387,23 @@ JAZZMIN_SETTINGS = {
     "copyright": "TrailHunt",
     "show_sidebar": True,
     "show_ui_builder": False,
+    # Super-admin dashboards (registered in core/urls.py).
+    "custom_links": {
+        "core": [
+            {
+                "name": "Platform analytics",
+                "url": "/admin/analytics/",
+                "icon": "fas fa-chart-line",
+                "permissions": ["superuser"],
+            },
+            {
+                "name": "Background jobs",
+                "url": "/admin/tasks/",
+                "icon": "fas fa-tasks",
+                "permissions": ["superuser"],
+            },
+        ]
+    },
 }
 JAZZMIN_UI_TWEAKS = {
     "default_theme_mode": "dark",

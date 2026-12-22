@@ -17,22 +17,25 @@ A general trekking portal. Three terms, used everywhere (UI copy, models, API va
 | **participant** | joined user (`TrekMember.Role.PARTICIPANT`, `"PARTICIPANT"`) |
 
 Stack: Django 6 + DRF + SimpleJWT (BE), React 19 + Vite + Tailwind v4 (FE), Postgres,
-Docker Compose. **No caching by design** (no Redis); rate limiting lives in Postgres
-(`core.throttling`, fixed-window counters).
+Valkey (Redis-compatible) for the Huey job queue + rate limiting, Docker Compose.
+**No response caching by design**; the queue/throttle store is Valkey
+(`REDIS_URL`) — gunicorn, the huey worker and the admin dashboards share it.
 
 ## Repo map
 
 ```
 trailhunt/
-├── compose.yml          # services: be, fe, postgres (names matter — BE/FE lingo)
+├── compose.yml          # services: be, fe, postgres, valkey, huey (names matter — BE/FE lingo)
 ├── backend/              # Django; uv-managed; .env + .env.sample + Dockerfile
-│   ├── core/             # settings, throttling, crypto, s3_urls, analytics, permissions
+│   ├── core/             # settings, throttling (Valkey), crypto, s3_urls, analytics, jobs, permissions
+│   ├── tasks/            # Huey background jobs (huey_app, notifications_tasks, controls, executing, tasks)
 │   ├── users/            # custom email User (encrypted PII), profiles, links, host reviews
 │   ├── treks/            # treks, members, join requests (waitlist), links, announcements
 │   ├── itinerary/        # day-by-day plan + .md/.pdf files
 │   ├── checklists/       # shared items (carry assignment) + personal items + ticks
 │   ├── qa/               # questions + threaded replies
-│   └── expenses/         # Splitwise-lite: equal/weights/exact, balances, simplify, CSV
+│   ├── expenses/         # Splitwise-lite: equal/weights/exact, balances, simplify, CSV
+│   └── notifications/    # push subs + preferences + durable Notification ledger (Huey delivers)
 └── frontend/             # React SPA; .env + .env.sample
     └── src/{api,auth,components,pages/{workspace,organize},lib}
 ```
@@ -53,9 +56,14 @@ trailhunt/
 - **Reviews**: only participants of a host's treks; one per author/host; host replies
   once; images via media storage → served through read-time **presigned URLs** when
   `DJANGO_USE_S3=true` (`core.s3_urls` — in60z §3.0.1 pattern).
-- **Rate limiting**: `core.throttling.DbThrottle` — Postgres fixed-window counters,
-  identifiers hashed into keys (no PII), fails open on DB errors. Scoped via
-  `throttle_scope` (register 10/h, auth 30/min, join 10/h, write 30/min).
+- **Rate limiting**: `core.throttling.RedisThrottle` classes — Valkey
+  fixed-window counters (`REDIS_URL`), identifiers hashed into keys (no
+  PII), fail open on store errors. Scoped via `throttle_scope` (register
+  10/h, auth 30/min, join 10/h, write 30/min).
+- **Background jobs**: Huey on Valkey (compose `huey` service, entrypoint
+  arg `worker`). Notifications are durable DB rows first; the consumer
+  delivers with retries and a 5-min sweep re-enqueues stuck/failed rows.
+  Never spawn delivery threads from views — enqueue (`tasks.notifications_tasks`).
 - **PROD_ENV=true** — production mode: required secrets, secure cookies/HSTS, manifest
   statics, JSON logs. Entrypoint always runs `migrate --noinput` on boot.
 - **S3/CloudFront**: `DJANGO_USE_S3=true` flips static+media storages; set
@@ -70,11 +78,12 @@ trailhunt/
 
 ```bash
 cd /mnt/d/0Coding/trailhunt
-docker compose up -d --build            # or: up -d be fe postgres
+docker compose up -d --build            # or: up -d be fe postgres valkey huey
 docker compose exec be python manage.py shell          # IPython
 docker compose exec be python manage.py seed_treks --clear
 docker compose exec fe npm run build
-docker compose logs -f be
+docker compose logs -f be               # API
+docker compose logs -f huey            # background worker (push delivery, sweeps)
 
 # Host-side tests (env var, NOT --settings; Django test forces DEBUG anyway and
 # settings_test needs DJANGO_SETTINGS_MODULE to apply consistently):
@@ -120,10 +129,18 @@ in DEBUG (loud warning); production refuses to start without them.
 13. **`GET /api/v1/me/treks/`** is paginated like every list — consume `.items`.
 14. **in60z-style healthcheck spam**: filter successful `/ping/` from gunicorn access
     logs (see conventions) — failures still surface.
+15. **Admin dashboard URLs live inside the admin namespace**: reverse them as
+    `{% url 'admin:admin-tasks' %}` / `{% url 'admin:admin-analytics' %}`, never the
+    bare name — `reverse("admin-tasks")` raises NoReverseMatch (the routes are
+    patched into `admin.site.get_urls`). Also: template edits on the bind mount may
+    not refresh a running gunicorn worker — `docker compose restart be` after
+    dashboard template changes.
 
 ## Roadmap / later
 
 - FE: code-splitting (chunk > 500 KB), PWA offline checklist.
-- BE: network-restricted API (only the FE can call non-admin endpoints), email
-  verification + password reset flows, notifications, map-based trek search,
-  follow hosts, trek-level reviews (hosts reviewed today).
+- BE: OpenAPI schema hygiene (`@extend_schema` hints for ~21 `@api_view`
+  endpoints + nested viewsets — they log fallback warnings and stay out of
+  Swagger today), network-restricted API (only the FE can call non-admin
+  endpoints), email verification + password reset flows, map-based trek
+  search, follow hosts, trek-level reviews (hosts reviewed today).

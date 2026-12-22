@@ -5,7 +5,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from core.throttling import DbScopedRateThrottle
+from core.throttling import RedisScopedRateThrottle
 
 from .models import Feedback
 
@@ -34,7 +34,7 @@ def submit_feedback(request):
     """POST /api/v1/feedback/ — lands in Django admin for the super admin."""
     from django.db.models import F  # noqa: F401 (unused here, kept for consistency)
 
-    throttle = DbScopedRateThrottle()
+    throttle = RedisScopedRateThrottle()
     throttle.scope = "join"  # reuse the 10/h budget
     if not throttle.allow_request(request, type("V", (), {"throttle_scope": "join"})()):
         return Response(

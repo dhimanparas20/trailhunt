@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from .models import DirectMessage, Poll, PollOption, PollVote, Reaction
+from .models import DirectMessage, Poll, PollOption, Reaction
 
 
 def _identity(user) -> dict:

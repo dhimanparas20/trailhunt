@@ -10,16 +10,17 @@ from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from drf_spectacular.utils import extend_schema
 from rest_framework import exceptions, permissions, status
 from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
 from core.permissions import IsTrekMember
-from core.throttling import DbScopedRateThrottle
+from core.throttling import RedisScopedRateThrottle
+from notifications.services import notify
 from qa.models import Reply
 from treks.models import Trek, TrekMember
-from notifications.services import notify
 
 from .models import DirectMessage, Poll, PollOption, PollVote, Reaction
 from .serializers import (
@@ -48,7 +49,7 @@ def _is_host(user, trek_slug: str) -> bool:
 class PollViewSet(ModelViewSet):
     """Polls on a trek: any member can create; creator/hosts can close or delete."""
 
-    throttle_classes = [DbScopedRateThrottle]
+    throttle_classes = [RedisScopedRateThrottle]
     throttle_scope = "write"
     permission_classes = [permissions.IsAuthenticated, IsTrekMember]
     serializer_class = PollSerializer
@@ -146,6 +147,7 @@ class PollViewSet(ModelViewSet):
         return Response(PollSerializer(poll, context={"request": request}).data)
 
 
+@extend_schema(operation_id="trek_chat_conversations")
 @api_view(["GET"])
 def conversations_view(request, trek_slug: str):
     """GET /treks/{slug}/chat/ — my chat partners + unread counts.
@@ -192,6 +194,7 @@ def conversations_view(request, trek_slug: str):
     return Response({"items": ConversationSerializer(rows, many=True).data})
 
 
+@extend_schema(operation_id="trek_chat_thread")
 @api_view(["GET", "POST"])
 def thread_view(request, trek_slug: str, user_pk: int):
     """GET my thread with a member/host (marks their messages read);

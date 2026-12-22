@@ -11,9 +11,10 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import exceptions
 
-from .models import JoinRequest, Trek, TrekMember
 # Deferred import: treks is loaded early and notifications depends on it.
 from notifications.services import notify  # noqa: E402
+
+from .models import JoinRequest, Trek, TrekMember
 
 logger = logging.getLogger(__name__)
 

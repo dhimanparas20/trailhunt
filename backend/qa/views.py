@@ -9,17 +9,18 @@ Routes (nested):
 
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import exceptions, permissions
+from rest_framework import exceptions, permissions, status
+from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
 from core.filters import SafeOrderingFilter
 from core.pagination import StandardPagination
 from core.permissions import IsTrekHost, IsTrekMember
+from notifications.services import notify
 from treks.models import Trek, TrekMember
 
 from .models import Question, Reply
 from .serializers import QuestionSerializer, ReplySerializer
-from notifications.services import notify
 
 
 def _is_host(user, trek_slug: str) -> bool:
@@ -119,7 +120,7 @@ class ReplyViewSet(ModelViewSet):
             raise exceptions.PermissionDenied("The host allows only hosts to reply on this question.")
         serializer.save(question=question, is_answer=is_host)
         # Push: the asker learns their question got an answer.
-        if question.author_id != request.user.pk:
+        if question.author_id != self.request.user.pk:
             notify(
                 [question.author],
                 "reply_on_my_question",

@@ -1,11 +1,19 @@
 #!/bin/sh
-# TrailHunt BE entrypoint: deps → migrate → static → serve.
+# TrailHunt BE entrypoint: deps → migrate → static → serve (or huey worker).
 #
 # The venv lives on a named volume (be_venv -> /opt/venv) so dependency
 # changes never need an image rebuild — this sync runs on every boot/restart.
+# `worker` as $1 runs the Huey consumer instead of gunicorn (compose `huey`).
 set -e
 
 uv sync --frozen --no-dev --no-install-project
+
+if [ "$1" = "worker" ]; then
+    # -w 1: serial by default — push services rate-limit bursts (override
+    #       with HUEY_WORKERS); -c 30: health-check interval; -M 100: recycle
+    #       the worker (soft leaks); -f: flush stale Huey locks after a crash.
+    exec huey_consumer tasks.tasks.huey -k thread -w "${HUEY_WORKERS:-1}" -c 30 -M 100 -f
+fi
 
 python manage.py migrate --noinput
 python manage.py collectstatic --noinput

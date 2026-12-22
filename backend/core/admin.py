@@ -1,15 +1,8 @@
-"""Django admin for core models (rate-limit counters, feedback)."""
+"""Django admin for core models (feedback)."""
 
 from django.contrib import admin
 
-from .models import Feedback, RateLimitCounter
-
-
-@admin.register(RateLimitCounter)
-class RateLimitCounterAdmin(admin.ModelAdmin):
-    list_display = ("key", "count", "expires_at")
-    search_fields = ("key",)
-    readonly_fields = ("key", "count", "expires_at")
+from .models import Feedback
 
 
 @admin.register(Feedback)

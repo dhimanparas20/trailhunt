@@ -4,20 +4,29 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
+from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView, TokenVerifyView
 
-from core import analytics
+from core import analytics, jobs
 from core.feedback import submit_feedback
 from core.views import ping
 
-# Register /admin/analytics/ BEFORE the admin URL table is built below —
+# Register the admin dashboards BEFORE the admin URL table is built below —
 # path("admin/", admin.site.urls) snapshots get_urls() at list-build time.
 analytics.register_analytics()
+jobs.register_jobs()
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("ping/", ping, name="ping"),
+    # Bots and browsers ask the API host for /favicon.ico; the FE only ships
+    # favicon.svg — point them there instead of logging a 404.
+    path(
+        "favicon.ico",
+        RedirectView.as_view(url=f"{settings.FRONTEND_URL}/favicon.svg", permanent=True),
+        name="favicon",
+    ),
     # JWT
     path("api/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),

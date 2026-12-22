@@ -25,15 +25,16 @@ from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import exceptions, permissions, status
 from rest_framework.decorators import action, api_view
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.generics import ListAPIView, ListCreateAPIView
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 
 from core.filters import SafeOrderingFilter, SafeSearchFilter
 from core.pagination import StandardPagination
 from core.permissions import IsTrekHost, IsTrekMember
-from core.throttling import DbScopedRateThrottle
+from core.throttling import RedisScopedRateThrottle
+from notifications.services import notify
 
 from .filters import PublicTrekFilter
 from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember, TripHighlight
@@ -49,7 +50,6 @@ from .serializers import (
     TripHighlightSerializer,
 )
 from .services import decide_join_request, join_via_code, request_join
-from notifications.services import notify
 
 logger = logging.getLogger(__name__)
 
@@ -266,7 +266,7 @@ class MyJoinRequestView(ListCreateAPIView):
     """GET my join requests / POST a join request for a listed trek."""
 
     serializer_class = JoinRequestSerializer
-    throttle_classes = [DbScopedRateThrottle]
+    throttle_classes = [RedisScopedRateThrottle]
     throttle_scope = "join"
 
     def get_queryset(self):

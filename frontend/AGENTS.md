@@ -110,7 +110,10 @@ builds). `import.meta.env` only — never `process.env` in FE code.
 ## Component cheatsheet
 
 - `Landing.tsx` exports `TrekCard` (reused by browse + host profile) and
-  `CoverArt` (cover image or deterministic gradient placeholder).
+  `CoverArt` (cover image or deterministic gradient placeholder). The host
+  name inside TrekCard is a **span[role=link]**, not a `<Link>` — an `<a>`
+  nested inside the card's outer `<a>` is invalid HTML (React DOM error);
+  keep it that way for any future card content.
 - `HostProfile.tsx` owns the review-form pattern (star picker + comment + photo
   upload ≤3, anonymous toggle). Trek reviews reuse `StarRow` + a slimmer form.
 - `ExpensesPage` is the reference for multi-mutation flows with dialogs

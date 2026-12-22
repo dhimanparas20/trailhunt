@@ -1,0 +1,284 @@
+{% extends "admin/base_site.html" %}
+
+{% block title %}Background jobs | TrailHunt{% endblock %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+  :root { color-scheme: dark; }
+  .jobs-wrap { max-width: 1280px; margin: 0 auto; padding: 0 16px 40px; font-size: 13px; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 4px; }
+  .topbar h1 { margin: 0; font-size: 22px; flex: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(255,255,255,.14);
+    background: rgba(255,255,255,.06); color: #eef1f7; border-radius: 8px; padding: 7px 14px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover { background: rgba(255,255,255,.11); }
+  .btn.on { background: rgba(45,212,191,.18); border-color: rgba(45,212,191,.45); color: #2dd4bf; }
+  .btn.danger { border-color: rgba(248,113,113,.4); color: #f87171; }
+  .btn.small { padding: 3px 10px; font-size: 11.5px; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin: 16px 0; }
+  .stat-tile { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); border-radius: 12px; padding: 12px 14px; }
+  .stat-tile .label { color: #9aa0bd; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .stat-tile .value { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .panel { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); border-radius: 12px; padding: 16px 18px; margin-bottom: 18px; }
+  .panel h2 { font-size: 14px; font-weight: 700; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  table.jobs { width: 100%; border-collapse: collapse; }
+  table.jobs th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: #9aa0bd; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.12); }
+  table.jobs td { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 12.5px; vertical-align: middle; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+  .badge.pending { background: rgba(251,191,36,.15); color: #fbbf24; }
+  .badge.exec { background: rgba(52,211,153,.15); color: #34d399; }
+  .badge.sched { background: rgba(56,189,248,.15); color: #38bdf8; }
+  .badge.sent { background: rgba(52,211,153,.15); color: #34d399; }
+  .badge.failed { background: rgba(248,113,113,.15); color: #f87171; }
+  .badge.skipped { background: rgba(148,163,184,.15); color: #94a3b8; }
+  .badge.paused { background: rgba(251,191,36,.2); color: #fbbf24; }
+  .banner { border-radius: 10px; padding: 10px 14px; margin: 10px 0; font-weight: 600; }
+  .banner.warn { background: rgba(251,191,36,.12); border: 1px solid rgba(251,191,36,.35); color: #fbbf24; }
+  .banner.err { background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.35); color: #f87171; }
+  .banner.ok { background: rgba(52,211,153,.12); border: 1px solid rgba(52,211,153,.35); color: #34d399; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; display: inline-block; }
+  .live-dot.off { background: #6b7280; }
+  .live-dot.stale { background: #fbbf24; }
+  #dialog-back { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 999; padding: 20px; }
+  #dialog { background: #12141c; border: 1px solid rgba(255,255,255,.14); border-radius: 14px; max-width: 720px; width: 100%; max-height: 80vh; overflow: auto; padding: 20px; }
+  #dialog pre { white-space: pre-wrap; word-break: break-all; font-size: 11.5px; color: #c9d2e8; }
+  .link-quiet { color: #7dd3fc; text-decoration: none; }
+  .actions-cell { white-space: nowrap; }
+  form.inline { display: inline; }
+  .muted { color: #9aa0bd; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo;
+  <a href="{% url 'admin:admin-analytics' %}">Platform analytics</a> &rsaquo; Background jobs</div>
+{% endblock %}
+
+{% block content %}
+<div class="jobs-wrap">
+  <div class="topbar">
+    <h1>Background jobs</h1>
+    <a class="btn" href="{% url 'admin:admin-analytics' %}"> Analytics</a>
+    <button class="btn" id="btn-live"><span class="live-dot" id="live-dot"></span> Live</button>
+    <button class="btn" id="btn-refresh">Refresh now</button>
+  </div>
+
+  <div class="topbar">
+    <form method="post" action="{% url 'admin:admin-tasks-action' %}" class="inline">{% csrf_token %}
+      <input type="hidden" name="action" value="pause">
+      <button class="btn {% if data.paused %}on{% endif %}" type="submit">⏸ Pause incoming jobs</button>
+    </form>
+    <form method="post" action="{% url 'admin:admin-tasks-action' %}" class="inline">{% csrf_token %}
+      <input type="hidden" name="action" value="resume">
+      <button class="btn" type="submit">▶ Resume queue</button>
+    </form>
+    <form method="post" action="{% url 'admin:admin-tasks-action' %}" class="inline">{% csrf_token %}
+      <input type="hidden" name="action" value="run_sweep">
+      <button class="btn" type="submit"> Run sweep now</button>
+    </form>
+    <form method="post" action="{% url 'admin:admin-tasks-action' %}" class="inline">{% csrf_token %}
+      <input type="hidden" name="action" value="flush_queue">
+      <button class="btn danger" type="submit" data-confirm="Drop every queued/scheduled job? Durable notification rows are re-queued by the sweep."> Flush queue</button>
+    </form>
+    <span class="muted" id="updated-at"></span>
+  </div>
+
+  <div id="banner-area"></div>
+
+  <div class="stat-grid" id="tiles">
+    <div class="stat-tile"><div class="label">Pending</div><div class="value" id="t-pending">–</div></div>
+    <div class="stat-tile"><div class="label">Scheduled</div><div class="value" id="t-scheduled">–</div></div>
+    <div class="stat-tile"><div class="label">Executing (threads)</div><div class="value" id="t-executing">–</div></div>
+    <div class="stat-tile"><div class="label">Notifications sent</div><div class="value" id="t-sent">–</div></div>
+    <div class="stat-tile"><div class="label">Sent (24h)</div><div class="value" id="t-sent24">–</div></div>
+    <div class="stat-tile"><div class="label">Failed</div><div class="value" id="t-failed">–</div></div>
+    <div class="stat-tile"><div class="label">Waiting in DB</div><div class="value" id="t-pendingdb">–</div></div>
+    <div class="stat-tile"><div class="label">Avg latency</div><div class="value" id="t-latency">–</div></div>
+    <div class="stat-tile"><div class="label">Store</div><div class="value" id="t-store" style="font-size:13px;">–</div></div>
+    <div class="stat-tile"><div class="label">Queue gate</div><div class="value" id="t-gate" style="font-size:13px;">–</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Executing now <span class="badge exec" id="count-exec"></span></h2>
+    <table class="jobs"><thead><tr><th>Job</th><th>Args</th><th>Started</th><th>Age</th><th></th></tr></thead>
+      <tbody id="tbody-executing"></tbody></table>
+  </div>
+
+  <div class="panel">
+    <h2>Pending queue <span class="badge pending" id="count-pending"></span></h2>
+    <table class="jobs"><thead><tr><th>Job</th><th>Args</th><th>State</th><th></th></tr></thead>
+      <tbody id="tbody-pending"></tbody></table>
+  </div>
+
+  <div class="panel">
+    <h2>Scheduled / retries <span class="badge sched" id="count-scheduled"></span></h2>
+    <table class="jobs"><thead><tr><th>Job</th><th>Args</th><th>ETA</th><th></th></tr></thead>
+      <tbody id="tbody-scheduled"></tbody></table>
+  </div>
+
+  <div class="panel">
+    <h2>Notification ledger <span class="muted">(durable rows — latest 25)</span></h2>
+    <table class="jobs"><thead><tr><th>User</th><th>Event</th><th>Status</th><th>Tries</th><th>Sent</th><th>Error</th><th></th></tr></thead>
+      <tbody id="tbody-ledger"></tbody></table>
+  </div>
+</div>
+
+<div id="dialog-back"><div id="dialog">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+    <strong id="dialog-title">Job</strong>
+    <button class="btn small" onclick="closeDialog()">Close</button>
+  </div>
+  <pre id="dialog-body"></pre>
+</div></div>
+
+<script>
+const CSRF = "{{ csrf_token }}";
+const ACTION_URL = "{% url 'admin:admin-tasks-action' %}";
+let live = true, timer = null;
+
+// Runtime-built numeric HTML escapes: no entity literals in the source.
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+    String.fromCharCode(38) + "#" + c.charCodeAt(0) + ";"
+  );
+}
+function badge(status, text) {
+  const cls = {pending:"pending", executing:"exec", scheduled:"sched", SENT:"sent", FAILED:"failed", SKIPPED:"skipped"}[status] || "skipped";
+  return `<span class="badge ${cls}">${esc(text ?? status)}</span>`;
+}
+document.querySelectorAll("form.inline[action*='admin/tasks/action']").forEach(form => {
+  form.addEventListener("submit", e => {
+    const btn = form.querySelector("button[data-confirm]");
+    if (btn && !confirm(btn.dataset.confirm)) e.preventDefault();
+  });
+});
+
+async function fetchSnapshot() {
+  const dot = document.getElementById("live-dot");
+  dot.classList.add("stale");
+  try {
+    const res = await fetch("{% url 'admin:admin-tasks' %}?json=1", {headers: {"X-Requested-With": "fetch"}});
+    if (!res.ok) throw new Error(await res.text());
+    render(await res.json());
+    dot.classList.remove("stale");
+  } catch (err) {
+    document.getElementById("banner-area").innerHTML =
+      `<div class="banner err">Live update failed: ${esc(String(err)).slice(0, 160)}</div>`;
+  }
+}
+
+function render(d) {
+  document.getElementById("t-pending").textContent = d.pending_count;
+  document.getElementById("t-scheduled").textContent = d.scheduled_count;
+  document.getElementById("t-executing").textContent = d.executing_count;
+  document.getElementById("t-sent").textContent = d.notifications.sent;
+  document.getElementById("t-sent24").textContent = d.notifications.sent_24h;
+  document.getElementById("t-failed").textContent = d.notifications.failed;
+  document.getElementById("t-pendingdb").textContent = d.notifications.pending;
+  document.getElementById("t-latency").textContent =
+    d.notifications.avg_latency_s != null ? d.notifications.avg_latency_s + "s" : "—";
+  document.getElementById("t-store").textContent = d.store.ok
+    ? `valkey ${d.store.version} · ${d.store.memory}` : "unreachable";
+  document.getElementById("t-gate").innerHTML = d.paused
+    ? '<span class="badge paused">PAUSED</span>' : '<span class="badge sent">running</span>';
+  document.getElementById("count-exec").textContent = d.executing_count;
+  document.getElementById("count-pending").textContent = d.pending_count;
+  document.getElementById("count-scheduled").textContent = d.scheduled_count;
+  document.getElementById("updated-at").textContent = "updated " + new Date().toLocaleTimeString();
+
+  const banners = [];
+  if (d.paused) banners.push('<div class="banner warn">Queue is paused — new jobs stay PENDING until resumed.</div>');
+  if (!d.store.ok) banners.push(`<div class="banner err">Redis/Valkey unreachable: ${esc(d.store.error)}</div>`);
+  (d.errors || []).forEach(e => banners.push(`<div class="banner err">Queue read error: ${esc(e)}</div>`));
+  document.getElementById("banner-area").innerHTML = banners.join("");
+
+  const args = t => esc(JSON.stringify(t.args) + (t.kwargs && Object.keys(t.kwargs).length ? " " + JSON.stringify(t.kwargs) : ""));
+  const jobButtons = (id, revoked) => `
+    <button class="btn small" onclick="inspectJob('${esc(id)}')">Inspect</button>
+    <button class="btn small danger" onclick="jobAction('cancel_job','${esc(id)}')">Cancel</button>
+    ${revoked ? `<button class="btn small" onclick="jobAction('resume_job','${esc(id)}')">Un-revoke</button>` : ""}`;
+
+  document.getElementById("tbody-executing").innerHTML = d.executing.map(t => `
+    <tr><td class="mono">${esc(t.name)}</td><td class="mono">${esc(JSON.stringify(t.args))}</td>
+    <td class="mono">${esc(t.started_at || "")}</td><td class="mono">${esc(ageOf(t.started_at))}</td>
+    <td class="actions-cell">${jobButtons(t.id, false)}</td></tr>`).join("") ||
+    '<tr><td colspan="5" class="muted">No jobs running right now.</td></tr>';
+
+  document.getElementById("tbody-pending").innerHTML = d.pending.map(t => `
+    <tr><td class="mono">${esc(t.name)}</td><td class="mono">${args(t)}</td>
+    <td>${t.revoked ? badge("FAILED", "revoked") : badge("pending", "queued")}</td>
+    <td class="actions-cell">${jobButtons(t.id, t.revoked)}</td></tr>`).join("") ||
+    '<tr><td colspan="4" class="muted">Queue is empty.</td></tr>';
+
+  document.getElementById("tbody-scheduled").innerHTML = d.scheduled.map(t => `
+    <tr><td class="mono">${esc(t.name)}</td><td class="mono">${args(t)}</td>
+    <td class="mono">${esc(t.eta || "")}</td>
+    <td class="actions-cell">${jobButtons(t.id, t.revoked)}</td></tr>`).join("") ||
+    '<tr><td colspan="4" class="muted">Nothing scheduled.</td></tr>';
+
+  document.getElementById("tbody-ledger").innerHTML = d.ledger.map(r => `
+    <tr><td>${esc(r.user)}</td><td class="mono">${esc(r.event)}</td>
+    <td>${badge(r.status, r.status)}</td>
+    <td class="mono">${r.attempts}</td><td class="mono">${esc(r.sent_at ? r.sent_at.replace("T", " ") : "—")}</td>
+    <td class="mono muted" title="${esc(r.last_error)}">${esc((r.last_error || "—").slice(0, 40))}</td>
+    <td class="actions-cell">
+      ${r.task_id ? `<button class="btn small" onclick="inspectJob('${esc(r.task_id)}')">Inspect</button>` : ""}
+      ${r.status === "PENDING" || r.status === "FAILED"
+        ? `<button class="btn small" onclick="ledgerAction('requeue_notification', ${r.pk})">Retry now</button>
+           <button class="btn small danger" onclick="ledgerAction('cancel_notification', ${r.pk})">Stop retrying</button>` : ""}
+    </td></tr>`).join("") || '<tr><td colspan="7" class="muted">No notifications yet.</td></tr>';
+}
+
+function ageOf(iso) {
+  if (!iso) return "—";
+  const secs = (Date.now() - new Date(iso).getTime()) / 1000;
+  return secs < 90 ? Math.round(secs) + "s" : Math.round(secs / 60) + "m";
+}
+
+async function inspectJob(id) {
+  const back = document.getElementById("dialog-back");
+  document.getElementById("dialog-title").textContent = "Job " + id.slice(0, 8) + "…";
+  document.getElementById("dialog-body").textContent = "loading…";
+  back.style.display = "flex";
+  try {
+    const res = await fetch("{% url 'admin:admin-tasks' %}?job=" + encodeURIComponent(id));
+    document.getElementById("dialog-body").textContent = JSON.stringify(await res.json(), null, 2);
+  } catch (err) {
+    document.getElementById("dialog-body").textContent = String(err);
+  }
+}
+function closeDialog() { document.getElementById("dialog-back").style.display = "none"; }
+document.getElementById("dialog-back").addEventListener("click", e => { if (e.target.id === "dialog-back") closeDialog(); });
+
+function jobAction(action, taskId) {
+  if (action === "cancel_job" && !confirm(`Cancel job ${taskId.slice(0, 8)}…? The worker will skip it (and its retries).`)) return;
+  const form = document.createElement("form");
+  form.method = "POST"; form.action = ACTION_URL;
+  form.innerHTML = `{% csrf_token %}<input name="action" value="${action}"><input name="task_id" value="${taskId}">`;
+  document.body.appendChild(form); form.submit();
+}
+function ledgerAction(action, pk) {
+  if (action === "cancel_notification" && !confirm("Stop retrying this notification?")) return;
+  const form = document.createElement("form");
+  form.method = "POST"; form.action = ACTION_URL;
+  form.innerHTML = `{% csrf_token %}<input name="action" value="${action}"><input name="pk" value="${pk}">`;
+  document.body.appendChild(form); form.submit();
+}
+
+const btnLive = document.getElementById("btn-live");
+function setLive(on) {
+  live = on;
+  btnLive.classList.toggle("on", on);
+  document.getElementById("live-dot").classList.toggle("off", !on);
+  if (timer) clearInterval(timer);
+  if (on) timer = setInterval(fetchSnapshot, 5000);
+}
+btnLive.addEventListener("click", () => setLive(!live));
+document.getElementById("btn-refresh").addEventListener("click", fetchSnapshot);
+
+setLive(true);
+fetchSnapshot();
+</script>
+{% endblock %}

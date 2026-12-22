@@ -2,7 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Backpack,
@@ -84,6 +85,28 @@ function CoverArt({ trek, height = "h-40" }: { trek: api.TrekPublic; height?: st
 }
 
 export function TrekCard({ trek }: { trek: api.TrekPublic }) {
+  const navigate = useNavigate();
+  // The host name is a span[role=link], NOT a <Link>: react-router renders
+  // anchors, and an <a> inside the card's outer <a> is invalid HTML (React
+  // DOM nesting error). Keyboard support keeps it accessible.
+  const goHost = () => navigate(`/host/${trek.host_id}`);
+  const hostLinkProps = {
+    role: "link" as const,
+    tabIndex: 0,
+    onClick: (event: ReactMouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      goHost();
+    },
+    onKeyDown: (event: ReactKeyboardEvent) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        event.stopPropagation();
+        goHost();
+      }
+    },
+    "aria-label": `Host profile: ${trek.host_name}`,
+  };
   return (
     <Link to={`/treks/${trek.slug}`} className="group block">
       <GlassCard padded={false} className="press h-full overflow-hidden group-hover:border-line-strong">
@@ -114,14 +137,10 @@ export function TrekCard({ trek }: { trek: api.TrekPublic }) {
             <span className="flex items-center gap-1.5">
               <CalendarDots size={14} /> {formatDateRange(trek.start_date, trek.end_date)}
             </span>
-            <Link
-              to={`/host/${trek.host_id}`}
-              onClick={(event) => event.stopPropagation()}
-              className="flex items-center gap-1.5 hover:text-ink"
-            >
+            <span {...hostLinkProps} className="flex cursor-pointer items-center gap-1.5 hover:text-ink">
               <Avatar name={trek.host_name} url={trek.host_avatar} size={20} />
               <span className="max-w-24 truncate">{trek.host_name}</span>
-            </Link>
+            </span>
           </div>
         </div>
       </GlassCard>
