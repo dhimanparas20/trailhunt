@@ -226,6 +226,7 @@ def create_review(request, host_id: int):
             title=f"⭐ New {rating}-star review",
             body=f"{caller.display_name if not review.is_anonymous else 'An anonymous participant'} reviewed you.",
             url=f"/host/{host.pk}",
+            trek_title=trek.title if trek else "",
         )
     return Response(
         HostReviewSerializer(review, context={"request": request}).data,

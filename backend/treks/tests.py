@@ -171,6 +171,26 @@ class MeTreksTests(APITestBase):
         rows = data if isinstance(data, list) else data.get("items", data)
         self.assertTrue(all(row["role"] == "PARTICIPANT" for row in rows))
 
+    def test_me_treks_hide_held_membership(self):
+        from treks.models import TrekMember
+
+        self.add_member(self.participant, role=TrekMember.Role.HELD)
+        self.add_member(self.other)
+        self.authenticate(self.other)
+        response = self.client.get("/api/v1/me/treks/")
+        data = response.json()
+        rows = data if isinstance(data, list) else data.get("items", data)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(all(row["role"] != "HELD" for row in rows))
+
+        # The held member themselves must not see the trip either.
+        self.authenticate(self.participant)
+        response = self.client.get("/api/v1/me/treks/")
+        data = response.json()
+        rows = data if isinstance(data, list) else data.get("items", data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["trek"]["slug"] for row in rows], [])
+
 
 class MembersTests(APITestBase):
     def test_members_never_expose_emails_or_phones(self):

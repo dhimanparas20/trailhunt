@@ -92,4 +92,5 @@ class ChangePasswordView(APIView):
         serializer = ChangePasswordSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        logger.info("Password changed for user_id=%s", user.pk)
         return Response({"message": "Password updated.", **token_pair_for(user)})

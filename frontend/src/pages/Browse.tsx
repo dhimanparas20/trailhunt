@@ -89,6 +89,15 @@ export function Browse() {
       }),
   });
 
+  // Unfiltered total — always visible, with or without filters (envelope.total
+  // from a one-item page; cached separately from the filtered query).
+  const { data: allTreks } = useQuery({
+    queryKey: ["public-treks", "total-listed"],
+    queryFn: () => api.listPublicTreks({ page_size: 1 }),
+    staleTime: 60_000,
+  });
+  const listedTotal = allTreks?.total ?? null;
+
   const update = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(patch)) {
@@ -105,7 +114,8 @@ export function Browse() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Browse trips</h1>
           <p className="mt-1 text-sm text-ink-2">
-            Publicly listed trips from the community — search titles, regions or host names. Join links open more.
+            Publicly listed trips from the community{listedTotal !== null ? ` — ${listedTotal} listed in total` : ""}.
+            Search titles, regions or host names. Join links open more.
           </p>
         </div>
         <label className="press flex cursor-pointer items-center gap-2 rounded-full border border-line bg-glass-2 px-4 py-2 text-[13px] font-semibold text-ink-2 hover:text-ink">
@@ -240,12 +250,13 @@ export function Browse() {
       </form>
 
       {/* Active filter indicator + reset */}
-      {(q || difficulty || status || state || budget || sort !== DEFAULT_SORT) ? (
+      {(q || difficulty || status || state || budget || sort !== DEFAULT_SORT || kind || tripType) ? (
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-muted">
             {data?.total ?? 0} trip{(data?.total ?? 0) === 1 ? "" : "s"} found
             {state ? ` in ${state}` : ""}
             {budget ? ` · ${BUDGETS.find((b) => b.key === budget)?.label}` : ""}
+            {listedTotal !== null && (data?.total ?? 0) !== listedTotal ? ` · ${listedTotal} listed in total` : ""}
           </p>
           <button
             type="button"

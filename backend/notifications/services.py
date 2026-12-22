@@ -191,14 +191,15 @@ def timezone_now():
     return timezone.now()
 
 
-def notify(users, event: str, *, title: str, body: str, url: str = "/") -> None:
+def notify(users, event: str, *, title: str, body: str, url: str = "/", trek_title: str = "") -> None:
     """Persist + queue a web push for a user iterable (fire-and-forget).
 
     One ``Notification`` row per recipient is written first, then a Huey
     job per row is enqueued; the API response never waits on delivery. The
     payload shape {title, body, url, tag} is the contract with public/sw.js.
-    Tests disable this entirely (WEBPUSH_DISABLE) so view tests stay free
-    of queue + push side effects.
+    Logs the event, trip and recipients so the trigger is traceable from the
+    BE logs alone. Tests disable this entirely (WEBPUSH_DISABLE) so view
+    tests stay free of queue + push side effects.
     """
     from tasks.notifications_tasks import requeue_notification
 
@@ -210,10 +211,22 @@ def notify(users, event: str, *, title: str, body: str, url: str = "/") -> None:
     if not user_ids:
         return
 
+    recipients = ", ".join(
+        user.display_name for user in users if user is not None and user.pk
+    )
+    logger.info(
+        "notifications: queued event=%s trek=%s to=[%s] title=%r",
+        event,
+        trek_title or "-",
+        recipients or "-",
+        title[:60],
+    )
+
     rows = Notification.objects.bulk_create(
         Notification(
             user_id=user_id,
             event=event,
+            trek_title=trek_title[:120],
             title=title[:80],
             body=body[:180],
             url=url[:200],

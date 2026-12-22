@@ -66,6 +66,7 @@ class QuestionViewSet(ModelViewSet):
             title=f"New question — {trek.title}",
             body=serializer.instance.body[:160] if serializer.instance else "A participant asked something.",
             url=f"/trek/{trek.slug}/qa",
+            trek_title=trek.title,
         )
 
     def partial_update(self, request, *args, **kwargs):
@@ -127,6 +128,7 @@ class ReplyViewSet(ModelViewSet):
                 title="↩ New reply to your question",
                 body=serializer.instance.body[:160] if serializer.instance else "Someone replied on your trip's Q&A.",
                 url=f"/trek/{self.kwargs['trek_slug']}/qa",
+                trek_title=question.trek.title,
             )
 
     def partial_update(self, request, *args, **kwargs):

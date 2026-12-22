@@ -194,6 +194,7 @@ class TrekViewSet(ModelViewSet):
                 title=f"⚠️ {instance.title} is now {instance.get_status_display()}",
                 body="The status of a trip you're in changed — open it for details.",
                 url=f"/trek/{instance.slug}",
+                trek_title=instance.title,
             )
         detail = TrekDetailSerializer(instance, context=self.get_serializer_context())
         return Response(detail.data)
@@ -286,6 +287,7 @@ class MyJoinRequestView(ListCreateAPIView):
             )
             request_obj.status = JoinRequest.Status.WITHDRAWN
             request_obj.save(update_fields=["status", "decided_at"])
+            logger.info("Join request withdrawn id=%s by user_id=%s", request_obj.pk, request.user.pk)
             return Response(JoinRequestSerializer(request_obj, context={"request": request}).data)
 
         slug = (request.data.get("trek") or "").strip()
@@ -306,6 +308,7 @@ class MyJoinRequestView(ListCreateAPIView):
             title=f"New join request — {trek.title}",
             body=f"{request.user.display_name}: {message.strip()[:100] or 'wants to join.'}",
             url=f"/organize/{trek.slug}?tab=requests",
+            trek_title=trek.title,
         )
         return Response(
             JoinRequestSerializer(request_obj, context={"request": request}).data,
@@ -551,6 +554,7 @@ class AnnouncementViewSet(ModelViewSet):
             title=f"📢 {trek.title}",
             body=serializer.instance.body[:160] if serializer.instance else "New announcement from your host.",
             url=f"/trek/{trek.slug}",
+            trek_title=trek.title,
         )
 
 
@@ -564,6 +568,9 @@ class MeTreksView(ListAPIView):
 
         queryset = (
             TrekMember.objects.filter(user=self.request.user)
+            # HELD members lose workspace access (IsTrekMember) — the
+            # dashboard must not tease them with a trip they cannot open.
+            .exclude(role=TrekMember.Role.HELD)
             .select_related("trek", "trek__created_by", "trek__created_by__profile")
             .annotate(
                 member_count_ann=Count("trek__members", distinct=True),

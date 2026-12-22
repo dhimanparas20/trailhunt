@@ -72,6 +72,8 @@ class Notification(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications"
     )
     event = models.CharField(max_length=30)
+    # Trip context for logs/ledger (plain title; the row is operational, not user content).
+    trek_title = models.CharField(max_length=120, blank=True)
     title = models.CharField(max_length=120)
     body = models.CharField(max_length=200)
     url = models.CharField(max_length=200)

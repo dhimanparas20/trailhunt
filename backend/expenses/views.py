@@ -83,6 +83,7 @@ class ExpenseViewSet(ModelViewSet):
             title=f"₹{expense.amount} logged — {trek.title}",
             body=f"{expense.paid_by.display_name}: {expense.description[:120] or expense.get_category_display()}.",
             url=f"/trek/{trek.slug}/expenses",
+            trek_title=trek.title,
         )
         return Response(
             ExpenseSerializer(expense, context={"request": request}).data,

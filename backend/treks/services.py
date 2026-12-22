@@ -85,6 +85,7 @@ def join_via_code(user, code: str) -> tuple[Trek, bool]:
         title=f"{user.display_name} joined {trek.title}",
         body="Joined via your invite link.",
         url=f"/trek/{trek.slug}/members",
+        trek_title=trek.title,
     )
     return trek, True
 
@@ -143,6 +144,7 @@ def decide_join_request(join_request: JoinRequest, approve: bool, note: str = ""
             title=f"You're in — {trek.title}",
             body=note.strip()[:100] or "The host approved your join request.",
             url=f"/trek/{trek.slug}",
+            trek_title=trek.title,
         )
     else:
         join_request.status = JoinRequest.Status.REJECTED

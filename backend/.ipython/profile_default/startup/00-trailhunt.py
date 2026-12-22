@@ -4,17 +4,44 @@ Runs inside ``docker compose exec be python manage.py shell``:
 - %load_ext rich — pretty tracebacks/objects
 - %autoreload 2 — code edits apply without restarting the shell
 - cls() — ANSI screen clear (no subprocess)
+- ``r`` — live Redis/Valkey client (REDIS_URL; queue + throttle store)
 - destructive helpers (all require an explicit yes=True / --yes):
     drop_treks(), drop_users(), wipe_trek(slug)
 """
 
 import os
 
+import redis
+from IPython.core.getipython import get_ipython
+
+
+def _redis_client():
+    """Live Valkey client for the queue/throttle store (never blocks shell boot)."""
+    url = os.environ.get("REDIS_URL")
+    if not url:
+        try:
+            from django.conf import settings
+
+            url = settings.REDIS_URL
+        except Exception:
+            url = "redis://localhost:6379/0"
+    try:
+        return redis.from_url(url, decode_responses=True)
+    except Exception:
+        return None
+
+
+r = _redis_client()
+
 
 def _load_extensions():
-    ipython = get_ipython()  # noqa: F821
+    ipython = get_ipython()
     if ipython is None:
         return
+    try:
+        ipython.run_line_magic("alias", "cls clear")
+    except Exception:
+        pass
     for extension in ("rich", "autoreload"):
         try:
             ipython.run_line_magic("load_ext", extension)
@@ -115,4 +142,7 @@ def wipe_trek(slug: str, yes: bool = False) -> None:
     print(f"Deleted {title!r} ({slug!r}) and all its content.")
 
 
-print(f"[trailhunt] shell ready ({os.environ.get('DJANGO_SETTINGS_MODULE', 'core.settings')}) — try cls(), drop_treks(yes=True)")
+print(
+    f"[trailhunt] shell ready ({os.environ.get('DJANGO_SETTINGS_MODULE', 'core.settings')}) — "
+    "try cls(), r (redis client), drop_treks(yes=True)"
+)

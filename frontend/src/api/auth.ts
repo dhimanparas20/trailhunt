@@ -200,6 +200,7 @@ export function listPublicTreks(params: {
   q?: string;
   sort?: string;
   page?: number;
+  page_size?: number;
 }) {
   return api<Page<TrekPublic>>(`/api/v1/treks/public/${query(params)}`, { auth: false });
 }

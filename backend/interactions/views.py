@@ -88,6 +88,7 @@ class PollViewSet(ModelViewSet):
             title=f"🗳 New poll — {trek.title}",
             body=poll.question[:160],
             url=f"/trek/{trek.slug}/polls",
+            trek_title=trek.title,
         )
         return Response(
             PollSerializer(poll, context={"request": request}).data,
@@ -250,6 +251,7 @@ def thread_view(request, trek_slug: str, user_pk: int):
             title=f"💬 {request.user.display_name}",
             body=body[:160],
             url=f"/trek/{trek.slug}/chat",
+            trek_title=trek.title,
         )
         return Response(
             DirectMessageSerializer(message, context={"request": request}).data,

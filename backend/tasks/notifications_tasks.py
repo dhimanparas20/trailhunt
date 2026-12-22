@@ -44,6 +44,10 @@ def send_notification(notification_pk: int) -> dict:
     if row.status in (Notification.Status.SENT, Notification.Status.SKIPPED):
         return {"notification": row.pk, "status": row.status}
 
+    def _label() -> str:
+        """'event (trip) → recipient [id]' for logs."""
+        return f"{row.event} ({row.trek_title or 'no trip'}) -> {row.user.display_name} [id={row.pk}]"
+
     Notification.objects.filter(pk=row.pk).update(attempts=row.attempts + 1)
     row.refresh_from_db()
 
@@ -57,11 +61,13 @@ def send_notification(notification_pk: int) -> dict:
             sent_at=timezone.now(),
             last_error="",
         )
+        logger.info("Push sent: %s endpoints=%s", _label(), detail)
         return {"notification": row.pk, "status": Notification.Status.SENT}
     if status == Notification.Status.SKIPPED:
         Notification.objects.filter(pk=row.pk).update(
             status=Notification.Status.SKIPPED, last_error=detail[:300]
         )
+        logger.info("Push skipped: %s reason=%s", _label(), detail)
         return {"notification": row.pk, "status": Notification.Status.SKIPPED}
 
     # Delivery failed: retry with a growing delay, or park as FAILED.
@@ -69,14 +75,14 @@ def send_notification(notification_pk: int) -> dict:
         Notification.objects.filter(pk=row.pk).update(
             status=Notification.Status.FAILED, last_error=detail[:300]
         )
-        logger.warning("Notification id=%s failed after %s attempts", row.pk, row.attempts)
+        logger.warning("Push FAILED after %s attempts: %s error=%s", row.attempts, _label(), detail[:120])
         return {"notification": row.pk, "status": Notification.Status.FAILED}
 
     Notification.objects.filter(pk=row.pk).update(last_error=detail[:300])
     delay = 60 * row.attempts
     try:
         send_notification.schedule(args=(row.pk,), delay=delay)
-        logger.info("Notification id=%s attempt %s failed; retry in %ss", row.pk, row.attempts, delay)
+        logger.info("Push failed (attempt %s/%s): %s — retry in %ss", row.attempts, MAX_ATTEMPTS, _label(), delay)
     except Exception:  # noqa: BLE001 — queue down: row stays PENDING for the sweep
         logger.warning("Retry scheduling failed for id=%s (sweep will requeue)", row.pk)
     return {"notification": row.pk, "status": Notification.Status.PENDING}
