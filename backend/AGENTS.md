@@ -123,6 +123,11 @@ stops new jobs; running work drains). Throttles now live in Valkey too
 5b. **Member lifecycle**: hosts manage participants via promote/demote/hold/
    activate; `IsTrekMember` excludes HELD rows so held members lose access.
    CONFIRMED treks refuse deletion (serializer-level error) until unconfirmed.
+   **Hand-rolled membership gates must match**: any view that checks
+   membership by hand (checklists `_require_member`, expenses balances/stats,
+   interactions `_member`) reuses `core.permissions._is_member` or excludes
+   `HELD`+`LEFT` — a plain `.filter(user=…).exists()` lets departed/held
+   members back into the workspace (regression-tested per app).
 6. **Money**: Decimal everywhere; equal splits floor the per-head share and hand
    remainder cents to the first members; the computed share is stored in
    `exact_amount` so `share_amount()` is authoritative.
