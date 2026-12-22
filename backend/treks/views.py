@@ -485,7 +485,7 @@ class TrekLinkViewSet(ModelViewSet):
 
 class TripHighlightViewSet(ModelViewSet):
     """Trip highlights: members read (and can download the files);
-    hosts manage. Max 5 images, 50 MB each."""
+    hosts manage. Up to 7 images (50 MB) + 3 videos (100 MB) per trip."""
 
     serializer_class = TripHighlightSerializer
     parser_classes = [MultiPartParser, FormParser]
@@ -498,27 +498,37 @@ class TripHighlightViewSet(ModelViewSet):
     def get_queryset(self):
         return TripHighlight.objects.filter(trek__slug=self.kwargs["trek_slug"])
 
-    def _validate_image(self, image) -> None:
-        if image.size > TripHighlight.MAX_IMAGE_BYTES:
+    def _validate_media(self, data) -> None:
+        image = data.get("image")
+        video = data.get("video")
+        if image is not None and image.size > TripHighlight.MAX_IMAGE_BYTES:
             raise exceptions.ValidationError(
                 {"image": f"Image is too large ({image.size // (1024 * 1024)} MB) — the cap is 50 MB."}
+            )
+        if video is not None and video.size > TripHighlight.MAX_VIDEO_BYTES:
+            raise exceptions.ValidationError(
+                {"video": f"Video is too large ({video.size // (1024 * 1024)} MB) — the cap is 100 MB."}
             )
 
     def perform_create(self, serializer):
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
-        if trek.highlights.count() >= TripHighlight.MAX_COUNT:
+        images = trek.highlights.exclude(image="").count()
+        is_video = "video" in serializer.validated_data and serializer.validated_data.get("video")
+        if is_video:
+            videos = trek.highlights.exclude(video="").count()
+            if videos >= TripHighlight.MAX_VIDEO_COUNT:
+                raise exceptions.ValidationError(
+                    {"video": f"Maximum {TripHighlight.MAX_VIDEO_COUNT} highlight videos per trip."}
+                )
+        elif images >= TripHighlight.MAX_COUNT:
             raise exceptions.ValidationError(
                 {"image": f"Maximum {TripHighlight.MAX_COUNT} highlight images per trip."}
             )
-        image = serializer.validated_data.get("image")
-        if image is not None:
-            self._validate_image(image)
+        self._validate_media(serializer.validated_data)
         serializer.save(trek=trek, created_by=self.request.user)
 
     def perform_update(self, serializer):
-        image = serializer.validated_data.get("image")
-        if image is not None:
-            self._validate_image(image)
+        self._validate_media(serializer.validated_data)
         serializer.save()
 
 

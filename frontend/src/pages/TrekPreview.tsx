@@ -114,6 +114,23 @@ export function TrekPreview() {
         <ArrowLeft size={15} /> All trips
       </Link>
 
+      {/* Cover banner — the same image the browse cards use, big and inviting. */}
+      {trek.cover_image_url ? (
+        <figure className="rise relative overflow-hidden rounded-2xl border border-line">
+          <img
+            src={trek.cover_image_url}
+            alt={`${trek.title} — cover`}
+            className="h-52 w-full object-cover sm:h-72"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+          {trek.location ? (
+            <figcaption className="absolute bottom-3 left-4 flex items-center gap-1.5 text-sm font-semibold text-white drop-shadow">
+              <MapPin size={14} /> {trek.location}
+            </figcaption>
+          ) : null}
+        </figure>
+      ) : null}
+
       <header className="rise">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={DIFFICULTY_TONES[trek.difficulty] ?? "muted"}>{trek.difficulty}</Badge>
@@ -245,11 +262,21 @@ export function TrekPreview() {
               <div className="grid gap-4 sm:grid-cols-2">
                 {trek.highlights.map((highlight) => (
                   <figure key={highlight.id} className="relative overflow-hidden rounded-2xl border border-line">
-                    <img
-                      src={highlight.image_url}
-                      alt={highlight.caption || "Trip highlight"}
-                      className="h-52 w-full object-cover sm:h-60"
-                    />
+                    {highlight.is_video && highlight.video_url ? (
+                      <video
+                        src={highlight.video_url}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="h-52 w-full bg-black object-cover sm:h-60"
+                      />
+                    ) : (
+                      <img
+                        src={highlight.image_url ?? ""}
+                        alt={highlight.caption || "Trip highlight"}
+                        className="h-52 w-full object-cover sm:h-60"
+                      />
+                    )}
                     {highlight.caption ? (
                       <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 text-sm font-semibold text-white">
                         {highlight.caption}

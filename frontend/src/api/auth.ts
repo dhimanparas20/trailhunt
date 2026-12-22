@@ -121,7 +121,9 @@ export interface TrekPublic {
 /** One host-curated showcase image (view + download for members). */
 export interface TripHighlight {
   id: number;
-  image_url: string;
+  image_url: string | null;
+  video_url: string | null;
+  is_video: boolean;
   caption: string;
   created_at: string;
 }
@@ -284,9 +286,9 @@ export function listHighlights(slug: string) {
   return api<Page<TripHighlight>>(`/api/v1/treks/${slug}/highlights/`);
 }
 
-export function createHighlight(slug: string, image: File, caption: string) {
+export function createHighlight(slug: string, media: File, caption: string, isVideo = false) {
   const formData = new FormData();
-  formData.append("image", image);
+  formData.append(isVideo ? "video" : "image", media);
   formData.append("caption", caption);
   return api<TripHighlight>(`/api/v1/treks/${slug}/highlights/`, { method: "POST", formData });
 }

@@ -70,10 +70,15 @@ class ItineraryFileViewSet(ModelViewSet):
     def get_queryset(self):
         return ItineraryFile.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related("trek")
 
-    def perform_create(self, serializer):
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
         from treks.models import Trek
 
-        trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        context["trek"] = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
+        return context
+
+    def perform_create(self, serializer):
+        trek = self.get_serializer_context()["trek"]
         serializer.save(trek=trek, uploaded_by=self.request.user)
 
     @action(detail=True, methods=["get"])

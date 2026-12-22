@@ -12,6 +12,8 @@ import {
   CopySimple,
   Eye,
   EyeSlash,
+  FilePdf,
+  FileText,
   FlagBanner,
   HandTap,
   Image,
@@ -21,6 +23,8 @@ import {
   PencilSimple,
   Plus,
   TrashSimple,
+  UploadSimple,
+  VideoCamera,
   WhatsappLogo,
   X,
 } from "@phosphor-icons/react";
@@ -497,8 +501,9 @@ export function ManageTrek() {
       ) : null}
 
       {tab === "itinerary" ? (
-        <div className="rise">
+        <div className="rise flex flex-col gap-5">
           <ItineraryEditor slug={slug} days={days.data?.items ?? []} kind={data.kind} onChanged={() => invalidate(["itinerary-days", "trek"])} />
+          <PlanFilesEditor slug={slug} onChanged={() => invalidate(["itinerary-files", "trek"])} />
         </div>
       ) : null}
 
@@ -920,6 +925,112 @@ function ItineraryEditor({ slug, days, onChanged, kind }: { slug: string; days: 
   );
 }
 
+/* ------------------------------ Plan files -------------------------------- */
+
+function PlanFilesEditor({ slug, onChanged }: { slug: string; onChanged: () => void }) {
+  const toast = useToast();
+  const [title, setTitle] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<content.ItineraryFile | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const files = useQuery({
+    queryKey: ["itinerary-files", slug],
+    queryFn: () => content.listFiles(slug),
+  });
+  const rows = files.data?.items ?? [];
+
+  const upload = useMutation({
+    mutationFn: () => content.uploadFile(slug, title.trim() || file!.name, file!),
+    onSuccess: () => {
+      toast.success("Plan file uploaded — participants can open it from the itinerary tab.");
+      setTitle("");
+      setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      void files.refetch();
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not upload the file."),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => content.deleteFile(slug, id),
+    onSuccess: () => {
+      toast.success("Plan file removed.");
+      setDeleteTarget(null);
+      void files.refetch();
+      onChanged();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the file."),
+  });
+
+  const startUpload = () => {
+    if (!file) {
+      toast.error("Pick a .md or .pdf file first.");
+      return;
+    }
+    upload.mutate();
+  };
+
+  return (
+    <section className="glass rounded-2xl border border-line p-5">
+      <SectionTitle>
+        <FilePdf size={20} /> Plan files <span className="text-sm font-normal text-muted">({rows.length}/10 · max 10 MB each)</span>
+      </SectionTitle>
+
+      <div className="grid gap-2 rounded-xl border border-dashed border-line p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+        <Input label="Title" placeholder="Full trek plan (PDF)" value={title} onChange={(event) => setTitle(event.target.value)} />
+        <div>
+          <span className="mb-1.5 block text-xs font-semibold text-ink-2">Document</span>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".md,.markdown,.mdown,.pdf"
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            className="text-sm text-ink-2 file:mr-3 file:cursor-pointer file:rounded-full file:border file:border-line file:bg-glass-2 file:px-4 file:py-2 file:text-[13px] file:font-semibold file:text-ink-2 hover:file:border-line-strong"
+          />
+        </div>
+        <Button variant="primary" busy={upload.isPending} onClick={startUpload}>
+          <UploadSimple size={15} /> Upload
+        </Button>
+      </div>
+
+      {rows.length > 0 ? (
+        <ul className="mt-4 flex flex-col gap-2">
+          {rows.map((item) => (
+            <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-glass-2 px-4 py-3">
+              {item.kind === "PDF" ? <FilePdf size={18} className="shrink-0 text-warn" /> : <FileText size={18} className="shrink-0 text-accent" />}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-ink">{item.title}</p>
+                <p className="mt-0.5 truncate text-xs text-muted">
+                  {item.filename} · {Math.max(1, Math.round(item.size_bytes / 1024))} KB · {item.uploaded_by_name}
+                </p>
+              </div>
+              <Button variant="secondary" className="shrink-0" onClick={() => setDeleteTarget(item)}>
+                <TrashSimple size={14} /> Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-4 text-sm text-muted">
+          No plan documents yet — upload the detailed route plan, packing guide, or permit copies (.md or .pdf).
+        </p>
+      )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Remove this plan file?"
+        note={deleteTarget ? `Members will lose access to "${deleteTarget.title}".` : undefined}
+        confirmLabel="Remove"
+        busy={remove.isPending}
+        onConfirm={() => deleteTarget && remove.mutate(deleteTarget.id)}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </section>
+  );
+}
+
 /* ----------------------------- Checklist editor --------------------------- */
 
 function ChecklistEditor({
@@ -1274,8 +1385,36 @@ function HighlightsEditor({
   const [caption, setCaption] = useState("");
   const [uploading, setUploading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
 
   const highlights = useQuery({ queryKey: ["highlights", slug], queryFn: () => api.listHighlights(slug) });
+  const items = highlights.data?.items ?? [];
+  const imageCount = items.filter((item) => !item.is_video).length;
+  const videoCount = items.filter((item) => item.is_video).length;
+
+  const uploadVideo = useMutation({
+    mutationFn: (file: File) => {
+      if (file.size > 100 * 1024 * 1024) {
+        throw new Error("Video is over the 100 MB cap — trim or compress it first.");
+      }
+      if (!/\.(mp4|webm|mov|m4v)$/i.test(file.name)) {
+        throw new Error("Only MP4, WebM or MOV videos.");
+      }
+      setUploading(true);
+      return api.createHighlight(slug, file, caption.trim(), true);
+    },
+    onSuccess: () => {
+      toast.success("Video highlight added.");
+      setCaption("");
+      setUploading(false);
+      onChanged();
+      void highlights.refetch();
+    },
+    onError: (error) => {
+      setUploading(false);
+      toast.error(error instanceof Error ? error.message : "Could not upload the video.");
+    },
+  });
 
   const upload = useMutation({
     mutationFn: (file: File) => {
@@ -1321,8 +1460,6 @@ function HighlightsEditor({
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the image."),
   });
 
-  const items = highlights.data?.items ?? [];
-
   return (
     <section className="flex flex-col gap-4">
       <div>
@@ -1330,8 +1467,9 @@ function HighlightsEditor({
           <span className="text-lg">Trip highlights</span>
         </SectionTitle>
         <p className="-mt-2 text-xs text-muted">
-          Up to 7 showcase images ({items.length}/7 used). Members see them in the workspace carousel and can download
-          them; the toggle below decides whether the public preview shows them too. Max 50 MB per image.
+          Up to 7 showcase images ({imageCount}/7 used) and 3 short videos ({videoCount}/3 used, max 100 MB each).
+          Members see them in the workspace carousel and can download them; the toggle below decides whether the
+          public preview shows them too. Max 50 MB per image.
         </p>
       </div>
 
@@ -1369,13 +1507,33 @@ function HighlightsEditor({
             if (inputRef.current) inputRef.current.value = "";
           }}
         />
-        <Button
-          variant="primary"
-          disabled={uploading || items.length >= 7}
-          onClick={() => inputRef.current?.click()}
-        >
-          <Plus size={15} /> {uploading ? "Uploading…" : items.length >= 7 ? "Limit reached (7)" : "Add highlight image"}
-        </Button>
+        <input
+          ref={videoInputRef}
+          type="file"
+          accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0] ?? null;
+            if (file) uploadVideo.mutate(file);
+            if (videoInputRef.current) videoInputRef.current.value = "";
+          }}
+        />
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Button
+            variant="primary"
+            disabled={uploading || imageCount >= 7}
+            onClick={() => inputRef.current?.click()}
+          >
+            <Plus size={15} /> {uploading ? "Uploading…" : imageCount >= 7 ? "Image limit (7)" : "Add image"}
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={uploading || videoCount >= 3}
+            onClick={() => videoInputRef.current?.click()}
+          >
+            <VideoCamera size={15} /> {videoCount >= 3 ? "Video limit (3)" : "Add video (≤100 MB)"}
+          </Button>
+        </div>
       </GlassCard>
 
       {items.length === 0 ? (
@@ -1384,7 +1542,11 @@ function HighlightsEditor({
         <div className="grid gap-4 sm:grid-cols-2">
           {items.map((highlight) => (
             <GlassCard key={highlight.id} className="overflow-hidden p-0!">
-              <img src={highlight.image_url} alt={highlight.caption || "Highlight"} className="h-44 w-full object-cover" />
+              {highlight.is_video && highlight.video_url ? (
+                <video src={highlight.video_url} controls preload="metadata" className="h-44 w-full bg-black object-cover" />
+              ) : (
+                <img src={highlight.image_url ?? ""} alt={highlight.caption || "Highlight"} className="h-44 w-full object-cover" />
+              )}
               <div className="flex items-center gap-2 p-3">
                 <input
                   type="text"

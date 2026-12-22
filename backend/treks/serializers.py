@@ -23,18 +23,55 @@ class TrekLinkSerializer(serializers.ModelSerializer):
 
 
 class TripHighlightSerializer(serializers.ModelSerializer):
-    """A showcase image (members view + download; public follows the trek flag)."""
+    """A showcase image or short video (members view + download; public follows the trek flag)."""
 
-    image = serializers.ImageField(write_only=True)
+    image = serializers.ImageField(write_only=True, required=False, allow_null=True)
+    video = serializers.FileField(write_only=True, required=False, allow_null=True)
     image_url = serializers.SerializerMethodField()
+    video_url = serializers.SerializerMethodField()
+    is_video = serializers.SerializerMethodField()
 
     class Meta:
         model = TripHighlight
-        fields = ("id", "image", "image_url", "caption", "created_at")
-        read_only_fields = ("id", "image_url", "created_at")
+        fields = (
+            "id",
+            "image",
+            "video",
+            "image_url",
+            "video_url",
+            "is_video",
+            "caption",
+            "created_at",
+        )
+        read_only_fields = ("id", "image_url", "video_url", "is_video", "created_at")
 
     def get_image_url(self, obj) -> str | None:
         return obj.image.url if obj.image else None
+
+    def get_video_url(self, obj) -> str | None:
+        return obj.video.url if obj.video else None
+
+    def get_is_video(self, obj) -> bool:
+        return bool(obj.video)
+
+    def validate_video(self, file):
+        if not file:
+            return file
+        lowered = (file.name or "").lower()
+        if not lowered.endswith((".mp4", ".webm", ".mov", ".m4v")):
+            raise serializers.ValidationError("Videos must be MP4, WebM, or MOV.")
+        return file
+
+    def validate(self, attrs):
+        image = attrs.get("image", getattr(self.instance, "image", None))
+        video = attrs.get("video", getattr(self.instance, "video", None))
+        has_image = bool(image)
+        has_video = bool(video)
+        if has_image and has_video:
+            raise serializers.ValidationError("A highlight is either an image or a video, not both.")
+        if not has_image and not has_video:
+            raise serializers.ValidationError("Attach an image or a video.")
+        return attrs
 
 
 class TrekPublicSerializer(serializers.ModelSerializer):

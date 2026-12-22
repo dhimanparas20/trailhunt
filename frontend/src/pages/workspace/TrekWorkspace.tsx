@@ -258,11 +258,21 @@ function HighlightsCarousel({ highlights }: { highlights: api.TripHighlight[] })
   return (
     <GlassCard className="overflow-hidden p-0!">
       <div key={current.id} className="rise relative">
-        <img
-          src={current.image_url}
-          alt={current.caption || "Trip highlight"}
-          className="h-56 w-full object-cover sm:h-72"
-        />
+        {current.is_video && current.video_url ? (
+          <video
+            src={current.video_url}
+            controls
+            playsInline
+            preload="metadata"
+            className="h-56 w-full bg-black object-cover sm:h-72"
+          />
+        ) : (
+          <img
+            src={current.image_url ?? ""}
+            alt={current.caption || "Trip highlight"}
+            className="h-56 w-full object-cover sm:h-72"
+          />
+        )}
         {highlights.length > 1 ? (
           <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/70 to-transparent p-3">
             {current.caption ? <p className="line-clamp-1 text-sm font-semibold text-white">{current.caption}</p> : <span />}
@@ -431,7 +441,7 @@ function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) 
       const highlight = highlights.find((entry) => entry.id === id);
       if (!highlight) continue;
       const anchor = document.createElement("a");
-      anchor.href = highlight.image_url;
+      anchor.href = (highlight.is_video ? highlight.video_url : highlight.image_url) ?? "";
       anchor.download = highlight.caption || `highlight-${highlight.id}`;
       document.body.appendChild(anchor);
       anchor.click();
@@ -482,11 +492,15 @@ function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) 
               selected.includes(highlight.id) ? "border-accent ring-2 ring-accent/40" : "border-line"
             }`}
           >
-            <img
-              src={highlight.image_url}
-              alt={highlight.caption || "Trip highlight"}
-              className="h-28 w-full object-cover sm:h-32"
-            />
+            {highlight.is_video && highlight.video_url ? (
+              <video src={highlight.video_url} muted playsInline preload="metadata" className="h-28 w-full bg-black object-cover sm:h-32" />
+            ) : (
+              <img
+                src={highlight.image_url ?? ""}
+                alt={highlight.caption || "Trip highlight"}
+                className="h-28 w-full object-cover sm:h-32"
+              />
+            )}
             {highlight.caption ? (
               <p className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-2 py-1 text-left text-[10.5px] font-semibold text-white">
                 {highlight.caption}
@@ -513,18 +527,22 @@ function HighlightsGallery({ highlights }: { highlights: api.TripHighlight[] }) 
           }}
         >
           <div className="relative max-h-full w-full max-w-3xl">
-            <img
-              src={viewing.image_url}
-              alt={viewing.caption || "Trip highlight"}
-              className="max-h-[80vh] w-full rounded-2xl object-contain"
-            />
+            {viewing.is_video && viewing.video_url ? (
+              <video src={viewing.video_url} controls autoPlay className="max-h-[80vh] w-full rounded-2xl bg-black" />
+            ) : (
+              <img
+                src={viewing.image_url ?? ""}
+                alt={viewing.caption || "Trip highlight"}
+                className="max-h-[80vh] w-full rounded-2xl object-contain"
+              />
+            )}
             <div className="mt-3 flex items-center justify-between gap-3">
               <p className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
                 {viewing.caption || "Trip highlight"}
               </p>
               <div className="flex shrink-0 gap-2">
                 <a
-                  href={viewing.image_url}
+                  href={(viewing.is_video ? viewing.video_url : viewing.image_url) ?? "#"}
                   download={viewing.caption || `highlight-${viewing.id}`}
                   className="press flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-4 py-2 text-[13px] font-semibold text-white hover:bg-white/20"
                 >

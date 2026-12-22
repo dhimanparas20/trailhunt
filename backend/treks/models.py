@@ -282,7 +282,7 @@ class Announcement(models.Model):
 
 
 class TripHighlight(models.Model):
-    """Up to 5 showcase images per trip, curated by the host.
+    """Showcase media per trip, curated by the host: images or videos.
 
     Members always see them in the workspace (and can download the files);
     the trek-level ``show_highlights`` flag decides whether they also appear
@@ -290,16 +290,27 @@ class TripHighlight(models.Model):
     """
 
     MAX_COUNT = 7
+    MAX_VIDEO_COUNT = 3
     MAX_IMAGE_BYTES = 50 * 1024 * 1024  # 50 MB
+    MAX_VIDEO_BYTES = 100 * 1024 * 1024  # 100 MB
 
     trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="highlights")
-    image = models.ImageField(upload_to="treks/highlights/")
+    image = models.ImageField(upload_to="treks/highlights/", blank=True)
+    video = models.FileField(upload_to="treks/highlights/videos/", blank=True)
     caption = models.CharField(max_length=160, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ("created_at", "id")
+        constraints = [
+            models.CheckConstraint(
+                # A highlight is exactly one of image / video.
+                condition=models.Q(~models.Q(image="") & models.Q(video=""))
+                | models.Q(models.Q(image="") & ~models.Q(video="")),
+                name="highlight_exactly_one_media",
+            )
+        ]
         verbose_name = "trip highlight"
         verbose_name_plural = "trip highlights"
 

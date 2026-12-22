@@ -62,11 +62,23 @@ class ItineraryFileSerializer(serializers.ModelSerializer):
     filename = serializers.CharField(read_only=True)
     size_bytes = serializers.IntegerField(read_only=True)
     uploaded_by_name = serializers.CharField(source="uploaded_by.display_name", read_only=True)
+    file = serializers.FileField(write_only=True)
 
     class Meta:
         model = ItineraryFile
-        fields = ("id", "title", "kind", "filename", "size_bytes", "uploaded_by_name", "uploaded_at")
+        fields = (
+            "id",
+            "title",
+            "file",
+            "kind",
+            "filename",
+            "size_bytes",
+            "uploaded_by_name",
+            "uploaded_at",
+        )
         read_only_fields = ("id", "kind", "uploaded_at", "filename", "size_bytes", "uploaded_by_name")
+
+    MAX_FILES = 10
 
     def validate_file(self, file):
         if file.size > MAX_FILE_MB * 1024 * 1024:
@@ -75,3 +87,21 @@ class ItineraryFileSerializer(serializers.ModelSerializer):
         if not lowered.endswith((".md", ".markdown", ".mdown", ".pdf")):
             raise serializers.ValidationError("Only .md and .pdf files are supported.")
         return file
+
+    def validate(self, attrs):
+        # Cap: up to 10 plan documents per trek (hosts asked for a hard limit).
+        trek = self.context.get("trek")
+        if trek is not None and not self.instance:
+            if ItineraryFile.objects.filter(trek=trek).count() >= self.MAX_FILES:
+                raise serializers.ValidationError(
+                    {"file": f"Up to {self.MAX_FILES} plan files per trip — remove one first."}
+                )
+        return attrs
+
+    def create(self, validated: dict) -> ItineraryFile:
+        lowered = (validated["file"].name or "").lower()
+        if lowered.endswith(".pdf"):
+            validated["kind"] = ItineraryFile.Kind.PDF
+        elif lowered.endswith((".md", ".markdown", ".mdown")):
+            validated["kind"] = ItineraryFile.Kind.MARKDOWN
+        return super().create(validated)
