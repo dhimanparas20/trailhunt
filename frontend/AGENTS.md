@@ -25,12 +25,21 @@ AuthContext (bootstrap): tokens in localStorage (trailhunt_access/trailhunt_refr
     then clear tokens + setAuthFailureHandler(null) logs out
   → RequireAuth route gate (redirects to /login with `next`)
 
-Browse (public): listPublicTreks({q, difficulty, status, state, min/max_cost, sort, page})
+Browse (public): listPublicTreks({q, difficulty, status, states[], kind, trip_type,
+  min/max_cost, sort, page}) — states is a multi-select (checkbox panel),
+  sent as repeated ?state=… params; "Other" trip type is host-form only.
   → URL is the state (useSearchParams) — refresh/back/bookmarks restore the view
   → search input debounced 300ms before touching the URL
 
 Join paths: /join/:code → POST /join/{code}/ → redirect to /trek/:slug
             request-to-join (listed treks) → POST /join-requests/ → host decides
+            participants leave via POST /treks/{slug}/members/leave/ (reason is
+            host-only; UI: Leave button in the preview "You're in" card and
+            MembersPage → ConfirmDialog)
+
+Dashboard: /dashboard?view=trips (default) | ?view=requests (the old
+  MyRequests page, now embedded; /requests 301s client-side to the tab).
+  Navbar links: Browse trips · My trips · Organize.
 
 Workspace: TrekWorkspace fetches GET /treks/{slug} (member-only, 404 otherwise)
   → Outlet context {trek, slug} feeds itinerary/checklist/members/qa/chat/polls/expenses
@@ -114,11 +123,22 @@ builds). `import.meta.env` only — never `process.env` in FE code.
   name inside TrekCard is a **span[role=link]**, not a `<Link>` — an `<a>`
   nested inside the card's outer `<a>` is invalid HTML (React DOM error);
   keep it that way for any future card content.
+- The landing hero is **theme-adaptive** via the `--hero-*` CSS variables in
+  `index.css` (`:root` = night scene, `[data-theme=light]` = soft day scene).
+  Hero elements read the vars inline — never hardcode scene colors again.
+- `TrekMapCard.tsx` renders a read-only Leaflet mini-map from
+  `Trek.map_location` ("lat,lng"); shown in the trek preview sidebar when a
+  pin exists. `MapLocationPicker.tsx` is the host-side editor.
 - `HostProfile.tsx` owns the review-form pattern (star picker + comment + photo
   upload ≤3, anonymous toggle). Trek reviews reuse `StarRow` + a slimmer form.
 - `ExpensesPage` is the reference for multi-mutation flows with dialogs
   (settle-up modal, delete confirm) and clipboard export.
 - `ManageTrek.tsx` is the reference for host-only editor screens.
+- The trek preview sidebar (Links / Where / Hosted by / join-or-You're-in)
+  renders **only on the Overview tab** — other tabs take the full width.
+  Existing members see a "You're in" card (never a join box); the logout
+  confirm in TopNav is portaled to `document.body` (the header's
+  backdrop-filter would otherwise clip fixed dialogs).
 
 ## Roadmap (not built yet)
 

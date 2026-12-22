@@ -21,6 +21,7 @@ export function MembersPage() {
   const queryClient = useQueryClient();
   const [removeId, setRemoveId] = useState<number | null>(null);
   const [healthUserId, setHealthUserId] = useState<number | null>(null);
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ["members", slug],
@@ -58,6 +59,16 @@ export function MembersPage() {
   const remove = useMutation({
     mutationFn: (userId: number) => api.removeMember(slug, userId),
     onSuccess: () => { toast.success("Removed from the trip."); setRemoveId(null); refresh(); },
+    onError,
+  });
+  const leaveTrip = useMutation({
+    mutationFn: () => api.leaveTrek(slug, ""),
+    onSuccess: () => {
+      toast.success("You've left the trip — the host has been notified.");
+      setConfirmLeave(false);
+      // The workspace is member-only; bounce to the trip list.
+      window.location.href = "/dashboard";
+    },
     onError,
   });
 
@@ -186,6 +197,21 @@ export function MembersPage() {
       {/* Host-only safety card: opens the consented member's details. */}
       {healthUserId !== null ? <SafetyCard slug={slug} userId={healthUserId} onClose={() => setHealthUserId(null)} /> : null}
 
+      {/* Participants can leave the trip (hosts/creator cannot). */}
+      {trek.my_role === "PARTICIPANT" ? (
+        <GlassCard className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-ink">Your membership</p>
+            <p className="mt-0.5 text-xs text-muted">
+              Leaving removes your workspace access immediately — the host is notified.
+            </p>
+          </div>
+          <Button variant="danger" className="min-h-9 px-4" onClick={() => setConfirmLeave(true)}>
+            Leave trip
+          </Button>
+        </GlassCard>
+      ) : null}
+
       <ConfirmDialog
         open={removeId !== null}
         title="Remove this participant?"
@@ -195,6 +221,17 @@ export function MembersPage() {
         busy={remove.isPending}
         onConfirm={() => removeId && remove.mutate(removeId)}
         onCancel={() => setRemoveId(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmLeave}
+        title="Leave this trip?"
+        note="You'll lose access to the crew chat, packing list, polls and expenses. The host keeps a record and is notified."
+        confirmLabel="Leave trip"
+        danger
+        busy={leaveTrip.isPending}
+        onConfirm={() => leaveTrip.mutate()}
+        onCancel={() => setConfirmLeave(false)}
       />
 
       {data.pages > 1 ? <p className="text-center text-xs text-muted">Showing page {data.page} of {data.pages}</p> : null}

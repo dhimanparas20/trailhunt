@@ -14,6 +14,7 @@ import { formatDateRange, formatDateTime, formatMoney, MONEY_SAFETY_NOTICE } fro
 import { setDocumentMeta } from "../lib/seo";
 import { ApiError } from "../api/client";
 import { Markdown } from "../components/Markdown";
+import { TrekMapCard } from "../components/TrekMapCard";
 import {
   Avatar,
   Badge,
@@ -48,6 +49,8 @@ export function TrekPreview() {
   const [tab, setTab] = useState<PreviewTab>("overview");
   const [confirmJoin, setConfirmJoin] = useState(false);
   const [shareHealth, setShareHealth] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaveReason, setLeaveReason] = useState("");
 
   const { data: trek, isLoading } = useQuery({
     queryKey: ["public-trek", slug],
@@ -96,6 +99,18 @@ export function TrekPreview() {
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not send the request."),
   });
 
+  const leaveTrip = useMutation({
+    mutationFn: () => api.leaveTrek(slug, leaveReason.trim()),
+    onSuccess: () => {
+      toast.success("You've left the trip — the host has been notified.");
+      setConfirmLeave(false);
+      setLeaveReason("");
+      // Flip the sidebar back to the join box + refresh membership state.
+      void queryClient.invalidateQueries({ queryKey: ["trek", slug] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not leave the trip."),
+  });
+
   if (isLoading) {
     return <Skeleton className="h-96" />;
   }
@@ -118,6 +133,9 @@ export function TrekPreview() {
   const hasItinerary = trek.itinerary_days.length > 0;
   const hasPacking = trek.shared_items.length > 0 || trek.personal_items.length > 0;
   const hasHighlights = trek.show_highlights && trek.highlights.length > 0;
+  // Photos only — videos stay long-press/save-from-player.
+  const highlightPhotos = hasHighlights ? trek.highlights.filter((h) => !h.is_video) : [];
+  const photoCount = highlightPhotos.length;
 
   return (
     <div className="flex flex-col gap-6">
@@ -325,7 +343,18 @@ export function TrekPreview() {
                   </figure>
                 ))}
               </div>
-              <p className="mt-3 text-xs text-muted">Curated by the host — tap the ⤓ button on any photo to save it.</p>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted">Curated by the host — tap the ⤓ button on any photo to save it.</p>
+                {photoCount > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => void downloadAllHighlights(trek.highlights)}
+                    className="press flex items-center gap-1.5 rounded-full border border-line bg-glass-2 px-3.5 py-1.5 text-[13px] font-semibold text-ink-2 hover:border-line-strong hover:text-ink"
+                  >
+                    <DownloadSimple size={14} /> Download all {photoCount} photos
+                  </button>
+                ) : null}
+              </div>
             </GlassCard>
           ) : null}
 
@@ -391,9 +420,17 @@ export function TrekPreview() {
           {tab === "reviews" ? <TrekReviews slug={slug} /> : null}
         </div>
 
-        {/* Sidebar: host + join — Overview tab only */}
+        {/* Sidebar: map, host + join — Overview tab only */}
         {tab === "overview" ? (
           <div className="flex flex-col gap-4 lg:sticky lg:top-6">
+            {trek.map_location ? (
+              <div>
+                <SectionTitle>Where</SectionTitle>
+                <div className="mb-2">
+                  <TrekMapCard location={trek.map_location} label={trek.location || "Meeting point"} />
+                </div>
+              </div>
+            ) : null}
             {trek.links.length > 0 ? (
               <GlassCard>
                 <SectionTitle>Links</SectionTitle>
@@ -440,6 +477,12 @@ export function TrekPreview() {
                   {myRole === "HELD" ? "View the trip page" : "Open workspace"}
                 </Button>
                 {myRole !== "HELD" ? <PushOptIn context="crew updates" /> : null}
+                {/* Participants can leave; hosts (incl. the creator) cannot. */}
+                {myRole === "PARTICIPANT" ? (
+                  <Button variant="danger" full className="mt-2" onClick={() => setConfirmLeave(true)}>
+                    Leave trip
+                  </Button>
+                ) : null}
               </GlassCard>
             ) : user ? (
               <GlassCard>
@@ -568,6 +611,51 @@ export function TrekPreview() {
                 onClick={() => joinRequest.mutate()}
               >
                 I understand — send request
+              </Button>
+            </div>
+          </GlassCard>
+        </div>
+      ) : null}
+
+      {/* Leave-trip confirmation — an optional note goes host-only. */}
+      {confirmLeave ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Leave this trip"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setConfirmLeave(false);
+          }}
+        >
+          <GlassCard className="rise w-full max-w-md">
+            <p className="flex items-center gap-2 text-lg font-bold text-ink">
+              <Warning size={20} className="text-danger" /> Leave {trek.title}?
+            </p>
+            <p className="mt-3 text-sm text-ink-2">
+              You'll lose access to the crew chat, packing list, polls and expenses. The host
+              keeps a record that you left and is notified immediately.
+            </p>
+            <Textarea
+              rows={3}
+              label=""
+              aria-label="Reason for leaving (optional, host-only)"
+              placeholder="Anything the host should know… (optional, private to them)"
+              value={leaveReason}
+              onChange={(event) => setLeaveReason(event.target.value)}
+              className="mt-3"
+            />
+            <div className="mt-5 flex gap-3">
+              <Button full onClick={() => setConfirmLeave(false)}>
+                Stay in the trip
+              </Button>
+              <Button
+                full
+                variant="danger"
+                busy={leaveTrip.isPending}
+                onClick={() => leaveTrip.mutate()}
+              >
+                Leave trip
               </Button>
             </div>
           </GlassCard>
@@ -766,6 +854,17 @@ async function downloadHighlight(url: string | null, id: number) {
     URL.revokeObjectURL(href);
   } catch {
     window.open(url, "_blank", "noopener");
+  }
+}
+
+/** Save every highlight photo in one tap. Downloads are staggered a beat
+    apart so browsers don't swallow rapid-fire anchor clicks (Chrome asks
+    once for "allow multiple downloads"). */
+async function downloadAllHighlights(highlights: { id: number; image_url: string | null; is_video: boolean }[]) {
+  const photos = highlights.filter((h) => !h.is_video && h.image_url);
+  for (const photo of photos) {
+    await downloadHighlight(photo.image_url, photo.id);
+    await new Promise((resolve) => window.setTimeout(resolve, 450));
   }
 }
 

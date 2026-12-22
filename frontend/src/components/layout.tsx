@@ -4,8 +4,9 @@
  */
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Compass, MagnifyingGlass, Mountains, Moon, Plus, SignIn, SunDim, UserCircle, Warning, Clock } from "@phosphor-icons/react";
+import { Compass, MagnifyingGlass, Mountains, Moon, Plus, SignIn, SunDim, UserCircle, Warning } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
 import { MONEY_SAFETY_NOTICE } from "../lib/format";
@@ -43,7 +44,6 @@ function ThemeToggle() {
 const NAV_LINKS = [
   { to: "/treks", label: "Browse trips", icon: <MagnifyingGlass size={17} /> },
   { to: "/dashboard", label: "My trips", icon: <Compass size={17} /> },
-  { to: "/requests", label: "Requests", icon: <Clock size={17} /> },
   { to: "/organize", label: "Organize", icon: <Plus size={17} /> },
 ];
 
@@ -112,20 +112,25 @@ export function TopNav() {
         )}
       </div>
 
-      <ConfirmDialog
-        open={confirmLogout}
-        title="Log out of TrailHunt?"
-        note="You'll need to sign in again to see your trips. Your data stays safe."
-        confirmLabel="Yes, log out"
-        onCancel={() => setConfirmLogout(false)}
-        onConfirm={() => {
-          setConfirmLogout(false);
-          // No navigate() here: on authed pages RequireAuth's render-time
-          // <Navigate to="/login"> takes over (and wins any race); on public
-          // pages staying put is fine. A manual navigate would fight it.
-          logout();
-        }}
-      />
+      {/* Portaled to <body>: the header's backdrop-filter creates a containing
+          block that would otherwise clip the fixed dialog into the 56px bar. */}
+      {createPortal(
+        <ConfirmDialog
+          open={confirmLogout}
+          title="Log out of TrailHunt?"
+          note="You'll need to sign in again to see your trips. Your data stays safe."
+          confirmLabel="Yes, log out"
+          onCancel={() => setConfirmLogout(false)}
+          onConfirm={() => {
+            setConfirmLogout(false);
+            // No navigate() here: on authed pages RequireAuth's render-time
+            // <Navigate to="/login"> takes over (and wins any race); on public
+            // pages staying put is fine. A manual navigate would fight it.
+            logout();
+          }}
+        />,
+        document.body,
+      )}
     </header>
   );
 }
@@ -149,14 +154,19 @@ export function Shell({ children, className = "" }: { children: React.ReactNode;
 export function AnonymousHint({ onDark = false }: { onDark?: boolean }) {
   const { user } = useAuth();
   if (user) return null;
-  /* onDark: rendered inside the landing hero whose night scene stays dark in
-     both themes — fixed light colors (same rule as the hero copy). */
+  /* onDark: rendered inside the landing hero — reads the hero scene vars so
+     it follows the theme (night scene in dark, day scene in light). */
   if (onDark) {
     return (
       <Link
         to="/login"
         className="press flex items-center gap-2 rounded-full border px-4 py-2 text-[13px] font-semibold hover:brightness-110"
-        style={{ borderColor: "rgb(255 255 255 / 0.35)", background: "rgb(255 255 255 / 0.12)", color: "#eef2f8", backdropFilter: "blur(6px)" }}
+        style={{
+          borderColor: "var(--hero-hint-border)",
+          background: "var(--hero-hint-bg)",
+          color: "var(--hero-hint-color)",
+          backdropFilter: "blur(6px)",
+        }}
       >
         <UserCircle size={16} /> Sign in to join trips
       </Link>

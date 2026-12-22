@@ -37,6 +37,34 @@
     color-scheme: dark;
     /* Sticky nav scrim — overridden to light frosted in [data-theme=light]. */
     --nav-bg: rgb(10 11 14 / 0.72);
+
+    /* Hero night scene — the landing hero reads these so the theme toggle
+       repaints it without a React re-render. */
+    --hero-sky: linear-gradient(180deg, rgb(5 6 9) 0%, rgb(9 12 20) 40%, rgb(14 20 34) 70%, rgb(5 6 9) 100%);
+    --hero-star-opacity: 1;
+    --hero-h1-color: #eef1f7;
+    --hero-h1-shadow: 0 4px 30px rgb(4 8 13 / 0.8);
+    --hero-gradient-text: linear-gradient(90deg, #f1f5f9, #cbd5e1, #7aa2f7, #f1f5f9);
+    --hero-sub-color: #b6bdcd;
+    --hero-badge-border: rgb(148 163 184 / 0.35);
+    --hero-badge-bg: rgb(148 163 184 / 0.08);
+    --hero-badge-color: #cbd5e1;
+    --hero-chip-bg: rgb(10 16 24 / 0.55);
+    --hero-chip-text: #8fa0b5;
+    --hero-chip-1: #7ee8dc;
+    --hero-chip-2: #9bd7f8;
+    --hero-chip-3: #c4e98a;
+    --hero-trail: rgb(203 213 225 / 0.9);
+    --hero-trail-glow: rgb(203 213 225 / 0.16);
+    --hero-ridge-far: rgb(13 148 136 / 0.22);
+    --hero-ridge-snow: rgb(238 241 247 / 0.28);
+    --hero-ridge-near: rgb(5 8 13 / 0.94);
+    --hero-moon: radial-gradient(circle at 35% 35%, #f8fafc, #dbe3ee 55%, #b6c3d4);
+    --hero-moon-halo: 0 0 70px 22px rgb(148 163 184 / 0.3);
+    --hero-foot-color: #7f879b;
+    --hero-hint-border: rgb(255 255 255 / 0.35);
+    --hero-hint-bg: rgb(255 255 255 / 0.12);
+    --hero-hint-color: #eef2f8;
   }
 
   /* Light theme: tokens overridden under data-theme (theme switcher). */
@@ -63,6 +91,34 @@
     --color-on-accent: #ffffff;
     /* Sticky nav: dark scrim in dark mode, light frosted in light mode. */
     --nav-bg: rgb(245 246 248 / 0.82);
+
+    /* Hero becomes a soft day scene: pale sky, no stars, a low sun instead
+       of the moon, ink text and light-glass chips. */
+    --hero-sky: linear-gradient(180deg, #f2f5fb 0%, #e9eef8 40%, #dde5f2 70%, #f2f5fb 100%);
+    --hero-star-opacity: 0;
+    --hero-h1-color: #141a26;
+    --hero-h1-shadow: none;
+    --hero-gradient-text: linear-gradient(90deg, #26314a, #46567a, #3b5fd9, #26314a);
+    --hero-sub-color: #4a5468;
+    --hero-badge-border: rgb(100 116 139 / 0.35);
+    --hero-badge-bg: rgb(255 255 255 / 0.55);
+    --hero-badge-color: #4a5468;
+    --hero-chip-bg: rgb(255 255 255 / 0.6);
+    --hero-chip-text: #5a6474;
+    --hero-chip-1: #0f8f83;
+    --hero-chip-2: #0369a1;
+    --hero-chip-3: #55830c;
+    --hero-trail: rgb(71 85 105 / 0.55);
+    --hero-trail-glow: rgb(71 85 105 / 0.12);
+    --hero-ridge-far: rgb(148 163 184 / 0.45);
+    --hero-ridge-snow: rgb(255 255 255 / 0.85);
+    --hero-ridge-near: rgb(198 206 221 / 0.98);
+    --hero-moon: radial-gradient(circle at 35% 35%, #fffdf4, #f7ecd0 55%, #e8d9ae);
+    --hero-moon-halo: 0 0 70px 22px rgb(245 222 160 / 0.55);
+    --hero-foot-color: #697080;
+    --hero-hint-border: rgb(100 116 139 / 0.4);
+    --hero-hint-bg: rgb(255 255 255 / 0.6);
+    --hero-hint-color: #3d4350;
   }
 
   :root[data-theme="light"] body::before {

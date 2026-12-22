@@ -185,14 +185,11 @@ function Hero({ trekCount }: { trekCount: number }) {
       className="rise relative overflow-hidden rounded-3xl border border-line"
       style={{ perspective: "900px" }}
     >
-      {/* Night sky gradient — neutral graphite night in both themes */}
+      {/* Sky gradient — night scene in dark theme, soft day scene in light */}
       <div
         aria-hidden="true"
         className="absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(180deg, rgb(5 6 9) 0%, rgb(9 12 20) 40%, rgb(14 20 34) 70%, rgb(5 6 9) 100%)",
-        }}
+        style={{ background: "var(--hero-sky)" }}
       />
 
       {/* Faint moonlit glows, drifting slowly */}
@@ -213,8 +210,8 @@ function Hero({ trekCount }: { trekCount: number }) {
         />
       </div>
 
-      {/* Stars, twinkling */}
-      <div aria-hidden="true" className="th-scene-layer absolute inset-0" style={layer(10)}>
+      {/* Stars, twinkling (hidden in the light day scene) */}
+      <div aria-hidden="true" className="th-scene-layer absolute inset-0" style={{ ...layer(10), opacity: "var(--hero-star-opacity)" }}>
         {[
           [8, 18], [16, 9], [24, 22], [31, 6], [41, 15], [52, 10], [63, 19], [71, 7],
           [78, 16], [86, 11], [93, 21], [12, 30], [48, 27], [68, 29], [88, 31], [27, 13],
@@ -243,8 +240,8 @@ function Hero({ trekCount }: { trekCount: number }) {
         <div
           className="size-full rounded-full"
           style={{
-            background: "radial-gradient(circle at 35% 35%, #f8fafc, #dbe3ee 55%, #b6c3d4)",
-            boxShadow: "0 0 70px 22px rgb(148 163 184 / 0.3)",
+            background: "var(--hero-moon)",
+            boxShadow: "var(--hero-moon-halo)",
           }}
         />
       </div>
@@ -259,7 +256,7 @@ function Hero({ trekCount }: { trekCount: number }) {
         <path
           d="M-20 210 C 140 190, 180 120, 290 140 S 420 200, 520 130 S 650 70, 760 84"
           fill="none"
-          stroke="rgb(203 213 225 / 0.9)"
+          stroke="var(--hero-trail)"
           strokeWidth="2.5"
           strokeLinecap="round"
           strokeDasharray="620"
@@ -268,7 +265,7 @@ function Hero({ trekCount }: { trekCount: number }) {
         <path
           d="M-20 210 C 140 190, 180 120, 290 140 S 420 200, 520 130 S 650 70, 760 84"
           fill="none"
-          stroke="rgb(203 213 225 / 0.16)"
+          stroke="var(--hero-trail-glow)"
           strokeWidth="7"
           strokeLinecap="round"
           strokeDasharray="620"
@@ -296,11 +293,11 @@ function Hero({ trekCount }: { trekCount: number }) {
         >
           <path
             d="M0 260 L70 180 L130 210 L210 120 L280 200 L350 90 L420 190 L500 130 L560 200 L650 100 L720 190 L800 150 L800 260 Z"
-            fill="rgb(13 148 136 / 0.22)"
+            fill="var(--hero-ridge-far)"
           />
-          <path d="M210 120 L224 138 L218 142 L196 134 Z" fill="rgb(238 241 247 / 0.28)" />
-          <path d="M350 90 L366 112 L357 117 L330 108 Z" fill="rgb(238 241 247 / 0.32)" />
-          <path d="M650 100 L664 120 L655 124 L634 116 Z" fill="rgb(238 241 247 / 0.25)" />
+          <path d="M210 120 L224 138 L218 142 L196 134 Z" fill="var(--hero-ridge-snow)" />
+          <path d="M350 90 L366 112 L357 117 L330 108 Z" fill="var(--hero-ridge-snow)" />
+          <path d="M650 100 L664 120 L655 124 L634 116 Z" fill="var(--hero-ridge-snow)" />
         </svg>
       </div>
 
@@ -313,7 +310,7 @@ function Hero({ trekCount }: { trekCount: number }) {
         >
           <path
             d="M0 200 L90 140 L170 170 L250 110 L330 180 L420 130 L500 185 L580 145 L660 180 L740 150 L800 200 L800 200 Z"
-            fill="rgb(5 8 13 / 0.94)"
+            fill="var(--hero-ridge-near)"
           />
         </svg>
       </div>
@@ -321,21 +318,26 @@ function Hero({ trekCount }: { trekCount: number }) {
       <div className="relative px-4 pt-12 pb-20 text-center sm:px-12 sm:pt-24 sm:pb-40">
         <p
           className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[10px] font-semibold tracking-[0.18em] uppercase sm:px-4 sm:text-xs sm:tracking-[0.22em]"
-          style={{ borderColor: "rgb(148 163 184 / 0.35)", background: "rgb(148 163 184 / 0.08)", color: "#cbd5e1" }}
+          style={{
+            borderColor: "var(--hero-badge-border)",
+            background: "var(--hero-badge-bg)",
+            color: "var(--hero-badge-color)",
+          }}
         >
           <Mountains size={14} weight="fill" /> TrailHunt
         </p>
-        {/* Hero copy uses fixed light colors: the scene stays dark in both themes. */}
+        {/* Hero copy reads the scene vars: light ink on the night scene,
+            dark ink on the day scene. */}
         <h1
           className="mx-auto mt-4 max-w-2xl text-[clamp(1.9rem,8.5vw,3.9rem)] leading-[1.08] font-bold tracking-tight sm:mt-5"
-          style={{ color: "#eef1f7", textShadow: "0 4px 30px rgb(4 8 13 / 0.8)" }}
+          style={{ color: "var(--hero-h1-color)", textShadow: "var(--hero-h1-shadow)" }}
         >
           The hunt starts
           <br />
           <span
             className="bg-clip-text text-transparent"
             style={{
-              backgroundImage: "linear-gradient(90deg, #f1f5f9, #cbd5e1, #7aa2f7, #f1f5f9)",
+              backgroundImage: "var(--hero-gradient-text)",
               backgroundSize: "220% 100%",
               animation: "th-aurora 9s ease-in-out infinite",
             }}
@@ -345,7 +347,7 @@ function Hero({ trekCount }: { trekCount: number }) {
         </h1>
         <p
           className="mx-auto mt-4 max-w-xl text-[13.5px] leading-relaxed sm:mt-5 sm:text-[15px]"
-          style={{ color: "#b6bdcd" }}
+          style={{ color: "var(--hero-sub-color)" }}
         >
           Hosts drop the plan, the packing list, the crew links — participants catch it, pack
           from it, and come back with expenses already split. Hunt your next adventure, or leave
@@ -367,40 +369,40 @@ function Hero({ trekCount }: { trekCount: number }) {
             style={{
               ...layer(40),
               borderColor: "rgb(122 162 247 / 0.3)",
-              background: "rgb(10 16 24 / 0.55)",
+              background: "var(--hero-chip-bg)",
               animation: "th-float 7s ease-in-out infinite",
             }}
           >
-            <p className="tabular text-xl font-bold text-[#7ee8dc]">{trekCount || "—"}</p>
-            <p className="text-[11px] font-semibold tracking-wide text-[#8fa0b5] uppercase">trips live now</p>
+            <p className="tabular text-xl font-bold text-[var(--hero-chip-1)]">{trekCount || "—"}</p>
+            <p className="text-[11px] font-semibold tracking-wide text-[var(--hero-chip-text)] uppercase">trips live now</p>
           </div>
           <div
             className="th-scene-layer absolute top-[48%] right-[7%] rounded-2xl border px-4 py-3 text-left backdrop-blur-xl"
             style={{
               ...layer(54),
               borderColor: "rgb(56 189 248 / 0.22)",
-              background: "rgb(10 16 24 / 0.55)",
+              background: "var(--hero-chip-bg)",
               animation: "th-float 8.5s ease-in-out 0.8s infinite",
             }}
           >
-            <p className="tabular text-xl font-bold text-[#9bd7f8]">₹ split</p>
-            <p className="text-[11px] font-semibold tracking-wide text-[#8fa0b5] uppercase">expenses, sorted</p>
+            <p className="tabular text-xl font-bold text-[var(--hero-chip-2)]">₹ split</p>
+            <p className="text-[11px] font-semibold tracking-wide text-[var(--hero-chip-text)] uppercase">expenses, sorted</p>
           </div>
           <div
             className="th-scene-layer absolute bottom-[30%] left-[12%] rounded-2xl border px-4 py-3 text-left backdrop-blur-xl"
             style={{
               ...layer(32),
               borderColor: "rgb(163 230 99 / 0.18)",
-              background: "rgb(10 16 24 / 0.55)",
+              background: "var(--hero-chip-bg)",
               animation: "th-float 9.5s ease-in-out 1.6s infinite",
             }}
           >
-            <p className="text-xl font-bold text-[#c4e98a]">⚡ polls · chat</p>
-            <p className="text-[11px] font-semibold tracking-wide text-[#8fa0b5] uppercase">crew decisions</p>
+            <p className="text-xl font-bold text-[var(--hero-chip-3)]">⚡ polls · chat</p>
+            <p className="text-[11px] font-semibold tracking-wide text-[var(--hero-chip-text)] uppercase">crew decisions</p>
           </div>
         </div>
 
-        <p className="mt-10 text-xs tracking-wide" style={{ color: "#7f879b" }}>
+        <p className="mt-10 text-xs tracking-wide" style={{ color: "var(--hero-foot-color)" }}>
           {trekCount > 0
             ? `${trekCount} ${trekCount === 1 ? "trip" : "trips"} listed right now — public ones here, more behind join links.`
             : "No trips listed yet — be the first to organize one."}

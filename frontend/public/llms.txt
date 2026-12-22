@@ -18,7 +18,10 @@
   (equal, subset, weighted or exact) with settle-up suggestions.
 - Joining: public trips accept **join requests** the host approves; join
   links add instantly. Joiners can optionally share fitness/medical profile
-  details with the host (off by default).
+  details with the host (off by default). Participants can also leave a
+  trip at any time; the host is notified.
+- Trips can pin an exact **map location** — the public trip page shows an
+  OpenStreetMap mini-map plus a Google Maps link.
 
 ## Who it's for
 

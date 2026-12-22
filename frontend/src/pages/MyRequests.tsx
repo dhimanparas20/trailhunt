@@ -1,6 +1,6 @@
 /**
  * My requests: every join request the user ever sent, with live status.
- * Reached from the main navbar — the badge shows open (pending/waitlisted).
+ * Lives inside the Dashboard ("Requests" tab); /requests redirects there.
  * Open rows carry a Withdraw action (ConfirmDialog → POST /join-requests/).
  */
 
@@ -24,7 +24,7 @@ const STATUS_META: Record<string, { label: string; tone: string; icon: React.Rea
   WITHDRAWN: { label: "Withdrawn", tone: "text-muted bg-glass-2", icon: <XCircle size={12} /> },
 };
 
-export function MyRequests() {
+export function MyRequests({ embedded = false }: { embedded?: boolean }) {
   const { user } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -98,12 +98,14 @@ export function MyRequests() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight text-ink">My requests</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Every trip you asked to join — click a card to open the trip page, or withdraw while you wait.
-        </p>
-      </header>
+      {embedded ? null : (
+        <header>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">My requests</h1>
+          <p className="mt-1 text-sm text-ink-2">
+            Every trip you asked to join — click a card to open the trip page, or withdraw while you wait.
+          </p>
+        </header>
+      )}
 
       {open.length > 0 ? (
         <section>

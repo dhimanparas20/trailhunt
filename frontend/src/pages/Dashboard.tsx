@@ -1,12 +1,13 @@
-/** Dashboard: my trips — hosted in one section, joined in another. */
+/** Dashboard: my trips (hosted + joined) with a Requests tab for join requests. */
 
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { Compass, Plus, Users } from "@phosphor-icons/react";
+import { Clock, Compass, Plus, Users } from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 
 import * as api from "../api/auth";
 import { formatDateRange } from "../lib/format";
+import { MyRequests } from "./MyRequests";
 import { Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton } from "../components/ui";
 
 function MembershipCard({ row }: { row: api.MyTrek }) {
@@ -45,16 +46,19 @@ function TripGrid({ rows }: { rows: api.MyTrek[] }) {
 
 export function Dashboard() {
   const [params] = useSearchParams();
+  // Two views: my trips (default) + the join-requests panel (/dashboard?view=requests).
+  const view = params.get("view") === "requests" ? "requests" : "trips";
   const state = params.get("state") ?? "upcoming";
 
   const upcoming = useQuery({
     queryKey: ["my-treks", "upcoming"],
     queryFn: () => api.listMyTrekMemberships({ state: "upcoming" }),
+    enabled: view === "trips",
   });
   const past = useQuery({
     queryKey: ["my-treks", "past"],
     queryFn: () => api.listMyTrekMemberships({ state: "past" }),
-    enabled: state === "past",
+    enabled: view === "trips" && state === "past",
   });
 
   const active = state === "past" ? past : upcoming;
@@ -66,16 +70,48 @@ export function Dashboard() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">My trips</h1>
-          <p className="mt-1 text-sm text-ink-2">Trips you're hosting and trips you've joined, clearly separated.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">
+            {view === "requests" ? "My requests" : "My trips"}
+          </h1>
+          <p className="mt-1 text-sm text-ink-2">
+            {view === "requests"
+              ? "Every trip you asked to join — withdraw while you wait."
+              : "Trips you're hosting and trips you've joined, clearly separated."}
+          </p>
         </div>
-        <Link to="/organize/new">
-          <Button variant="primary">
-            <Plus size={16} /> Start a trip
-          </Button>
-        </Link>
+        {view === "trips" ? (
+          <Link to="/organize/new">
+            <Button variant="primary">
+              <Plus size={16} /> Start a trip
+            </Button>
+          </Link>
+        ) : null}
       </header>
 
+      {/* View tabs: trips | requests */}
+      <div className="flex gap-2">
+        {[
+          { key: "trips", label: "My trips", icon: <Compass size={15} />, href: "/dashboard" },
+          { key: "requests", label: "Requests", icon: <Clock size={15} />, href: "/dashboard?view=requests" },
+        ].map((tab) => (
+          <Link
+            key={tab.key}
+            to={tab.href}
+            className={`press flex items-center gap-1.5 rounded-full border px-4 py-2 text-[13px] font-semibold ${
+              view === tab.key
+                ? "border-accent/40 bg-accent/15 text-accent"
+                : "border-line bg-glass-2 text-ink-2 hover:text-ink"
+            }`}
+          >
+            {tab.icon} {tab.label}
+          </Link>
+        ))}
+      </div>
+
+      {view === "requests" ? (
+        <MyRequests embedded />
+      ) : (
+        <>
       <div className="flex gap-2">
         {[
           { key: "upcoming", label: "Upcoming" },
@@ -132,6 +168,8 @@ export function Dashboard() {
               <TripGrid rows={joined} />
             </section>
           ) : null}
+        </>
+      )}
         </>
       )}
     </div>

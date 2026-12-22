@@ -11,6 +11,7 @@ Disallow: /trek/
 Disallow: /dashboard
 Disallow: /organize
 Disallow: /profile
+Disallow: /requests
 Disallow: /join/
 
 # AI answer engines (GEO) — welcome on public pages.
