@@ -135,6 +135,13 @@ in DEBUG (loud warning); production refuses to start without them.
     patched into `admin.site.get_urls`). Also: template edits on the bind mount may
     not refresh a running gunicorn worker — `docker compose restart be` after
     dashboard template changes.
+16. **WSL clock drift**: if fresh logins bounce straight back to 401 or e2e runs
+    flake, compare `date` on Windows with `wsl -e date`. When the WSL clock jumps,
+    new JWTs look issued in the future and are rejected. `dmesg` shows
+    "Time jumped backwards". It is the machine, not the code.
+17. **Admin dashboards have a fixed query budget** (`core/tests.py`
+    `AdminDashboardTests`): add a tile to the existing per-table aggregate in
+    `core/analytics.py`, not as its own `.count()`.
 
 ## Roadmap / later
 

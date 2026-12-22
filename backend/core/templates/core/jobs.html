@@ -155,7 +155,10 @@ document.querySelectorAll("form.inline[action*='admin/tasks/action']").forEach(f
   });
 });
 
+let fetching = false;
 async function fetchSnapshot() {
+  if (fetching) return; // never stack polls behind a slow response
+  fetching = true;
   const dot = document.getElementById("live-dot");
   dot.classList.add("stale");
   try {
@@ -166,6 +169,8 @@ async function fetchSnapshot() {
   } catch (err) {
     document.getElementById("banner-area").innerHTML =
       `<div class="banner err">Live update failed: ${esc(String(err)).slice(0, 160)}</div>`;
+  } finally {
+    fetching = false;
   }
 }
 
@@ -273,8 +278,10 @@ function setLive(on) {
   btnLive.classList.toggle("on", on);
   document.getElementById("live-dot").classList.toggle("off", !on);
   if (timer) clearInterval(timer);
-  if (on) timer = setInterval(fetchSnapshot, 5000);
+  if (on) timer = setInterval(() => { if (!document.hidden) fetchSnapshot(); }, 5000);
 }
+// Background tabs do not poll; catch up as soon as the tab is visible again.
+document.addEventListener("visibilitychange", () => { if (live && !document.hidden) fetchSnapshot(); });
 btnLive.addEventListener("click", () => setLive(!live));
 document.getElementById("btn-refresh").addEventListener("click", fetchSnapshot);
 

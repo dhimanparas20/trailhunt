@@ -8,11 +8,11 @@ for superusers (BACKEND.md: no secrets for non-privileged staff).
 """
 
 import logging
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.contrib import admin
 from django.contrib.admin.views.decorators import staff_member_required
-from django.db.models import Avg, Count, Q, Sum
+from django.db.models import Avg, Count, F, Q, Sum
 from django.db.models.functions import TruncDate
 from django.shortcuts import render
 from django.urls import path
@@ -22,16 +22,26 @@ logger = logging.getLogger(__name__)
 
 _Patched = False
 RANGE_CHOICES = (7, 14, 30, 90)
+# What the tables show. Skipping the rest avoids decrypting phone numbers,
+# emergency contacts and the like just to print a name.
+USER_FIELDS = ("email", "first_name", "last_name", "date_joined", "profile__display_name")
+
+
+def _range_start(days: int) -> datetime:
+    """Local midnight opening an N-day window that includes today."""
+    first_day = timezone.localdate() - timedelta(days=days - 1)
+    return timezone.make_aware(datetime.combine(first_day, time.min))
 
 
 def _daily_counts(queryset, days: int, field: str = "created_at") -> list[dict]:
     """(day, count) rows for the last N days, zero-filled."""
-    since = (timezone.now() - timedelta(days=days - 1)).date()
+    # A plain datetime bound (not ``__date``) skips a timezone cast per row.
     counted = dict(
-        queryset.filter(**{f"{field}__date__gte": since})
+        queryset.filter(**{f"{field}__gte": _range_start(days)})
         .annotate(day=TruncDate(field))
-        .values_list("day")
+        .values("day")
         .annotate(total=Count("id"))
+        .order_by()
         .values_list("day", "total")
     )
     today = timezone.localdate()
@@ -39,6 +49,31 @@ def _daily_counts(queryset, days: int, field: str = "created_at") -> list[dict]:
         {"day": today - timedelta(days=offset), "count": counted.get(today - timedelta(days=offset), 0)}
         for offset in range(days - 1, -1, -1)
     ]
+
+
+def _top_hosts(limit: int = 5) -> list:
+    """Hosts with the most people across their treks.
+
+    Walks hosted memberships only. Joining every user to every co-member
+    grows with the square of the trek sizes.
+    """
+    from treks.models import TrekMember
+    from users.models import User
+
+    rows = list(
+        TrekMember.objects.filter(role=TrekMember.Role.HOST)
+        .values("user_id")
+        .annotate(treks_hosted=Count("trek_id", distinct=True), members_hosted=Count("trek__members"))
+        .order_by("-members_hosted", "user_id")[:limit]
+    )
+    users = User.objects.select_related("profile").only(*USER_FIELDS).in_bulk([row["user_id"] for row in rows])
+    hosts = []
+    for row in rows:
+        host = users[row["user_id"]]
+        host.treks_hosted = row["treks_hosted"]
+        host.members_hosted = row["members_hosted"]
+        hosts.append(host)
+    return hosts
 
 
 def _chart_max(rows: list[dict]) -> int:
@@ -63,44 +98,69 @@ def analytics_view(request):
         days = 14
     if days not in RANGE_CHOICES:
         days = 14
-    range_start = timezone.now() - timedelta(days=days - 1)
+    range_start = _range_start(days)
+    day_ago = timezone.now() - timedelta(hours=24)
 
     trek_status_counts = dict(
         Trek.objects.values_list("status").annotate(total=Count("id")).values_list("status", "total")
     )
-    expense_volume = Expense.objects.aggregate(total=Sum("amount"))["total"] or 0
-    expense_volume_range = (
-        Expense.objects.filter(created_at__gte=range_start).aggregate(total=Sum("amount"))["total"] or 0
+    # One scan per table: every tile over the same model shares an aggregate.
+    users = User.objects.aggregate(
+        total=Count("id"),
+        new=Count("id", filter=Q(date_joined__gte=range_start)),
+        active=Count("id", filter=Q(is_active=True)),
+    )
+    trips = Trek.objects.aggregate(
+        total=Count("id"),
+        new=Count("id", filter=Q(created_at__gte=range_start)),
+        listed=Count("id", filter=Q(is_listed=True)),
+    )
+    memberships = TrekMember.objects.aggregate(
+        total=Count("id"),
+        hosts=Count("user_id", filter=Q(role=TrekMember.Role.HOST), distinct=True),
+    )
+    money = Expense.objects.aggregate(
+        total=Count("id"),
+        volume=Sum("amount"),
+        volume_range=Sum("amount", filter=Q(created_at__gte=range_start)),
+    )
+    join_requests = JoinRequest.objects.aggregate(
+        pending=Count("id", filter=Q(status=JoinRequest.Status.PENDING)),
+        waitlisted=Count("id", filter=Q(status=JoinRequest.Status.WAITLISTED)),
     )
     pending_requests = (
         JoinRequest.objects.filter(status=JoinRequest.Status.PENDING)
-        .select_related("trek", "user")
+        .select_related("trek", "user__profile")
+        .only(
+            "message", "created_at", "trek__title",
+            "user__email", "user__first_name", "user__last_name", "user__profile__display_name",
+        )
         .order_by("-created_at")[:8]
     )
-    recent_users = User.objects.order_by("-date_joined").prefetch_related("profile")[:10]
+    recent_users = User.objects.select_related("profile").only(*USER_FIELDS).order_by("-date_joined")[:10]
     largest_treks = (
-        Trek.objects.annotate(member_total=Count("members")).order_by("-member_total")[:5]
+        Trek.objects.annotate(member_total=Count("members"))
+        .only("title", "status", "start_date")
+        .order_by("-member_total", F("start_date").desc(nulls_last=True), "-pk")[:5]
     )
-    top_hosts = (
-        User.objects.annotate(
-            treks_hosted=Count("trek_memberships", filter=Q(trek_memberships__role=TrekMember.Role.HOST), distinct=True),
-            members_hosted=Count(
-                "trek_memberships__trek__members", filter=Q(trek_memberships__role=TrekMember.Role.HOST), distinct=True
-            ),
-        )
-        .filter(treks_hosted__gt=0)
-        .order_by("-members_hosted")[:5]
-    )
+    top_hosts = _top_hosts()
     signup_rows = _daily_counts(User.objects, days, "date_joined")
     trek_rows = _daily_counts(Trek.objects, days)
 
     review_stats = HostReview.objects.aggregate(total=Count("id"), avg=Avg("rating"))
-    notified = dict(
-        Notification.objects.values_list("status").annotate(total=Count("id")).values_list("status", "total")
-    )
-    notified_sent = notified.get(Notification.Status.SENT, 0)
-    notified_attempted = notified_sent + notified.get(Notification.Status.FAILED, 0)
-    day_ago = timezone.now() - timedelta(hours=24)
+    notified = {
+        row["status"]: row
+        for row in Notification.objects.order_by()
+        .values("status")
+        .annotate(total=Count("id"), last_24h=Count("id", filter=Q(created_at__gte=day_ago)))
+    }
+
+    def notified_total(status) -> int:
+        return notified.get(status, {}).get("total", 0)
+
+    notified_sent = notified_total(Notification.Status.SENT)
+    notified_failed = notified_total(Notification.Status.FAILED)
+    notified_attempted = notified_sent + notified_failed
 
     from core.models import Feedback
 
@@ -109,18 +169,18 @@ def analytics_view(request):
 
     stats = {
         "community": [
-            {"label": "Users", "value": User.objects.count()},
-            {"label": f"New users ({days}d)", "value": User.objects.filter(date_joined__gte=range_start).count()},
-            {"label": "Active users", "value": User.objects.filter(is_active=True).count()},
-            {"label": "Hosts", "value": TrekMember.objects.filter(role=TrekMember.Role.HOST).values("user").distinct().count()},
+            {"label": "Users", "value": users["total"]},
+            {"label": f"New users ({days}d)", "value": users["new"]},
+            {"label": "Active users", "value": users["active"]},
+            {"label": "Hosts", "value": memberships["hosts"]},
             {"label": "Push-enabled users", "value": PushSubscription.objects.values("user").distinct().count()},
         ],
         "trips": [
-            {"label": "Trips", "value": Trek.objects.count()},
-            {"label": f"New trips ({days}d)", "value": Trek.objects.filter(created_at__gte=range_start).count()},
-            {"label": "Listed", "value": Trek.objects.filter(is_listed=True).count()},
-            {"label": "Members", "value": TrekMember.objects.count()},
-            {"label": "Avg members / trip", "value": round(TrekMember.objects.count() / max(Trek.objects.count(), 1), 1)},
+            {"label": "Trips", "value": trips["total"]},
+            {"label": f"New trips ({days}d)", "value": trips["new"]},
+            {"label": "Listed", "value": trips["listed"]},
+            {"label": "Members", "value": memberships["total"]},
+            {"label": "Avg members / trip", "value": round(memberships["total"] / max(trips["total"], 1), 1)},
         ],
         "engagement": [
             {"label": "Questions", "value": Question.objects.count()},
@@ -133,17 +193,15 @@ def analytics_view(request):
             {"label": "Avg rating", "value": round(review_stats["avg"], 1) if review_stats["avg"] else None},
         ],
         "money": [
-            {"label": "Expenses logged", "value": Expense.objects.count()},
-            {"label": f"Volume ({days}d) ₹", "value": expense_volume_range},
-            {"label": "Volume total ₹", "value": expense_volume},
+            {"label": "Expenses logged", "value": money["total"]},
+            {"label": f"Volume ({days}d) ₹", "value": money["volume_range"] or 0},
+            {"label": "Volume total ₹", "value": money["volume"] or 0},
         ],
         "delivery": [
             {"label": "Pushes sent", "value": notified_sent},
-            {"label": "Sent (24h)", "value": Notification.objects.filter(
-                status=Notification.Status.SENT, created_at__gte=day_ago
-            ).count()},
-            {"label": "Failed", "value": notified.get(Notification.Status.FAILED, 0)},
-            {"label": "Waiting (DB)", "value": notified.get(Notification.Status.PENDING, 0)},
+            {"label": "Sent (24h)", "value": notified.get(Notification.Status.SENT, {}).get("last_24h", 0)},
+            {"label": "Failed", "value": notified_failed},
+            {"label": "Waiting (DB)", "value": notified_total(Notification.Status.PENDING)},
             {"label": "Items packed", "value": ItemCompletion.objects.filter(checked=True).count()},
         ],
     }
@@ -173,13 +231,13 @@ def analytics_view(request):
         "largest_treks": largest_treks,
         "top_hosts": top_hosts,
         "pending_requests": pending_requests,
-        "pending_requests_total": JoinRequest.objects.filter(status=JoinRequest.Status.PENDING).count(),
-        "waitlisted_total": JoinRequest.objects.filter(status=JoinRequest.Status.WAITLISTED).count(),
+        "pending_requests_total": join_requests["pending"],
+        "waitlisted_total": join_requests["waitlisted"],
         "notifications": {
             "sent": notified_sent,
-            "failed": notified.get(Notification.Status.FAILED, 0),
-            "pending": notified.get(Notification.Status.PENDING, 0),
-            "skipped": notified.get(Notification.Status.SKIPPED, 0),
+            "failed": notified_failed,
+            "pending": notified_total(Notification.Status.PENDING),
+            "skipped": notified_total(Notification.Status.SKIPPED),
             "success_rate": round(100 * notified_sent / notified_attempted) if notified_attempted else None,
         },
         "unread_feedback": unread_feedback,

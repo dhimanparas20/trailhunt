@@ -33,24 +33,30 @@ def _notification_stats() -> dict:
     """Delivery ledger counters + 24h throughput."""
     from datetime import timedelta
 
-    from django.db.models import Count
+    from django.db.models import Count, Q
 
     from notifications.models import Notification
 
     day_ago = timezone.now() - timedelta(hours=24)
-    by_status = dict(
-        Notification.objects.values_list("status").annotate(total=Count("id")).values_list("status", "total")
-    )
-    sent_24h = Notification.objects.filter(
-        status=Notification.Status.SENT, created_at__gte=day_ago
-    ).count()
+    # The dashboard polls this: one scan covers the totals and the 24h count.
+    counts = {
+        row["status"]: row
+        for row in Notification.objects.order_by()
+        .values("status")
+        .annotate(total=Count("id"), last_24h=Count("id", filter=Q(created_at__gte=day_ago)))
+    }
+    by_status = {status: row["total"] for status, row in counts.items()}
+    sent_24h = counts.get(Notification.Status.SENT, {}).get("last_24h", 0)
     attempted = by_status.get(Notification.Status.SENT, 0) + by_status.get(
         Notification.Status.FAILED, 0
     )
     # Avg enqueue→sent latency over the last 200 delivered rows (Python-side:
     # Avg() on datetime differences isn't portable across backends).
-    finished = list(Notification.objects.exclude(sent_at=None).order_by("-sent_at")[:200])
-    total_seconds = sum((row.sent_at - row.created_at).total_seconds() for row in finished)
+    # Newest by primary key, so no sort over an unindexed ``sent_at``.
+    finished = list(
+        Notification.objects.exclude(sent_at=None).order_by("-pk").values_list("created_at", "sent_at")[:200]
+    )
+    total_seconds = sum((sent_at - created_at).total_seconds() for created_at, sent_at in finished)
     return {
         "by_status": by_status,
         "pending": by_status.get(Notification.Status.PENDING, 0),
@@ -68,8 +74,12 @@ def _ledger_rows(limit: int = 25) -> list[dict]:
     from notifications.models import Notification
 
     rows = (
-        Notification.objects.select_related("user")
-        .order_by("-created_at")[:limit]
+        Notification.objects.select_related("user__profile")
+        .only(
+            "event", "title", "status", "attempts", "delivered", "last_error", "task_id", "created_at", "sent_at",
+            "user__email", "user__first_name", "user__last_name", "user__profile__display_name",
+        )
+        .order_by("-pk")[:limit]
     )
     return [
         {

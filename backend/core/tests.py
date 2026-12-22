@@ -2,7 +2,10 @@
 
 from unittest import mock
 
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 from rest_framework.test import APIRequestFactory
 
 from core.throttling import RedisScopedRateThrottle, parse_rate
@@ -152,3 +155,56 @@ class ApiLoggerMaskingTests(APITestBase):
         stored = str(mask_sensitive_data(payload))
         for secret in ("a@b.c", "98100", "nuts", "private"):
             self.assertNotIn(secret, stored)
+
+
+class AdminDashboardTests(APITestBase):
+    """The super admin pages keep a fixed query budget as data grows."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.is_staff = self.host.is_superuser = True
+        self.host.save(update_fields=["is_staff", "is_superuser"])
+        self.client.force_login(self.host)
+
+    def _notify(self, count: int, **kwargs):
+        from notifications.models import Notification
+
+        for index in range(count):
+            Notification.objects.create(user=self.participant, event="poll", title=f"N{index}", **kwargs)
+
+    def _query_count(self, url: str) -> int:
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        return len(queries)
+
+    def test_jobs_snapshot_counts_and_query_budget(self):
+        from notifications.models import Notification
+
+        self._notify(3, status=Notification.Status.SENT, sent_at=timezone.now())
+        self._notify(1, status=Notification.Status.FAILED)
+        stats = self.client.get("/admin/tasks/?json=1").json()["notifications"]
+        self.assertEqual((stats["sent"], stats["failed"], stats["sent_24h"]), (3, 1, 3))
+        self.assertEqual(stats["success_rate"], 75)
+
+        before = self._query_count("/admin/tasks/?json=1")
+        self._notify(10)
+        self.assertEqual(self._query_count("/admin/tasks/?json=1"), before)
+
+    def test_analytics_top_hosts_and_query_budget(self):
+        from core.analytics import _top_hosts
+        from treks.models import Trek, TrekMember
+
+        before = self._query_count("/admin/analytics/")
+        baseline = {host.pk: (host.treks_hosted, host.members_hosted) for host in _top_hosts()}
+        for index in range(3):
+            trek = Trek.objects.create(
+                created_by=self.host, title=f"T{index}", slug=f"budget-{index}", join_code=f"BUDGET{index}"
+            )
+            TrekMember.objects.create(trek=trek, user=self.host, role=TrekMember.Role.HOST)
+            TrekMember.objects.create(trek=trek, user=self.participant, role=TrekMember.Role.PARTICIPANT)
+        self.assertEqual(self._query_count("/admin/analytics/"), before)
+
+        treks, people = baseline.get(self.host.pk, (0, 0))
+        host = next(host for host in _top_hosts() if host.pk == self.host.pk)
+        self.assertEqual((host.treks_hosted, host.members_hosted), (treks + 3, people + 6))
