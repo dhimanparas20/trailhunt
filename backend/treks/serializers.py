@@ -102,6 +102,7 @@ class TrekPublicSerializer(serializers.ModelSerializer):
             "status",
             "cost_estimate",
             "currency",
+            "map_location",
             "cover_image_url",
             "host_id",
             "host_name",
@@ -349,8 +350,24 @@ class TrekWriteSerializer(serializers.ModelSerializer):
             "cost_estimate",
             "currency",
             "cost_includes",
+            "map_location",
             "cover_image",
         )
+
+    def validate_map_location(self, value: str) -> str:
+        """Accept "" or a "lat,lng" pair; normalize to 6 decimal places."""
+        value = (value or "").strip()
+        if not value:
+            return ""
+        import re
+
+        if not re.fullmatch(r"-?\d{1,2}\.?\d*,-?\d{1,3}\.?\d*", value):
+            raise serializers.ValidationError('Map pin must be "lat,lng" (e.g. "30.7333,78.4167").')
+        lat_s, lng_s = value.split(",", 1)
+        lat, lng = float(lat_s), float(lng_s)
+        if not -90 <= lat <= 90 or not -180 <= lng <= 180:
+            raise serializers.ValidationError("Map pin is out of range.")
+        return f"{lat:.6f},{lng:.6f}"
 
     def validate_cost_includes(self, value) -> list[str]:
         if not isinstance(value, list):

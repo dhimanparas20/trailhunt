@@ -108,6 +108,10 @@ class Trek(models.Model):
     # (["travel", "stay", "food"]…), edited from the trip form.
     cost_includes = models.JSONField(default=list, blank=True)
     cover_image = models.ImageField(upload_to="treks/covers/", blank=True, null=True)
+    # Map pin for the destination (host picks it on the trip form's map).
+    # Stored as a text "lat,lng" string: precise enough for pin drops and
+    # cheap to render (no geospatial queries on this pair).
+    map_location = models.CharField(max_length=40, blank=True, default="")
     # Host analytics (fire-and-forget counters).
     view_count = models.PositiveIntegerField(default=0, db_index=True)
     share_count = models.PositiveIntegerField(default=0)

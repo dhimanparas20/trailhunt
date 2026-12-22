@@ -129,15 +129,28 @@ export function Shell({ children, className = "" }: { children: React.ReactNode;
   );
 }
 
-export function AnonymousHint() {
+export function AnonymousHint({ onDark = false }: { onDark?: boolean }) {
   const { user } = useAuth();
   if (user) return null;
+  /* onDark: rendered inside the landing hero whose night scene stays dark in
+     both themes — fixed light colors (same rule as the hero copy). */
+  if (onDark) {
+    return (
+      <Link
+        to="/login"
+        className="press flex items-center gap-2 rounded-full border px-4 py-2 text-[13px] font-semibold hover:brightness-110"
+        style={{ borderColor: "rgb(255 255 255 / 0.35)", background: "rgb(255 255 255 / 0.12)", color: "#eef2f8", backdropFilter: "blur(6px)" }}
+      >
+        <UserCircle size={16} /> Sign in to join trips
+      </Link>
+    );
+  }
   return (
     <Link
       to="/login"
-      className="press flex items-center gap-2 rounded-full border border-line bg-glass-2 px-4 py-2 text-[13px] font-semibold text-ink-2 hover:text-ink"
+      className="press neu-raised flex items-center gap-2 rounded-full border border-line-strong bg-glass-2 px-4 py-2 text-[13px] font-semibold text-ink hover:border-accent/40 hover:text-ink"
     >
-      <UserCircle size={16} /> Sign in to join trips
+      <UserCircle size={16} className="text-accent" /> Sign in to join trips
     </Link>
   );
 }

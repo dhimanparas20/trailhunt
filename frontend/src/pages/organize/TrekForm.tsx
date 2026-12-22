@@ -11,6 +11,7 @@ import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
 import { TRIP_TYPES } from "../../lib/format";
 import { Button, GlassCard, Input, Select, Textarea } from "../../components/ui";
+import { MapLocationPicker } from "../../components/MapLocationPicker";
 
 const EMPTY = {
   title: "",
@@ -18,6 +19,7 @@ const EMPTY = {
   location: "",
   state: "",
   meeting_point: "",
+  map_location: "",
   start_date: "",
   end_date: "",
   kind: "TRIP" as "TRIP" | "TREK",
@@ -55,6 +57,7 @@ export function TrekForm() {
       location: trek.location,
       state: trek.state ?? "",
       meeting_point: trek.meeting_point,
+      map_location: (trek as { map_location?: string }).map_location ?? "",
       start_date: trek.start_date ?? "",
       end_date: trek.end_date ?? "",
       kind: trek.kind,
@@ -82,6 +85,7 @@ export function TrekForm() {
         location: form.location.trim(),
         state: form.state,
         meeting_point: form.meeting_point.trim(),
+        map_location: form.map_location,
         start_date: form.start_date || null,
         end_date: form.end_date || null,
         kind: form.kind,
@@ -258,6 +262,9 @@ export function TrekForm() {
             hint="Shown as ₹ on the trip page — Indian platform, rupees only."
           />
         </div>
+
+        {/* Destination pin on a real map (search + click-to-pin) */}
+        <MapLocationPicker value={form.map_location} onChange={(next) => setForm((current) => ({ ...current, map_location: next }))} />
 
         {/* Cost includes editor */}
         <div>

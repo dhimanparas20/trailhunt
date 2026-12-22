@@ -190,6 +190,16 @@ export function TrekPreview() {
           <span className="flex items-center gap-1.5">
             <MapPin size={15} className="text-muted" /> {trek.location || "Location TBD"}
           </span>
+          {trek.map_location ? (
+            <a
+              href={`https://www.google.com/maps?q=${trek.map_location}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="press flex items-center gap-1.5 rounded-full border border-line bg-glass-2 px-3 py-1 text-xs font-semibold text-accent hover:border-accent/40"
+            >
+              <MapPin size={12} /> View on map
+            </a>
+          ) : null}
           <span className="flex items-center gap-1.5">
             <CalendarDots size={15} className="text-muted" /> {formatDateRange(trek.start_date, trek.end_date)}
           </span>

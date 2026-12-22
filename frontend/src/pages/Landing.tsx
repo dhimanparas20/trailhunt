@@ -318,16 +318,16 @@ function Hero({ trekCount }: { trekCount: number }) {
         </svg>
       </div>
 
-      <div className="relative px-6 pt-16 pb-32 text-center sm:px-12 sm:pt-24 sm:pb-40">
+      <div className="relative px-4 pt-12 pb-20 text-center sm:px-12 sm:pt-24 sm:pb-40">
         <p
-          className="inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold tracking-[0.22em] uppercase"
+          className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[10px] font-semibold tracking-[0.18em] uppercase sm:px-4 sm:text-xs sm:tracking-[0.22em]"
           style={{ borderColor: "rgb(148 163 184 / 0.35)", background: "rgb(148 163 184 / 0.08)", color: "#cbd5e1" }}
         >
           <Mountains size={14} weight="fill" /> TrailHunt
         </p>
         {/* Hero copy uses fixed light colors: the scene stays dark in both themes. */}
         <h1
-          className="mx-auto mt-5 max-w-2xl text-[clamp(2.2rem,6.5vw,3.9rem)] leading-[1.06] font-bold tracking-tight"
+          className="mx-auto mt-4 max-w-2xl text-[clamp(1.9rem,8.5vw,3.9rem)] leading-[1.08] font-bold tracking-tight sm:mt-5"
           style={{ color: "#eef1f7", textShadow: "0 4px 30px rgb(4 8 13 / 0.8)" }}
         >
           The hunt starts
@@ -343,18 +343,21 @@ function Hero({ trekCount }: { trekCount: number }) {
             long before the trail.
           </span>
         </h1>
-        <p className="mx-auto mt-5 max-w-xl text-[15px] leading-relaxed" style={{ color: "#b6bdcd" }}>
+        <p
+          className="mx-auto mt-4 max-w-xl text-[13.5px] leading-relaxed sm:mt-5 sm:text-[15px]"
+          style={{ color: "#b6bdcd" }}
+        >
           Hosts drop the plan, the packing list, the crew links — participants catch it, pack
           from it, and come back with expenses already split. Hunt your next adventure, or leave
           one for the next crew.
         </p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:mt-8 sm:flex-row sm:flex-wrap">
           <Link to="/treks">
             <Button variant="primary">
               Hunt a trip <ArrowRight size={16} />
             </Button>
           </Link>
-          <AnonymousHint />
+          <AnonymousHint onDark />
         </div>
 
         {/* Floating glass stat chips — 3D-flavoured depth over the scene */}

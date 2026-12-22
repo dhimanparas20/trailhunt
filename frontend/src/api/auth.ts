@@ -108,6 +108,8 @@ export interface TrekPublic {
   status: "DRAFT" | "PLANNING" | "CONFIRMED" | "ONGOING" | "COMPLETED" | "CANCELLED";
   cost_estimate: string | null;
   currency: string;
+  /** "lat,lng" destination pin set by the host on the trip form's map. */
+  map_location: string;
   cover_image_url: string | null;
   host_id: number;
   host_name: string;
