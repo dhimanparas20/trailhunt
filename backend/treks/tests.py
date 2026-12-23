@@ -3,7 +3,9 @@
 import tempfile
 from datetime import timedelta
 from unittest import mock
+from xml.etree import ElementTree
 
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.test import override_settings
 from django.utils import timezone
@@ -864,3 +866,24 @@ class TrekMultipartWriteTests(APITestBase):
                 self.assertEqual(response.status_code, 201, response.content)
                 self.assertEqual(response.json()["cost_includes"], stored)
 
+
+class SitemapTests(APITestBase):
+    def test_lists_only_public_trips_and_their_hosts(self):
+        public = create_trek(self.host, {"title": "Seen", "status": Trek.Status.PLANNING, "is_listed": True})
+        hidden = [
+            create_trek(self.other, {"title": "Unlisted", "status": Trek.Status.PLANNING, "is_listed": False}),
+            create_trek(self.other, {"title": "Draft", "status": Trek.Status.DRAFT, "is_listed": True}),
+            create_trek(self.other, {"title": "Gone", "status": Trek.Status.CANCELLED, "is_listed": True}),
+        ]
+
+        response = self.client.get("/sitemap.xml")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/xml; charset=utf-8")
+        locs = [node.text for node in ElementTree.fromstring(response.content).iter() if node.tag.endswith("loc")]
+        base = settings.FRONTEND_URL
+        self.assertIn(f"{base}/treks/{public.slug}", locs)
+        self.assertIn(f"{base}/host/{self.host.pk}", locs)
+        self.assertNotIn(f"{base}/host/{self.other.pk}", locs)
+        for trek in hidden:
+            self.assertNotIn(f"{base}/treks/{trek.slug}", locs)

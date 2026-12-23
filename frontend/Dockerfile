@@ -39,6 +39,16 @@ server {
     gzip on;
     gzip_types text/css application/javascript application/json image/svg+xml;
 
+    # Built from the database, so the API renders it. The resolver re-looks up
+    # "be" after a redeploy; 127.0.0.1 is the host the API healthcheck uses.
+    location = /sitemap.xml {
+        resolver 127.0.0.11 valid=30s;
+        set $api http://be:8000;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass $api;
+    }
+
     location /assets/ {
         expires 30d;
         add_header Cache-Control "public, immutable";

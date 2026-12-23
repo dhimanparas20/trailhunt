@@ -50,7 +50,7 @@ search + type filter (trek → difficulty, trip → trip type) + state/budget/so
 URL, trip preview with Highlights / Itinerary / Packing / Reviews tabs, host profile
 pages (bio, public links, past trips, participant reviews with stars + photos). SEO/AEO/
 GEO baked in: JSON-LD (WebSite, Organization, FAQ), OG/Twitter cards, per-route titles,
-`robots.txt`, `sitemap.xml`, `llms.txt`.
+`robots.txt`, `llms.txt`, and a `sitemap.xml` built from listed trips.
 
 **Joining:** share a join code/QR (auto-join, capacity capped) or request publicly —
 hosts approve/reject **with a note**; full trips auto-waitlist. A safety modal warns

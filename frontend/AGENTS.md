@@ -62,7 +62,8 @@ Personalization: lib/theme.ts — theme (system/light/dark) + hue picks
   twice in Profile → Appearance. applyTheme() re-paints hue picks.
 
 SEO/AEO/GEO: static head + JSON-LD (WebSite, Organization, FAQPage) in
-  index.html; robots.txt / sitemap.xml / llms.txt in public/; per-route title +
+  index.html; robots.txt / llms.txt in public/; sitemap.xml is rendered by the
+  API (nginx in the Dockerfile proxies it, so it is absent on the vite dev server); per-route title +
   description + canonical via lib/seo.ts setDocumentMeta() (Landing, Browse,
   TrekPreview with OG image = trip cover, HostProfile, Login, Register).
   og-image.png is generated deterministically: node scripts/make-og.mjs.

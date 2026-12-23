@@ -11,6 +11,7 @@ from rest_framework_simplejwt.views import TokenRefreshView, TokenVerifyView
 from core import analytics, jobs
 from core.feedback import submit_feedback
 from core.views import LoggedTokenObtainPairView, ping
+from treks.sitemap import sitemap
 
 # Register the admin dashboards BEFORE the admin URL table is built below —
 # path("admin/", admin.site.urls) snapshots get_urls() at list-build time.
@@ -20,6 +21,7 @@ jobs.register_jobs()
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("ping/", ping, name="ping"),
+    path("sitemap.xml", sitemap, name="sitemap"),
     # Bots and browsers ask the API host for /favicon.ico; the FE only ships
     # favicon.svg — point them there instead of logging a 404.
     path(
