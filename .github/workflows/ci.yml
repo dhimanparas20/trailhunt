@@ -25,6 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13" # same as backend/Dockerfile
       - run: uv sync --frozen
       # Each step runs even when an earlier one failed, so one push shows every problem.
       - name: Tests
@@ -32,7 +34,8 @@ jobs:
         run: uv run python manage.py test
       - name: Missing migrations
         if: ${{ !cancelled() }}
-        run: uv run python manage.py makemigrations --check --dry-run
+        # Our apps only: the test settings drop a table of the request logger.
+        run: uv run python manage.py makemigrations --check --dry-run checklists connections core expenses interactions itinerary notifications qa treks users
       - name: Lint
         if: ${{ !cancelled() }}
         run: uv run ruff check .
