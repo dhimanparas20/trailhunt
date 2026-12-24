@@ -183,6 +183,21 @@ in DEBUG (loud warning); production refuses to start without them.
 21. **CI checks missing migrations for our apps only**: test settings disable
     `drf_api_logger`, so a bare `makemigrations --check` fails there.
 
+## CI (`.github/workflows/ci.yml`)
+
+Release only a commit whose whole CI run is green; the deploy does not check it.
+
+| Job | What it catches |
+|---|---|
+| `backend` | tests on SQLite, missing migrations, lint |
+| `postgres` | the same tests on Postgres, as in production (`TEST_DB=postgres`) |
+| `frontend` | types and production build |
+| `images` | both production images, run with `PROD_ENV=true` (`scripts/ci-smoke.sh`): boot, migrations, worker, deep links, `/sitemap.xml` through nginx |
+| `e2e` | Playwright against the running app with `seed_prod_treks.py` data |
+
+A new rule that matters (permissions, privacy, money, join rules) gets a test in the
+same change. `sh scripts/ci-smoke.sh` runs locally in WSL.
+
 ## Deployment (production)
 
 Deploys are manual runs in the private repo `dhimanparas20/CI-CD-template`, branch

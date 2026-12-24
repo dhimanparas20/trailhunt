@@ -52,6 +52,7 @@ export function TrekForm() {
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [costIncludes, setCostIncludes] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const [datesTbd, setDatesTbd] = useState(false);
 
   if (isEdit && existing.data && !hydrated) {
     const trek = existing.data;
@@ -77,6 +78,7 @@ export function TrekForm() {
       cost_estimate: trek.cost_estimate ?? "",
     });
     setCostIncludes(trek.cost_includes ?? []);
+    setDatesTbd(!trek.start_date && !trek.end_date);
     setHydrated(true);
   }
 
@@ -94,8 +96,8 @@ export function TrekForm() {
         state: form.state,
         meeting_point: form.meeting_point.trim(),
         map_location: form.map_location,
-        start_date: form.start_date || null,
-        end_date: form.end_date || null,
+        start_date: datesTbd ? null : form.start_date || null,
+        end_date: datesTbd ? null : form.end_date || null,
         kind: form.kind,
         trip_type: form.kind === "TRIP" ? form.trip_type.trim() : "",
         difficulty: form.difficulty,
@@ -252,8 +254,20 @@ export function TrekForm() {
             <option value="COMPLETED">Completed</option>
             <option value="CANCELLED">Cancelled</option>
           </Select>
-          <Input label="Start date" type="date" value={form.start_date} onChange={set("start_date")} />
-          <Input label="End date" type="date" value={form.end_date} onChange={set("end_date")} />
+          <Input label="Start date" type="date" value={datesTbd ? "" : form.start_date} onChange={set("start_date")} disabled={datesTbd} className={datesTbd ? "opacity-50" : ""} />
+          <Input label="End date" type="date" value={datesTbd ? "" : form.end_date} onChange={set("end_date")} disabled={datesTbd} className={datesTbd ? "opacity-50" : ""} />
+          <label className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3 sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={datesTbd}
+              onChange={(event) => setDatesTbd(event.target.checked)}
+              className="size-4 accent-accent"
+            />
+            <span className="flex-1 text-sm text-ink-2">
+              Dates to be decided (TBD)
+              <span className="block text-xs text-muted">Publish without dates and add them later by editing the trip.</span>
+            </span>
+          </label>
           <Input label="Max participants" type="number" min="1" placeholder="No limit" value={form.max_participants} onChange={set("max_participants")} />
           <Input
             label="Estimated cost (per person, ₹)"

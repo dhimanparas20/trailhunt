@@ -704,6 +704,19 @@ class TrekCardTests(APITestBase):
         items = self.client.get("/api/v1/treks/public/", {"upcoming": "true"}).json()["items"]
         self.assertEqual([item["slug"] for item in items], [self.trek.slug])
 
+    def test_trips_with_dates_to_be_decided_stay_upcoming(self):
+        items = self.client.get("/api/v1/treks/public/", {"upcoming": "true"}).json()["items"]
+        self.assertEqual([item["slug"] for item in items], [self.trek.slug])
+
+        self.authenticate(self.host)
+        url = f"/api/v1/treks/{self.trek.slug}/"
+        self.client.patch(url, {"start_date": "2030-05-01", "end_date": "2030-05-04"}, format="json")
+        response = self.client.patch(url, {"start_date": "", "end_date": ""}, format="multipart")
+        self.assertEqual(response.status_code, 200)
+        self.trek.refresh_from_db()
+        self.assertIsNone(self.trek.start_date)
+        self.assertIsNone(self.trek.end_date)
+
     def test_share_ignores_unlisted_trips(self):
         self.trek.is_listed = False
         self.trek.save()

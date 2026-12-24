@@ -51,6 +51,11 @@ class NotifyTests(APITestBase):
 
 class DeliverTests(APITestBase):
     def setUp(self):
+        # Delivery runs in the worker and drops stale connections; inside a test
+        # that would close the transaction the test lives in (seen on Postgres).
+        patcher = mock.patch("notifications.services.close_old_connections")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         VapidKey.objects.create(public_key="pub", private_key="priv")
         self.row = Notification.objects.create(
             user=self.host, event="chat_message", title="hi", body="hello", url="/trek/x"

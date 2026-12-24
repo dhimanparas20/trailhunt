@@ -3,11 +3,36 @@
 Run: uv run python manage.py test --settings=core.settings_test
 """
 
+import re
+import tempfile
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
+from django.test import override_settings
+from django.urls import URLResolver, get_resolver
 from rest_framework.test import APITestCase
 
-from treks.models import Trek, TrekMember
+from checklists.models import GeneralItem, PersonalItem
+from connections.models import ChatMessage
+from expenses.models import Settlement
+from expenses.services import create_expense
+from interactions.models import DirectMessage, Poll, PollOption
+from itinerary.models import ItineraryDay, ItineraryFile
+from qa.models import Question, Reply
+from treks.models import (
+    Announcement,
+    JoinRequest,
+    Trek,
+    TrekInquiry,
+    TrekLink,
+    TrekMember,
+    TripHighlight,
+)
 from treks.services import create_trek
+from users.models import HostReview, ProfileLink
 
 User = get_user_model()
 
@@ -148,3 +173,278 @@ class FakeRedis:
                 return results
 
         return _Pipe()
+
+
+# ----------------------------------------------------------------------------
+# A trip with one of everything, for the sweeps over the whole API
+# ----------------------------------------------------------------------------
+
+# Every piece of members-only text carries this, so a response can be searched.
+SECRET = "SECRETMARK"
+
+
+# Each person gets their own birth date, so a match names its owner.
+_BIRTH_DAYS = {"host": 1, "participant": 2, "buddy": 3, "held": 4, "left": 5, "outsider": 6, "applicant": 7}
+
+
+def pii_for(tag: str) -> dict:
+    """Recognisable values for every field nobody else may read."""
+    return {
+        "email": f"zzmail-{tag}@pii.example",
+        "phone": f"ZZPHONE-{tag}",
+        "emergency_contact": f"ZZSOS-{tag}",
+        "allergies": f"ZZALLERGY-{tag}",
+        "medications": f"ZZMEDS-{tag}",
+        "medical_notes": f"ZZNOTES-{tag}",
+        "blood_group": f"ZZBLOOD-{tag}",
+        "date_of_birth": f"1987-03-{_BIRTH_DAYS[tag]:02d}",
+    }
+
+
+def pii_user(tag: str) -> User:
+    values = pii_for(tag)
+    user = make_user(values.pop("email"))
+    profile = user.profile
+    profile.display_name = f"Person {tag}"
+    profile.gender = "FEMALE"
+    for field, value in values.items():
+        setattr(profile, field, value)
+    profile.save()
+    return user
+
+
+class TempMediaMixin:
+    """Uploads go to a throwaway directory, never to ``backend/media``."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._media = tempfile.TemporaryDirectory()
+        cls._media_override = override_settings(MEDIA_ROOT=cls._media.name)
+        cls._media_override.enable()
+        try:
+            super().setUpClass()
+        except Exception:
+            cls._media_override.disable()
+            cls._media.cleanup()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls._media_override.disable()
+        cls._media.cleanup()
+
+
+class TripWorld:
+    """A trip holding one object of every kind the API can address by id."""
+
+    def __init__(self, *, listed: bool = False):
+        self.host = pii_user("host")
+        self.participant = pii_user("participant")
+        self.buddy = pii_user("buddy")
+        self.held = pii_user("held")
+        self.left = pii_user("left")
+        self.outsider = pii_user("outsider")
+        self.applicant = pii_user("applicant")
+
+        public = dict.fromkeys(
+            (
+                "show_itinerary",
+                "show_announcements",
+                "show_shared_items",
+                "show_personal_items",
+                "show_highlights",
+                "show_polls",
+                "show_members",
+            ),
+            listed,
+        )
+        self.trek = create_trek(
+            self.host,
+            {
+                "title": "Ridge Walk",
+                "description": "Two days on the ridge",
+                "location": "Himalayas",
+                "status": Trek.Status.PLANNING,
+                "is_listed": listed,
+                "meeting_point": f"{SECRET} meeting point",
+                **public,
+            },
+        )
+        self.members = {}
+        for name, role in (
+            ("participant", TrekMember.Role.PARTICIPANT),
+            ("buddy", TrekMember.Role.PARTICIPANT),
+            ("held", TrekMember.Role.HELD),
+            ("left", TrekMember.Role.LEFT),
+        ):
+            self.members[name] = TrekMember.objects.create(trek=self.trek, user=getattr(self, name), role=role)
+        self._fill()
+
+    def _fill(self) -> None:
+        trek, host, buddy = self.trek, self.host, self.buddy
+        self.day = ItineraryDay.objects.create(
+            trek=trek, day_number=1, title=f"{SECRET} day", description=f"{SECRET} route"
+        )
+        self.file = ItineraryFile.objects.create(
+            trek=trek, title=f"{SECRET} plan", file=ContentFile(f"{SECRET} body".encode(), "plan.md"), uploaded_by=host
+        )
+        self.link = TrekLink.objects.create(
+            trek=trek, label=f"{SECRET} group", url=f"https://chat.example/{SECRET}"
+        )
+        self.highlight = TripHighlight.objects.create(
+            trek=trek,
+            image=ContentFile(b"not really a png", "view.png"),
+            caption=f"{SECRET} caption",
+            created_by=host,
+        )
+        self.announcement = Announcement.objects.create(trek=trek, author=host, body=f"{SECRET} announcement")
+        self.inquiry = TrekInquiry.objects.create(trek=trek, sender=self.applicant, body=f"{SECRET} inquiry")
+        self.join_request = JoinRequest.objects.create(trek=trek, user=self.applicant, message=f"{SECRET} request")
+        self.general_item = GeneralItem.objects.create(trek=trek, name=f"{SECRET} stove", created_by=host)
+        self.personal_item = PersonalItem.objects.create(
+            trek=trek, name=f"{SECRET} boots", applies_to_all=True, created_by=host
+        )
+        self.private_item = PersonalItem.objects.create(
+            trek=trek,
+            name=f"{SECRET} private pills",
+            applies_to_all=False,
+            is_private=True,
+            member=buddy,
+            created_by=buddy,
+        )
+        # The participant agreed to show the hosts their safety details.
+        JoinRequest.objects.create(
+            trek=trek, user=self.participant, status=JoinRequest.Status.APPROVED, share_health_info=True
+        )
+        self.question = Question.objects.create(trek=trek, author=buddy, body=f"{SECRET} question")
+        self.reply = Reply.objects.create(question=self.question, author=host, body=f"{SECRET} reply")
+        self.expense = create_expense(
+            trek, host, {"amount": Decimal("90.00"), "split_type": "EQUAL", "description": f"{SECRET} fuel"}
+        )
+        self.settlement = Settlement.objects.create(
+            trek=trek, from_user=buddy, to_user=host, amount=Decimal("10.00"), note=f"{SECRET} paid", created_by=buddy
+        )
+        self.poll = Poll.objects.create(trek=trek, created_by=host, question=f"{SECRET} poll")
+        PollOption.objects.create(poll=self.poll, text=f"{SECRET} option")
+        self.message = DirectMessage.objects.create(
+            trek=trek, sender=buddy, recipient=host, body=f"{SECRET} trip message"
+        )
+        self.review = HostReview.objects.create(trek=trek, author=buddy, rating=4, comment=f"{SECRET} review")
+        self.profile_link = ProfileLink.objects.create(
+            user=buddy, kind=ProfileLink.Kind.WEBSITE, value=f"https://example.com/{SECRET}"
+        )
+        self.chat_message = ChatMessage.objects.create(sender=buddy, recipient=host, body=f"{SECRET} private chat")
+
+    def url_values(self) -> dict:
+        """The id to put in a URL, keyed by the path segment in front of it."""
+        return {
+            "join-requests": self.join_request.pk,
+            "members": self.participant.pk,
+            "links": self.link.pk,
+            "highlights": self.highlight.pk,
+            "announcements": self.announcement.pk,
+            "inquiries": self.inquiry.pk,
+            "days": self.day.pk,
+            "files": self.file.pk,
+            "general-items": self.general_item.pk,
+            "personal-items": self.personal_item.pk,
+            "checklist": self.personal_item.pk,
+            "questions": self.question.pk,
+            "replies": self.reply.pk,
+            "expenses": self.expense.pk,
+            "settlements": self.settlement.pk,
+            "polls": self.poll.pk,
+            "chat": self.buddy.pk,
+            "people": self.buddy.pk,
+            "chats": self.buddy.pk,
+            "hosts": self.host.pk,
+            "reviews": self.review.pk,
+            "join": self.trek.join_code,
+            "message_id": self.chat_message.pk,
+            "treks": self.trek.slug,
+            "public": self.trek.slug,
+        }
+
+
+_PARAM = re.compile(r"\(\?P<(\w+)>[^)]*\)|<(?:\w+:)?(\w+)>")
+
+
+@dataclass(frozen=True)
+class Route:
+    """One method on one URL under /api/v1/, as ``GET treks/{trek_slug}/links/``."""
+
+    method: str
+    template: str
+
+    @property
+    def key(self) -> str:
+        return f"{self.method} {self.template}"
+
+    def url(self, values: dict, **overrides) -> str:
+        """Fill the placeholders from ``TripWorld.url_values()``."""
+        names = self.template.split("/")
+        parts = list(names)
+        for index, part in enumerate(names):
+            if not (part.startswith("{") and part.endswith("}")):
+                continue
+            name = part[1:-1]
+            if name in overrides:
+                parts[index] = str(overrides[name])
+                continue
+            before = names[index - 1] if index else ""
+            if before.startswith("{"):
+                # chats/{user_id}/{message_id}/ — the only id that follows an id.
+                before = name
+            if before not in values:
+                raise AssertionError(f"Teach TripWorld.url_values() how to fill {name!r} in {self.template!r}")
+            parts[index] = str(values[before])
+        return "/api/v1/" + "/".join(parts)
+
+
+def _walk(patterns, prefix: str = ""):
+    for pattern in patterns:
+        piece = str(pattern.pattern).removeprefix("^").removesuffix("$")
+        if isinstance(pattern, URLResolver):
+            yield from _walk(pattern.url_patterns, prefix + piece)
+        else:
+            yield prefix + piece, pattern.callback
+
+
+def _methods(callback) -> list[str]:
+    view = callback.cls
+    actions = getattr(callback, "actions", None)
+    names = actions if actions else [name for name in view.http_method_names if hasattr(view, name)]
+    return sorted({n.upper() for n in names if n in view.http_method_names and n not in ("options", "head")})
+
+
+def api_routes() -> list[Route]:
+    """Every method of every route under /api/v1/, read from the URL resolver.
+
+    Raises on anything it cannot understand, so a new route is never skipped.
+    """
+    routes = {}
+    for path, callback in _walk(get_resolver().url_patterns):
+        if not path.startswith("api/v1/"):
+            continue
+        if "format" in path:  # DRF's ".json" twins of a route listed without it
+            continue
+        template = _PARAM.sub(lambda m: "{%s}" % (m[1] or m[2]), path.removeprefix("api/v1/"))
+        if re.search(r"[\\\[\]()?^$*+|<>]", template):
+            raise AssertionError(f"api_routes() cannot read the URL pattern {path!r}")
+        if not hasattr(callback, "cls"):
+            raise AssertionError(f"{path!r} is not a DRF view; the access sweep cannot check it")
+        for method in _methods(callback):
+            routes[(method, template)] = Route(method, template)
+    return [routes[key] for key in sorted(routes)]
+
+
+def database_snapshot() -> dict:
+    """Every row of every project table, to prove a refused call wrote nothing."""
+    project = ("core", "users", "treks", "itinerary", "checklists", "qa", "expenses",
+               "interactions", "connections", "notifications")
+    return {
+        model._meta.label: list(model._default_manager.order_by("pk").values())
+        for model in apps.get_models()
+        if model._meta.app_label in project
+    }

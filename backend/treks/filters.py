@@ -45,6 +45,11 @@ class PublicTrekFilter(dfilters.FilterSet):
     def filter_upcoming(self, queryset, name, value):
         if value:
             today = timezone.localdate()
-            # One-day trips often carry only a start date.
-            return queryset.filter(Q(end_date__gte=today) | Q(end_date__isnull=True, start_date__gte=today))
+            # One-day trips often carry only a start date; trips with no
+            # dates yet ("to be decided") are still ahead.
+            return queryset.filter(
+                Q(end_date__gte=today)
+                | Q(end_date__isnull=True, start_date__gte=today)
+                | Q(end_date__isnull=True, start_date__isnull=True)
+            )
         return queryset

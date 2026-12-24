@@ -8,7 +8,7 @@ export function formatDate(value?: string | null): string {
 }
 
 export function formatDateRange(start?: string | null, end?: string | null): string {
-  if (!start && !end) return "Dates TBD";
+  if (!start && !end) return "Dates to be decided";
   if (start && end && start !== end) {
     return `${formatDate(start)} → ${formatDate(end)}`;
   }

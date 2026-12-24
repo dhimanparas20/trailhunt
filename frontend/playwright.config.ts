@@ -17,7 +17,9 @@ export default defineConfig({
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
     launchOptions: {
-      executablePath: "/usr/bin/chromium-browser",
+      // The fe container uses Alpine's Chromium; CI sets this empty to use
+      // Playwright's own download.
+      executablePath: (process.env.CHROMIUM_PATH ?? "/usr/bin/chromium-browser") || undefined,
       args: ["--no-sandbox", "--disable-dev-shm-usage"],
     },
   },

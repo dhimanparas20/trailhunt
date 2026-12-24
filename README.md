@@ -144,7 +144,7 @@ the WSL host directly.
 
 Postgres and Valkey are shared core services on that server. A release:
 
-1. Bump `backend/core/version.py`, push `main`, wait for CI.
+1. Bump `backend/core/version.py`, push `main`, and wait until every CI job is green.
 2. Start a rolling release (old containers serve until the new ones are healthy):
 
 ```bash

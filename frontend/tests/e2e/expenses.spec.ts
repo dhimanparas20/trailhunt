@@ -140,3 +140,24 @@ test.afterEach(async ({ request }, testInfo) => {
     });
   }
 });
+
+test("a trip can be created with dates to be decided", async ({ page, request }) => {
+  await login(page, "meera@trailhunt.in");
+  await page.goto("/organize/new");
+  const title = `E2E undecided ${Date.now()}`;
+  await page.getByLabel(/title/i).first().fill(title);
+  await page.getByRole("checkbox", { name: /to be decided/i }).check();
+  await expect(page.getByLabel("Start date")).toBeDisabled();
+  await page.getByRole("button", { name: "Create trip" }).click();
+  await expect(page).toHaveURL(/organize\/(?!new)[^/]+$/, { timeout: 15000 });
+  await expect(page.getByText("Dates to be decided").first()).toBeVisible();
+
+  const slug = page.url().split("/").pop();
+  const login_ = await request.post("http://127.0.0.1:8001/api/token/", {
+    data: { email: "meera@trailhunt.in", password: PASSWORD },
+  });
+  const headers = { Authorization: `Bearer ${(await login_.json()).access}` };
+  const trek = await (await request.get(`http://127.0.0.1:8001/api/v1/treks/${slug}/`, { headers })).json();
+  expect([trek.start_date, trek.end_date]).toEqual([null, null]);
+  await request.delete(`http://127.0.0.1:8001/api/v1/treks/${slug}/`, { headers });
+});

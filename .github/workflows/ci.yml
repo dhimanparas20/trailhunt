@@ -40,6 +40,74 @@ jobs:
         if: ${{ !cancelled() }}
         run: uv run ruff check .
 
+  # Production runs Postgres; row locks and constraints differ from SQLite.
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: trailhunt
+          POSTGRES_USER: trailhunt
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U trailhunt" --health-interval 5s --health-retries 12
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DJANGO_SETTINGS_MODULE: core.settings_test
+      DJANGO_DEBUG: "true"
+      TEST_DB: postgres
+      POSTGRES_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen
+      - run: uv run python manage.py test
+
+  # Builds the two production images and runs them the way the server does.
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh scripts/ci-smoke.sh
+
+  # Real browser against the running app with demo data.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Start the backend with demo data
+        run: |
+          cp backend/.env.sample backend/.env
+          cp frontend/.env.sample frontend/.env
+          docker compose up -d --build --wait --wait-timeout 180 postgres valkey be huey
+          docker compose exec -T be python manage.py shell -c 'exec(open("/workspace/seed_prod_treks.py").read())'
+      - name: Browser tests
+        working-directory: frontend
+        env:
+          CHROMIUM_PATH: ""
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run dev -- --host 127.0.0.1 --port 3000 > vite.log 2>&1 &
+          timeout 60 sh -c 'until curl -sf http://localhost:3000/ >/dev/null; do sleep 1; done'
+          npx playwright test
+      - name: Backend logs on failure
+        if: failure()
+        run: docker compose logs --tail 100 be huey
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15

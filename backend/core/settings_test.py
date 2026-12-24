@@ -16,6 +16,7 @@ ALLOWED_HOSTS = ["testserver", "localhost", "127.0.0.1"]
 # (also exercises the real key path instead of the dev fallback).
 import base64  # noqa: E402
 import hashlib  # noqa: E402
+import os  # noqa: E402
 
 DATA_ENCRYPTION_KEY = base64.urlsafe_b64encode(hashlib.sha256(b"trailhunt-test-fernet").digest()).decode()
 EMAIL_HASH_KEY = "trailhunt-test-hmac-key"
@@ -26,6 +27,19 @@ DATABASES = {
         "NAME": ":memory:",
     }
 }
+
+# CI also runs the suite on Postgres, which production uses.
+if os.getenv("TEST_DB") == "postgres":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.getenv("POSTGRES_DB", "trailhunt"),
+            "USER": os.getenv("POSTGRES_USER", "trailhunt"),
+            "PASSWORD": os.getenv("POSTGRES_PASSWORD", ""),
+            "HOST": os.getenv("POSTGRES_HOST", "127.0.0.1"),
+            "PORT": os.getenv("POSTGRES_PORT", "5432"),
+        }
+    }
 
 CACHES = {
     "default": {

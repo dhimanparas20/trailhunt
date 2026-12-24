@@ -420,6 +420,8 @@ else:
 # --------------------------------------------------------------------------- #
 DATA_ENCRYPTION_KEY = env_str("DATA_ENCRYPTION_KEY")
 EMAIL_HASH_KEY = env_str("EMAIL_HASH_KEY")
+if PROD_ENV and not (DATA_ENCRYPTION_KEY and EMAIL_HASH_KEY):
+    raise RuntimeError("DATA_ENCRYPTION_KEY and EMAIL_HASH_KEY are required when PROD_ENV=true")
 
 # Google OAuth: accept one or several Web client IDs.
 GOOGLE_CLIENT_IDS = env_list("GOOGLE_CLIENT_ID")

@@ -119,9 +119,10 @@ def _build_split(
         amounts = _allocate(amount, weights)
     else:
         weights = [1] * len(parsed)
-        amounts = [exact for _, _, exact in parsed]
+        # Compared as stored (whole paise): any gap would leave balances that never net to zero.
+        amounts = [_money(exact) for _, _, exact in parsed]
         total = sum(amounts, Decimal("0.00"))
-        if abs(total - _money(amount)) > CENT:
+        if total != _money(amount):
             raise exceptions.ValidationError({"shares": f"Exact amounts add up to {total}, not {amount}."})
     return [
         {"member_id": member_id, "weight": weight, "exact_amount": share}
