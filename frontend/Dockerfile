@@ -39,13 +39,12 @@ server {
     gzip on;
     gzip_types text/css application/javascript application/json image/svg+xml;
 
-    # Built from the database, so the API renders it. The resolver re-looks up
-    # "be" after a redeploy; 127.0.0.1 is the host the API healthcheck uses.
+    # Built from the database, so the API renders it. Goes through the public
+    # API address: the backend container has another name on each server.
     location = /sitemap.xml {
-        resolver 127.0.0.11 valid=30s;
-        set $api http://be:8000;
-        proxy_set_header Host 127.0.0.1;
-        proxy_set_header X-Forwarded-Proto https;
+        resolver 127.0.0.11 valid=30s ipv6=off;
+        set $api __API_URL__;
+        proxy_ssl_server_name on;
         proxy_pass $api;
     }
 
@@ -59,6 +58,8 @@ server {
     }
 }
 EOF
+ARG VITE_API_BASE_URL=https://api.trailhunt.in
+RUN sed -i "s|__API_URL__|${VITE_API_BASE_URL%/}|" /etc/nginx/conf.d/trailhunt.conf && nginx -t
 
 COPY --from=build /app/dist /usr/share/nginx/html
 

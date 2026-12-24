@@ -63,7 +63,8 @@ Personalization: lib/theme.ts — theme (system/light/dark) + hue picks
 
 SEO/AEO/GEO: static head + JSON-LD (WebSite, Organization, FAQPage) in
   index.html; robots.txt / llms.txt in public/; sitemap.xml is rendered by the
-  API (nginx in the Dockerfile proxies it, so it is absent on the vite dev server); per-route title +
+  API (nginx in the Dockerfile proxies it through the public `VITE_API_BASE_URL`,
+  never a container name: those differ per server, so it is absent on the vite dev server); per-route title +
   description + canonical via lib/seo.ts setDocumentMeta() (Landing, Browse,
   TrekPreview with OG image = trip cover, HostProfile, Login, Register).
   og-image.png is generated deterministically: node scripts/make-og.mjs.
