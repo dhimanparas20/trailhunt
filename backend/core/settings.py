@@ -13,6 +13,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from core.version import __version__
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # <repo>/backend/.env; real environment variables always win (override=False).
@@ -204,6 +206,7 @@ REST_FRAMEWORK = {
         "auth": "30/min",
         "write": "30/min",
         "join": "10/hour",
+        "join_check": "60/hour",
         "connect": "30/hour",
         "chat": "60/min",
         "upload": "20/min",
@@ -230,7 +233,7 @@ SIMPLE_JWT = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "TrailHunt API",
     "DESCRIPTION": "Trekking portal API: treks, itineraries, checklists, Q&A and expense splits.",
-    "VERSION": "1.0.0",
+    "VERSION": __version__,
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
     # Same field name ("category"/"kind"/"status") on different models →
@@ -269,6 +272,9 @@ DRF_API_LOGGER_EXCLUDE_KEYS = [
     "email",
     "phone",
     "emergency_contact",
+    "date_of_birth",
+    # A profile link's value can be a phone number or an email.
+    "value",
     "blood_group",
     "allergies",
     "medications",
@@ -279,6 +285,9 @@ DRF_API_LOGGER_EXCLUDE_KEYS = [
     # Private messages, join secrets and push credentials.
     "body",
     "last_message",
+    "message",
+    "content",
+    "private_key",
     "reason",
     "join_code",
     "join_url",
@@ -326,6 +335,11 @@ TRUSTED_PROXY_COUNT = env_int("TRUSTED_PROXY_COUNT", 0)
 # (tasks/ — web push delivery + notification sweeps). Compose injects
 # redis://valkey:6379/0; production points this at the box's valkey.
 REDIS_URL = env_str("REDIS_URL", "redis://localhost:6379/0")
+
+# /uptime: optional read-only token (Actions) to show test and outside-check
+# results from GitHub. Empty = that part of the page is left out.
+GITHUB_TOKEN = env_str("GITHUB_TOKEN")
+GITHUB_REPO = env_str("GITHUB_REPO", "dhimanparas20/trailhunt")
 
 # Web push (notifications app). WEBPUSH_DISABLE is for the test suite only;
 # VAPID keys are optional — the first send generates + caches a DB pair.

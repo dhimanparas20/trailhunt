@@ -8,7 +8,7 @@ import { CaretDown, MagnifyingGlass, CheckCircle, SlidersHorizontal, X } from "@
 
 import * as api from "../api/auth";
 import { TrekCard } from "../components/TrekCard";
-import { TRIP_TYPES } from "../lib/format";
+import { TRIP_TYPES, INDIAN_STATES } from "../lib/format";
 import { Button, EmptyState, Input, Pagination, Select, Skeleton } from "../components/ui";
 
 import { setDocumentMeta } from "../lib/seo";
@@ -19,16 +19,6 @@ const RETIRED_SORTS: Record<string, string> = {
   "-member_count_ann": "spots_sort_ann",
   member_count_ann: "-spots_sort_ann",
 };
-
-const INDIAN_STATES = [
-  "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
-  "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
-  "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
-  "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh",
-  "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
-  "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh",
-  "Lakshadweep", "Puducherry",
-];
 
 /** Budget presets → min_cost / max_cost params. */
 const BUDGETS: { key: string; label: string; min?: string; max?: string }[] = [

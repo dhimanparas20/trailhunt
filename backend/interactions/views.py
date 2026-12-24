@@ -55,7 +55,7 @@ def _is_host(user, trek_slug: str) -> bool:
 
 
 class PollViewSet(ModelViewSet):
-    """Polls on a trek: any member can create; creator/hosts can close or delete."""
+    """Polls on a trek: members create while the host allows it; creator/hosts can close or delete."""
 
     throttle_classes = SCOPED_THROTTLES
     throttle_scope = "write"
@@ -76,6 +76,8 @@ class PollViewSet(ModelViewSet):
         serializer.is_valid(raise_exception=True)
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
         _member(request.user, trek.slug)
+        if not trek.allow_member_polls and not _is_host(request.user, trek.slug):
+            raise exceptions.ValidationError("Only hosts can create polls on this trip.")
         with transaction.atomic():
             poll = Poll.objects.create(
                 trek=trek,
@@ -169,7 +171,8 @@ def _thread(trek: Trek, user, partner):
 def conversations_view(request, trek_slug: str):
     """GET /treks/{slug}/chat/ — my chat partners + unread counts.
 
-    Members talk to hosts; hosts see one thread per member.
+    Everyone can reach the hosts; hosts (and super admins) see every
+    participant too.
     """
     trek = get_object_or_404(Trek, slug=trek_slug)
     membership = _member(request.user, trek.slug)
@@ -178,12 +181,15 @@ def conversations_view(request, trek_slug: str):
     # Reachable partners plus everyone I already have messages with: people
     # who left, are on hold or were promoted keep their thread (and its unread
     # badge, e.g. the goodbye message) visible.
-    partner_role = TrekMember.Role.PARTICIPANT if is_host else TrekMember.Role.HOST
+    roles = [TrekMember.Role.HOST] + ([TrekMember.Role.PARTICIPANT] if is_host else [])
+    host_ids = set(
+        TrekMember.objects.filter(trek=trek, role=TrekMember.Role.HOST).values_list("user_id", flat=True)
+    )
     history = DirectMessage.objects.filter(trek=trek)
     partners = (
         get_user_model()
         .objects.filter(
-            Q(pk__in=TrekMember.objects.filter(trek=trek, role=partner_role).values("user_id"))
+            Q(pk__in=TrekMember.objects.filter(trek=trek, role__in=roles).values("user_id"))
             | Q(pk__in=history.filter(recipient=request.user).values("sender_id"))
             | Q(pk__in=history.filter(sender=request.user).values("recipient_id"))
         )
@@ -200,13 +206,16 @@ def conversations_view(request, trek_slug: str):
         rows.append(
             {
                 "user": partner,
+                "is_host": partner.pk in host_ids,
                 "unread": unread,
                 "last_message": (last.visible_body[:80] if last else ""),
                 "last_message_from": (last.sender.display_name.split(" ")[0] if last else ""),
                 "last_message_at": (last.created_at if last else None),
             }
         )
-    rows.sort(key=lambda row: row["last_message_at"] or timezone.now() - timezone.timedelta(days=365), reverse=True)
+    # Latest first; among people I never wrote to, hosts come first.
+    long_ago = timezone.now() - timezone.timedelta(days=36500)
+    rows.sort(key=lambda row: (row["last_message_at"] or long_ago, row["is_host"]), reverse=True)
     return Response({"items": ConversationSerializer(rows, many=True).data})
 
 

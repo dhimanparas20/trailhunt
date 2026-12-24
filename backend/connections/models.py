@@ -10,6 +10,8 @@ from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Greatest, Least
 
+from core.fields import EncryptedTextField
+
 
 class ConnectionQuerySet(models.QuerySet):
     def between(self, a, b):
@@ -36,7 +38,7 @@ class Connection(models.Model):
     )
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.PENDING)
     # Optional hello sent along with the request.
-    message = models.CharField(max_length=200, blank=True, default="")
+    message = EncryptedTextField(max_length=200, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     # When the latest request was sent (a row is reused after a rejection).
     requested_at = models.DateTimeField()
@@ -94,7 +96,7 @@ class ChatMessage(models.Model):
 
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_sent")
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_received")
-    body = models.TextField(max_length=2000)
+    body = EncryptedTextField(max_length=2000)
     reply_to = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="replies")
     # Soft delete: unsend keeps the bubble but blanks the content.
     deleted_at = models.DateTimeField(null=True, blank=True)

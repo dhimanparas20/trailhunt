@@ -13,18 +13,18 @@ import {
   Clock,
   GenderFemale,
   GenderMale,
-  GenderNonbinary,
+  GenderNonbinary, Question,
   UserPlus,
   X,
 } from "@phosphor-icons/react";
 
-import { updateMe } from "../api/auth";
+import { updateMe, type GenderCountsData, type GenderPolicy } from "../api/auth";
 import { ApiError, fieldError } from "../api/client";
 import * as people from "../api/connections";
 import { useAuth } from "../auth/AuthContext";
-import { formatDate } from "../lib/format";
+import { formatDate, GENDER_POLICY_LABELS } from "../lib/format";
 import { useToast } from "./Toast";
-import { Avatar, Button, ConfirmDialog, GlassCard, Input, Textarea } from "./ui";
+import { Avatar, Badge, Button, ConfirmDialog, GlassCard, Input, Textarea } from "./ui";
 
 /* --------------------------------- identity -------------------------------- */
 
@@ -48,6 +48,44 @@ const GENDERS: Record<string, { label: string; icon: React.ReactNode; tag: strin
     ring: "ring-other/70",
   },
 };
+
+/** How many men, women and others are in a crew. Men and women always show,
+    zero included; the rest only when there is someone to count. */
+/** "Women only" / "Men only"; nothing when everyone can join. */
+export function GenderPolicyBadge({ policy }: { policy: GenderPolicy }) {
+  if (policy !== "FEMALE" && policy !== "MALE") return null;
+  const Icon = policy === "FEMALE" ? GenderFemale : GenderMale;
+  return (
+    <Badge tone={policy === "FEMALE" ? "danger" : "info"}>
+      <Icon size={13} weight="bold" /> {GENDER_POLICY_LABELS[policy]}
+    </Badge>
+  );
+}
+
+export function GenderCounts({ counts, className = "" }: { counts: GenderCountsData; className?: string }) {
+  const parts = [
+    { key: "male", count: counts.male, label: "male", tone: "text-male", icon: <GenderMale size={14} weight="bold" />, show: true },
+    { key: "female", count: counts.female, label: "female", tone: "text-female", icon: <GenderFemale size={14} weight="bold" />, show: true },
+    { key: "other", count: counts.other, label: "other", tone: "text-other", icon: <GenderNonbinary size={14} weight="bold" />, show: counts.other > 0 },
+    { key: "unset", count: counts.unset, label: "not shared", tone: "text-muted", icon: <Question size={14} weight="bold" />, show: counts.unset > 0 },
+  ].filter((part) => part.show);
+  const text = parts.map((part) => `${part.count} ${part.label}`).join(", ");
+  return (
+    <span
+      role="img"
+      aria-label={text}
+      title={text}
+      className={`inline-flex items-center gap-2 text-[13px] font-semibold whitespace-nowrap ${className}`}
+    >
+      {parts.map((part) => (
+        <span key={part.key} className={`tabular inline-flex items-center gap-0.5 ${part.tone}`}>
+          {part.icon}
+          {part.count}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 /** Icon + word + color, so color is never the only signal. */
 export function GenderTag({ gender, age }: { gender: string; age?: number | null }) {

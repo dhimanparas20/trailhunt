@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   CalendarDots,
+  ChartBar,
   CheckCircle,
   CopySimple,
   Eye,
@@ -33,8 +34,9 @@ import * as api from "../../api/auth";
 import * as content from "../../api/content";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
-import { categoryLabel, formatDateRange, formatDateTime } from "../../lib/format";
+import { categoryLabel, formatDateRange, formatDateTime, GENDER_LABELS } from "../../lib/format";
 import { Markdown } from "../../components/Markdown";
+import { GenderCounts } from "../../components/people";
 import {
   Avatar,
   Badge,
@@ -118,7 +120,7 @@ export function ManageTrek() {
   });
 
   const toggleVisibility = useMutation({
-    mutationFn: (patch: Partial<Record<"show_itinerary" | "show_announcements" | "show_shared_items" | "show_personal_items" | "show_highlights", boolean>>) =>
+    mutationFn: (patch: Partial<Record<"show_itinerary" | "show_announcements" | "show_shared_items" | "show_personal_items" | "show_highlights" | "show_polls" | "show_members" | "allow_member_polls", boolean>>) =>
       api.updateTrek(slug, patch),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["trek", slug] });
@@ -206,7 +208,9 @@ export function ManageTrek() {
         <div className="min-w-0">
           <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">{data.title}</h1>
           <p className="mt-1 text-sm text-muted">
-            {formatDateRange(data.start_date, data.end_date)} · {data.member_count} participants
+            {formatDateRange(data.start_date, data.end_date)} · {data.member_count}{" "}
+            {data.member_count === 1 ? "participant" : "participants"}{" "}
+            <GenderCounts counts={data.gender_counts} className="ml-1 align-middle" />
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -353,6 +357,8 @@ export function ManageTrek() {
                   ["show_announcements", "Announcements"],
                   ["show_shared_items", "Shared gear list"],
                   ["show_personal_items", "Personal packing list"],
+                  ["show_polls", "Polls (totals, not who voted)"],
+                  ["show_members", "Members (name, photo, gender)"],
                 ] as const
               ).map(([flag, label]) => (
                 <label
@@ -371,6 +377,27 @@ export function ManageTrek() {
                 </label>
               ))}
             </div>
+          </GlassCard>
+
+          <GlassCard>
+            <SectionTitle icon={<ChartBar size={20} />}>
+              <span className="text-lg">Polls</span>
+            </SectionTitle>
+            <label className="press flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
+              <input
+                type="checkbox"
+                checked={data.allow_member_polls}
+                disabled={toggleVisibility.isPending && toggleVisibility.variables?.allow_member_polls !== undefined}
+                onChange={(event) => toggleVisibility.mutate({ allow_member_polls: event.target.checked })}
+                className="size-4 accent-accent"
+              />
+              <span className="flex-1 text-sm text-ink-2">
+                Participants can create polls
+                <span className="block text-xs text-muted">
+                  Off: only hosts can. Polls participants already made stay as they are.
+                </span>
+              </span>
+            </label>
           </GlassCard>
 
           <AnnouncementsEditor
@@ -399,7 +426,8 @@ export function ManageTrek() {
                 <GlassCard key={request.id}>
                   <div className="flex flex-wrap items-center gap-3">
                     <Avatar name={request.display_name} url={request.avatar_url} size={42} />
-                    <div className="min-w-0 flex-1">
+                    {/* The basis makes the buttons wrap below on phones. */}
+                    <div className="min-w-0 flex-1 basis-48">
                       <div className="flex flex-wrap items-center gap-2">
                         <Link to={`/people/${request.user_id}`} className="font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:text-accent">
                           {request.display_name}
@@ -407,12 +435,26 @@ export function ManageTrek() {
                         <Badge tone={request.status === "WAITLISTED" ? "warn" : "accent"}>
                           {request.status === "WAITLISTED" ? "Waitlisted" : "Pending"}
                         </Badge>
+                        {request.was_removed ? <Badge tone="danger">Removed earlier</Badge> : null}
                       </div>
                       {request.message ? (
-                        <p className="mt-0.5 truncate text-sm text-ink-2">{request.message}</p>
+                        <p className="mt-0.5 text-sm break-words text-ink-2">{request.message}</p>
                       ) : null}
                       {request.share_health_info ? (
-                        <p className="mt-0.5 text-xs font-semibold text-on">✔ Willing to share fitness & medical details</p>
+                        <p className="mt-0.5 text-xs font-semibold text-on">✔ Shares safety details with you</p>
+                      ) : null}
+                      {request.personal ? (
+                        <p className="mt-0.5 text-xs text-ink-2">
+                          {[
+                            request.personal.full_name,
+                            GENDER_LABELS[request.personal.gender],
+                            request.personal.age ? `${request.personal.age} years` : "",
+                            request.personal.city,
+                            request.personal.state,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
                       ) : null}
                       <p className="text-xs text-muted">{formatDateTime(request.created_at)}</p>
                     </div>

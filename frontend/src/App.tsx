@@ -21,6 +21,7 @@ import { HostProfile } from "./pages/HostProfile";
 import { PersonProfile } from "./pages/PersonProfile";
 import { Connections } from "./pages/Connections";
 import { ConnectionChat } from "./pages/ConnectionChat";
+import { Uptime } from "./pages/Uptime";
 import { NotFound } from "./pages/NotFound";
 
 import { TrekWorkspace, TrekOverview } from "./pages/workspace/TrekWorkspace";
@@ -59,6 +60,7 @@ export function App() {
       <Route path="/treks" element={<Shell><Browse /></Shell>} />
       <Route path="/treks/:slug" element={<Shell><TrekPreview /></Shell>} />
       <Route path="/host/:userId" element={<Shell><HostProfile /></Shell>} />
+      <Route path="/uptime" element={<Shell><Uptime /></Shell>} />
       <Route path="/login" element={<Shell><Login /></Shell>} />
       <Route path="/register" element={<Shell><Register /></Shell>} />
       <Route path="/join/:code" element={<Shell><JoinLanding /></Shell>} />

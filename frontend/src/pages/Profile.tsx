@@ -38,6 +38,7 @@ import {
   type ThemeChoice,
 } from "../lib/theme";
 import { Badge, Button, GlassCard, Input, SectionTitle, Select, Textarea, Avatar } from "../components/ui";
+import { FITNESS_RATINGS, INDIAN_STATES } from "../lib/format";
 
 const EXPERIENCE_OPTIONS = [
   { value: "", label: "Not set" },
@@ -46,22 +47,6 @@ const EXPERIENCE_OPTIONS = [
   { value: "INTERMEDIATE", label: "Intermediate (5-15 trips)" },
   { value: "ADVANCED", label: "Advanced (15+ trips)" },
   { value: "EXPERT", label: "Expert / guide-level" },
-];
-
-const RATINGS = [
-  { key: "strength", label: "Strength" },
-  { key: "endurance", label: "Endurance" },
-  { key: "altitude", label: "Altitude tolerance" },
-] as const;
-
-const INDIAN_STATES = [
-  "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
-  "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
-  "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
-  "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh",
-  "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
-  "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh",
-  "Lakshadweep", "Puducherry",
 ];
 
 /** The five sites with a field of their own; everything else is an "other link". */
@@ -366,7 +351,7 @@ export function Profile() {
             <div className="mt-4">
               <p className="mb-2 text-[12.5px] font-semibold text-ink-2">Self-rating (1-10)</p>
               <div className="grid gap-3 sm:grid-cols-3">
-                {RATINGS.map(({ key, label }) => (
+                {FITNESS_RATINGS.map(({ key, label }) => (
                   <div key={key} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-3 py-2.5">
                     <span className="flex-1 text-sm text-ink-2">{label}</span>
                     <input

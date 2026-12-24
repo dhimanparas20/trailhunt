@@ -10,9 +10,11 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.utils import timezone
 
+from core.fields import EncryptedTextField
+
 
 class Poll(models.Model):
-    """A group poll; any member can create one (WhatsApp-style)."""
+    """A group poll (WhatsApp-style); ``Trek.allow_member_polls`` says who can create one."""
 
     trek = models.ForeignKey("treks.Trek", on_delete=models.CASCADE, related_name="polls")
     question = models.CharField(max_length=240)
@@ -79,7 +81,7 @@ class DirectMessage(models.Model):
     trek = models.ForeignKey("treks.Trek", on_delete=models.CASCADE, related_name="direct_messages")
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="dm_sent")
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="dm_received")
-    body = models.TextField(max_length=1000)
+    body = EncryptedTextField(max_length=1000)
     # Soft delete: unsend keeps the bubble but blanks the content.
     deleted_at = models.DateTimeField(null=True, blank=True)
     # Optional quoted message this one replies to.

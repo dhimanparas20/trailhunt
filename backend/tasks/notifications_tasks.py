@@ -115,7 +115,14 @@ def requeue_notification(row) -> bool:
 
 @huey.periodic_task(crontab(minute="*/5"))
 def sweep_notifications_task() -> dict:
-    """Cron wrapper: recovery + retention sweep every 5 minutes."""
+    """Cron wrapper: recovery + retention sweep every 5 minutes.
+
+    Also the worker's heartbeat and the status check behind /uptime.
+    """
+    from core import uptime
+
+    uptime.beat()
+    uptime.check_if_due()
     return sweep_notifications()
 
 

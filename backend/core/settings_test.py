@@ -47,6 +47,7 @@ REST_FRAMEWORK = {
         "auth": "999999/min",
         "write": "999999/min",
         "join": "999999/hour",
+        "join_check": "999999/hour",
         "upload": "999999/min",
     },
 }
@@ -58,6 +59,9 @@ DRF_API_LOGGER_DATABASE = False
 # (they outlive the test runner's destroy_test_db). Tests don't need
 # real delivery — call paths still execute, just without the fan-out.
 WEBPUSH_DISABLE = True
+
+# Tests never call GitHub, whatever backend/.env says.
+GITHUB_TOKEN = ""
 
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 

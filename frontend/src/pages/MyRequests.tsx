@@ -71,7 +71,11 @@ export function MyRequests({ embedded = false }: { embedded?: boolean }) {
         className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3 hover:border-line-strong"
       >
         {/* The info area is the link (a button must never nest inside it). */}
-        <Link to={`/treks/${row.trek_slug}`} className="press min-w-0 flex-1" aria-label={`Open ${row.trek_title}`}>
+        <Link
+          to={row.trek_is_listed ? `/treks/${row.trek_slug}` : row.status === "APPROVED" ? `/trek/${row.trek_slug}` : "/dashboard?view=requests"}
+          className="press min-w-0 flex-1"
+          aria-label={`Open ${row.trek_title}`}
+        >
           <p className="truncate text-[15px] font-semibold text-ink">{row.trek_title}</p>
           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
             <span>{formatDate(row.created_at)}</span>

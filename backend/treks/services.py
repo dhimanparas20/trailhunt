@@ -14,7 +14,8 @@ from rest_framework import exceptions
 # Deferred import: treks is loaded early and notifications depends on it.
 from notifications.services import notify  # noqa: E402
 
-from .models import JoinRequest, Trek, TrekMember
+from .models import JoinRequest, Trek, TrekMember, TrekRemoval
+from .requirements import check_gender, check_requirements
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,7 @@ def _lock_trek(**lookup) -> Trek | None:
 
 def _seat_member(trek: Trek, user) -> TrekMember:
     """Give ``user`` a participant seat, reviving the row of someone who left."""
+    TrekRemoval.objects.filter(trek=trek, user=user).delete()
     membership, created = TrekMember.objects.get_or_create(
         trek=trek, user=user, defaults={"role": TrekMember.Role.PARTICIPANT}
     )
@@ -77,13 +79,46 @@ def _seat_member(trek: Trek, user) -> TrekMember:
     return membership
 
 
-def revoke_health_consent(trek: Trek, user) -> None:
-    """Consent to share medical details ends with the membership; coming back
+def was_removed(trek: Trek, user) -> bool:
+    """A host removed this person and no host has let them back in since."""
+    return TrekRemoval.objects.filter(trek=trek, user=user).exists()
+
+
+@transaction.atomic
+def remove_member(membership: TrekMember, removed_by) -> None:
+    """Take someone off the trip; from now on they need a host's approval to return."""
+    trek, user = membership.trek, membership.user
+    # Same lock as joining, so a removal and a join can't interleave.
+    _lock_trek(pk=trek.pk)
+    revoke_consent(trek, user)
+    # Someone who had already left on their own wasn't kicked.
+    if membership.role != TrekMember.Role.LEFT:
+        TrekRemoval.objects.update_or_create(trek=trek, user=user, defaults={"removed_by": removed_by})
+    membership.delete()
+    logger.info("User id=%s removed from trek id=%s by user_id=%s", user.pk, trek.pk, removed_by.pk)
+
+
+def revoke_consent(trek: Trek, user) -> None:
+    """Consent to share safety and personal details ends with the membership; coming back
     later must not silently restore it."""
-    JoinRequest.objects.filter(trek=trek, user=user, share_health_info=True).update(share_health_info=False)
+    JoinRequest.objects.filter(trek=trek, user=user).update(share_health_info=False, share_personal_info=False)
 
 
-def join_via_code(user, code: str) -> tuple[Trek, bool]:
+def _record_consent(trek: Trek, user, share_health_info: bool, share_personal_info: bool) -> None:
+    """Code joins skip the request, but hosts read consent off one: settle the
+    open request if there is one, else keep an approved one as the record."""
+    consent = {"share_health_info": share_health_info, "share_personal_info": share_personal_info}
+    settled = {"status": JoinRequest.Status.APPROVED, "decided_at": timezone.now()}
+    closed = JoinRequest.objects.filter(
+        trek=trek, user=user, status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED]
+    ).update(**{key: True for key, agreed in consent.items() if agreed}, **settled)
+    if not closed and any(consent.values()):
+        JoinRequest.objects.create(trek=trek, user=user, **consent, **settled)
+
+
+def join_via_code(
+    user, code: str, share_health_info: bool = False, share_personal_info: bool = False
+) -> tuple[Trek, bool]:
     """Join via a shared code; auto-join while capacity allows.
 
     Returns:
@@ -97,11 +132,17 @@ def join_via_code(user, code: str) -> tuple[Trek, bool]:
             raise exceptions.NotFound("No trek found for this join code.")
         if TrekMember.objects.filter(trek=trek, user=user).exclude(role=TrekMember.Role.LEFT).exists():
             return trek, False
+        if was_removed(trek, user):
+            raise exceptions.ValidationError(
+                "The host removed you from this trip. You can rejoin once a host approves your request."
+            )
         if not trek.is_open_for_joining:
             raise exceptions.ValidationError("This trek is not open for joining anymore.")
         if trek.is_full:
             raise exceptions.ValidationError("This trek is full.")
+        check_requirements(trek, user, share_health_info, share_personal_info)
         _seat_member(trek, user)
+        _record_consent(trek, user, share_health_info, share_personal_info)
     logger.info("User id=%s joined trek id=%s via code", user.pk, trek.pk)
     # Push: hosts learn about their new crew member instantly. (After commit:
     # the worker must be able to see the rows it is sent.)
@@ -118,14 +159,24 @@ def join_via_code(user, code: str) -> tuple[Trek, bool]:
 
 
 @transaction.atomic
-def request_join(user, trek: Trek, message: str, share_health_info: bool = False) -> JoinRequest:
+def request_join(
+    user,
+    trek: Trek,
+    message: str,
+    share_health_info: bool = False,
+    share_personal_info: bool = False,
+    via_code: bool = False,
+) -> JoinRequest:
     """Ask to join a listed trek — pending, or waitlisted when the trek is full.
 
     Auto-accept trips: the request is approved instantly (the member joins
     right away) as long as there is a seat; the host still gets a push.
+    Someone a host removed always waits for a decision. With the join code
+    (``via_code``) they can ask on a private trek too.
     """
     trek = _lock_trek(pk=trek.pk)
-    if trek is None or not trek.is_listed:
+    removed = trek is not None and was_removed(trek, user)
+    if trek is None or not (trek.is_listed or (via_code and removed)):
         raise exceptions.NotFound("No trek found.")
     if TrekMember.objects.filter(trek=trek, user=user).exclude(role=TrekMember.Role.LEFT).exists():
         raise exceptions.ValidationError("You are already a participant of this trek.")
@@ -135,15 +186,10 @@ def request_join(user, trek: Trek, message: str, share_health_info: bool = False
         trek=trek, user=user, status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED]
     ).exists():
         raise exceptions.ValidationError("Your join request is already open with this host.")
-    # Host may mandate fitness/medical sharing before accepting requests.
-    if trek.require_health_info and not share_health_info:
-        raise exceptions.ValidationError(
-            "This host requires sharing your fitness & medical details — "
-            "tick the consent box in the join form to proceed."
-        )
+    check_requirements(trek, user, share_health_info, share_personal_info)
     status = JoinRequest.Status.WAITLISTED if trek.is_full else JoinRequest.Status.PENDING
     # Auto-accept: approve immediately when there is room.
-    auto_accepted = trek.auto_accept and status == JoinRequest.Status.PENDING
+    auto_accepted = trek.auto_accept and not removed and status == JoinRequest.Status.PENDING
     if auto_accepted:
         status = JoinRequest.Status.APPROVED
         _seat_member(trek, user)
@@ -153,6 +199,7 @@ def request_join(user, trek: Trek, message: str, share_health_info: bool = False
         message=message.strip(),
         status=status,
         share_health_info=share_health_info,
+        share_personal_info=share_personal_info,
         decided_at=timezone.now() if auto_accepted else None,
     )
     logger.info(
@@ -184,6 +231,10 @@ def decide_join_request(join_request: JoinRequest, approve: bool, note: str = ""
         if approve:
             if trek.is_full:
                 raise exceptions.ValidationError("This trek is full — free a seat before approving.")
+            # The profile or the trip may have changed since they asked.
+            check_gender(trek, join_request.user)
+            if trek.gender_policy != Trek.GenderPolicy.ANY and not join_request.user.profile.gender:
+                raise exceptions.ValidationError("They haven't set their gender, and this trip needs it.")
             _seat_member(trek, join_request.user)
         join_request.status = JoinRequest.Status.APPROVED if approve else JoinRequest.Status.REJECTED
         join_request.decided_note = note.strip()

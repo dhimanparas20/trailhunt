@@ -166,6 +166,7 @@ class ConversationSerializer(serializers.Serializer):
     """One chat partner row: latest message + unread count."""
 
     user = serializers.SerializerMethodField()
+    is_host = serializers.BooleanField()
     unread = serializers.IntegerField()
     last_message = serializers.CharField(allow_blank=True)
     last_message_from = serializers.CharField(allow_blank=True)

@@ -9,13 +9,15 @@ import * as api from "../api/auth";
 import * as reviewsApi from "../api/reviews";
 import { useAuth } from "../auth/AuthContext";
 import { DownloadDialog } from "../components/DownloadDialog";
+import { JoinDetailsFields, PersonalConsent, SafetyConsent, useJoinDetails } from "../components/JoinDetails";
 import { useToast } from "../components/Toast";
 import { enablePush, getPushState, type PushState } from "../lib/notifications";
-import { formatDateRange, formatDateTime, formatMoney, MONEY_SAFETY_NOTICE } from "../lib/format";
+import { formatDateRange, formatDateTime, formatMoney, GENDER_LABELS, GENDER_POLICY_LABELS, MONEY_SAFETY_NOTICE } from "../lib/format";
 import { setDocumentMeta } from "../lib/seo";
 import { ApiError } from "../api/client";
 import { Markdown } from "../components/Markdown";
 import { TrekMapCard } from "../components/TrekMapCard";
+import { GenderCounts, GenderPolicyBadge } from "../components/people";
 import {
   Avatar,
   Badge,
@@ -35,6 +37,8 @@ const PREVIEW_TABS = [
   { key: "highlights", label: "Highlights" },
   { key: "itinerary", label: "Itinerary" },
   { key: "packing", label: "Packing" },
+  { key: "members", label: "Members" },
+  { key: "polls", label: "Polls" },
   { key: "reviews", label: "Reviews" },
 ] as const;
 
@@ -50,6 +54,7 @@ export function TrekPreview() {
   const [tab, setTab] = useState<PreviewTab>("overview");
   const [confirmJoin, setConfirmJoin] = useState(false);
   const [shareHealth, setShareHealth] = useState(false);
+  const [sharePersonal, setSharePersonal] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaveReason, setLeaveReason] = useState("");
 
@@ -59,6 +64,10 @@ export function TrekPreview() {
     queryKey: ["public-trek", slug],
     queryFn: () => api.getPublicTrek(slug, fromSearch),
   });
+  const details = useJoinDetails(
+    { trek: slug },
+    confirmJoin && Boolean(trek?.require_health_info || trek?.require_personal_info || (trek && trek.gender_policy !== "ANY")),
+  );
 
   // Member detail (signed in only) — my_role drives the "You're in" card
   // so existing members never see a "Request to join" box again.
@@ -92,14 +101,24 @@ export function TrekPreview() {
   });
 
   const joinRequest = useMutation({
-    mutationFn: () => api.requestJoin(slug, message.trim(), shareHealth),
-    onSuccess: () => {
-      toast.success("Join request sent — the host will review it.");
+    mutationFn: async () => {
+      await details.save();
+      return api.requestJoin(slug, message.trim(), { shareHealth, sharePersonal });
+    },
+    onSuccess: (request) => {
+      if (request.status === "APPROVED") {
+        toast.success("You're in! Welcome to the trip.");
+        void queryClient.invalidateQueries({ queryKey: ["trek", slug] });
+      } else toast.success("Join request sent. The host will review it.");
       setConfirmJoin(false);
       setShareHealth(false);
+      setSharePersonal(false);
       void queryClient.invalidateQueries({ queryKey: ["my-join-requests"] });
     },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not send the request."),
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : "Could not send the request.");
+      void details.refetch();
+    },
   });
 
   const leaveTrip = useMutation({
@@ -120,6 +139,8 @@ export function TrekPreview() {
   if (!trek) {
     return null;
   }
+  const myGender = user?.profile.gender;
+  const genderBlocked = trek.gender_policy !== "ANY" && Boolean(myGender) && myGender !== trek.gender_policy;
 
   // AEO/SEO: every public trip page gets its own title/description/OG image.
   setDocumentMeta({
@@ -166,6 +187,7 @@ export function TrekPreview() {
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={DIFFICULTY_TONES[trek.difficulty] ?? "muted"}>{trek.difficulty}</Badge>
           <Badge tone={STATUS_TONES[trek.status] ?? "muted"}>{trek.status}</Badge>
+          <GenderPolicyBadge policy={trek.gender_policy} />
           {trek.cost_estimate ? <Badge tone="accent">{formatMoney(trek.cost_estimate, trek.currency)}</Badge> : null}
           {trek.spots_left !== null ? <Badge tone="info">{trek.spots_left} spots left</Badge> : null}
         </div>
@@ -237,7 +259,9 @@ export function TrekPreview() {
             <CalendarDots size={15} className="text-muted" /> {formatDateRange(trek.start_date, trek.end_date)}
           </span>
           <span className="flex items-center gap-1.5">
-            <Users size={15} className="text-muted" /> {trek.member_count} participants
+            <Users size={15} className="text-muted" /> {trek.member_count}{" "}
+            {trek.member_count === 1 ? "participant" : "participants"}
+            <GenderCounts counts={trek.gender_counts} className="ml-1" />
           </span>
         </p>
       </header>
@@ -251,7 +275,11 @@ export function TrekPreview() {
               ? hasPacking
               : entry.key === "highlights"
                 ? hasHighlights
-                : true,
+                : entry.key === "members"
+                  ? trek.members.length > 0
+                  : entry.key === "polls"
+                    ? trek.polls.length > 0
+                    : true,
         ).map((entry) => (
           <button
             key={entry.key}
@@ -419,6 +447,56 @@ export function TrekPreview() {
             </GlassCard>
           ) : null}
 
+          {tab === "members" ? (
+            <GlassCard>
+              <SectionTitle>Who's going</SectionTitle>
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {trek.members.map((person, index) => (
+                  <li key={index} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
+                    <Avatar name={person.display_name} url={person.avatar_url} size={40} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-ink">{person.display_name}</p>
+                      <p className="text-xs text-muted">
+                        {[person.is_host ? "👑 Host" : "", GENDER_LABELS[person.gender]].filter(Boolean).join(" · ") ||
+                          "Participant"}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </GlassCard>
+          ) : null}
+
+          {tab === "polls"
+            ? trek.polls.map((poll) => {
+                const total = poll.options.reduce((sum, option) => sum + option.votes, 0);
+                return (
+                  <GlassCard key={poll.id}>
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="min-w-0 font-semibold break-words text-ink">{poll.question}</p>
+                      <Badge tone={poll.closed ? "muted" : "accent"}>{poll.closed ? "Closed" : "Open"}</Badge>
+                    </div>
+                    <ul className="mt-3 flex flex-col gap-2">
+                      {poll.options.map((option) => (
+                        <li key={option.id} className="relative overflow-hidden rounded-xl border border-line px-4 py-2.5">
+                          <span
+                            aria-hidden
+                            className="absolute inset-y-0 left-0 bg-accent/10"
+                            style={{ width: `${total ? (option.votes / total) * 100 : 0}%` }}
+                          />
+                          <span className="relative flex justify-between gap-3 text-sm text-ink">
+                            <span className="min-w-0 break-words">{option.text}</span>
+                            <span className="tabular shrink-0 font-semibold text-ink-2">{option.votes}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-3 text-xs text-muted">Only people on the trip can vote.</p>
+                  </GlassCard>
+                );
+              })
+            : null}
+
           {tab === "reviews" ? <TrekReviews slug={slug} /> : null}
         </div>
 
@@ -490,7 +568,9 @@ export function TrekPreview() {
               <GlassCard>
                 <SectionTitle>Want to join?</SectionTitle>
                 <p className="mb-3 text-sm text-ink-2">
-                  The host reviews every request. Have a join code instead? It adds you instantly.
+                  {trek.removed_me
+                    ? "The host removed you from this trip. You can rejoin once a host approves your request."
+                    : "The host reviews every request. Have a join code instead? It adds you instantly."}
                 </p>
                 <Textarea
                   rows={3}
@@ -519,16 +599,34 @@ export function TrekPreview() {
                   </div>
                 ) : (
                   <>
+                    {genderBlocked ? (
+                      <p className="mt-3 text-sm font-semibold text-warn">
+                        This trip is {GENDER_POLICY_LABELS[trek.gender_policy].toLowerCase()}, so you can't join it.
+                      </p>
+                    ) : null}
                     <Button
                       variant="primary"
                       full
                       busy={joinRequest.isPending}
+                      disabled={genderBlocked}
                       onClick={() => setConfirmJoin(true)}
                       className="mt-3"
                     >
-                      {trek.auto_accept ? "Join instantly" : "Request to join"}
+                      {trek.removed_me ? "Ask to rejoin" : trek.auto_accept ? "Join instantly" : "Request to join"}
                     </Button>
-                    {trek.auto_accept ? (
+                    {trek.require_health_info || trek.require_personal_info ? (
+                      <p className="mt-2 text-center text-xs text-muted">
+                        The host requires{" "}
+                        {[
+                          trek.require_personal_info ? "gender and personal" : "",
+                          trek.require_health_info ? "safety" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" and ")}{" "}
+                        details. You can add them in the next step.
+                      </p>
+                    ) : null}
+                    {trek.auto_accept && !trek.removed_me ? (
                       <p className="mt-2 text-center text-xs text-on">
                         Auto-accept is on — you join the moment you confirm.
                       </p>
@@ -574,32 +672,17 @@ export function TrekPreview() {
               sharing any money, documents or personal details.
             </p>
 
-            {/* Consent: the host may see my fitness/medical profile. */}
-            <label
-              className={`mt-3 flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${
-                trek.require_health_info && !shareHealth ? "border-warn/40 bg-warn/10" : "border-line bg-glass-2"
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={shareHealth}
-                onChange={(event) => setShareHealth(event.target.checked)}
-                className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]"
-              />
-              <span className="text-sm text-ink-2">
-                Share my fitness & medical details with the host
-                {trek.require_health_info ? (
-                  <span className="ml-1.5 rounded-full bg-warn/20 px-2 py-0.5 text-[11px] font-bold text-warn uppercase tracking-wide">
-                    Required
-                  </span>
-                ) : null}
-                <span className="mt-0.5 block text-xs text-muted">
-                  {trek.require_health_info
-                    ? "This host requires it: your trekking experience, fitness ratings and medical notes go to this host. You cannot request to join without sharing."
-                    : "Optional and off by default — your trekking experience, fitness ratings and medical notes (from your profile) go to this host only if you tick this. Nothing is shared otherwise."}
-                </span>
-              </span>
-            </label>
+            {trek.require_personal_info ? <PersonalConsent checked={sharePersonal} onChange={setSharePersonal} /> : null}
+            <SafetyConsent required={trek.require_health_info} checked={shareHealth} onChange={setShareHealth} />
+            <JoinDetailsFields {...details.fields} />
+            {details.failed ? (
+              <p className="mt-3 text-sm text-danger">
+                Couldn't check what's missing.{" "}
+                <button type="button" className="min-h-11 font-semibold underline" onClick={() => void details.refetch()}>
+                  Try again
+                </button>
+              </p>
+            ) : null}
 
             <div className="mt-5 flex gap-3">
               <Button full onClick={() => setConfirmJoin(false)}>
@@ -609,7 +692,11 @@ export function TrekPreview() {
                 full
                 variant="primary"
                 busy={joinRequest.isPending}
-                disabled={trek.require_health_info && !shareHealth}
+                disabled={
+                  !details.ready ||
+                  (trek.require_health_info && !shareHealth) ||
+                  (trek.require_personal_info && !sharePersonal)
+                }
                 onClick={() => joinRequest.mutate()}
               >
                 I understand — send request

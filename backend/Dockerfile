@@ -29,6 +29,8 @@ COPY . .
 # Windows checkouts may carry CRLF; normalize the entrypoint.
 RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh \
     && mkdir -p media staticfiles
+# Shown on /uptime. Re-runs whenever the code above changes.
+RUN date -u +%Y-%m-%dT%H:%M:%SZ > /etc/trailhunt-built-at
 
 RUN addgroup --system app && adduser --system --ingroup app --shell /bin/sh app \
     && chown -R app:app /workspace /opt/venv

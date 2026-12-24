@@ -117,3 +117,25 @@ export const LINK_LABELS: Record<string, { label: string; icon: "whatsapp-logo" 
   MAPS: { label: "Map / meeting point", icon: "map-pin" },
   OTHER: { label: "Link", icon: "link" },
 };
+
+/** The three self-ratings every fitness form asks for. */
+export const FITNESS_RATINGS = [
+  { key: "strength", label: "Strength" },
+  { key: "endurance", label: "Endurance" },
+  { key: "altitude", label: "Altitude tolerance" },
+] as const;
+
+/** States and union territories, as the API stores them. */
+export const INDIAN_STATES = [
+  "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
+  "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
+  "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
+  "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh",
+  "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
+  "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh",
+  "Lakshadweep", "Puducherry",
+];
+
+/** Trips that only take one gender; "ANY" has no label on purpose. */
+export const GENDER_POLICY_LABELS: Record<string, string> = { FEMALE: "Women only", MALE: "Men only" };
+export const GENDER_LABELS: Record<string, string> = { MALE: "Male", FEMALE: "Female", OTHER: "Other" };

@@ -101,6 +101,7 @@ export interface DirectMessage {
 
 export interface Conversation {
   user: { user_id: number; display_name: string; avatar_url: string | null };
+  is_host: boolean;
   unread: number;
   last_message: string;
   last_message_from: string;

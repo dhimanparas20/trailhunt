@@ -48,12 +48,27 @@ trailhunt/
   `?page=&page_size=` (max 100). Custom: `?group_by=category` on the checklist endpoint.
 - **Errors**: `{message, errors}` (core.exceptions.api_exception_handler).
 - **Encryption at rest**: `core.fields.EncryptedTextField` (Fernet) for emails, phone,
-  emergency contact, public link values. Lookups/uniqueness use `email_hash`
+  emergency contact, birth date, medical fields, blood group, public link values,
+  private messages (both chats, join requests, connection notes, inquiries),
+  leave reasons, notification bodies and push keys. To encrypt an existing column
+  add `encrypt_existing(...)` (`core.encrypt_columns`) to the migration after the
+  `AlterField`. Trip content, Q&A, polls, expenses and names stay plain (searched). Lookups/uniqueness use `email_hash`
   (keyed HMAC-SHA256, `core.crypto.lookup_hash`, purpose-bound). Never filter on
   encrypted columns.
-- **Join flow**: join code = auto-join (capacity checked); public listed treks →
+- **Join flow**: join code = auto-join (capacity and requirements checked); public listed treks →
   `JoinRequest` PENDING, or **WAITLISTED when full**; hosts approve/reject with an
   optional `note` (decide endpoint).
+- **Join requirements**: `Trek.require_health_info` and `require_personal_info`
+  bind join requests **and** join codes. The field lists live only in
+  `treks/requirements.py`. What someone agreed to share sits on their approved
+  `JoinRequest` (code joins write one too) and ends when they leave.
+- **Gender policy**: `Trek.gender_policy` (`ANY`/`FEMALE`/`MALE`) is checked on
+  requests, codes and host approval; hosts and existing members are exempt.
+  An unset gender counts as missing and is asked for.
+- **Removed members**: kicking someone writes a `TrekRemoval`; their join code
+  and auto-accept stop working until a host approves a request (approval
+  deletes the row). Leaving on your own does not. Always kick through
+  `treks.services.remove_member`.
 - **Reviews**: only participants of a host's treks; one per author/host; host replies
   once; images via media storage → served through read-time **presigned URLs** when
   `DJANGO_USE_S3=true` (`core.s3_urls` — in60z §3.0.1 pattern).
@@ -77,6 +92,11 @@ trailhunt/
 - **IPython shell**: `.ipython/profile_default` (persistent history + ghost suggestions),
   startup loads rich + autoreload, helpers `cls()`, `drop_treks(yes=True)`,
   `wipe_trek(slug, yes=True)`, `drop_users(yes=True)`.
+- **Status page**: `/uptime` (FE) reads `GET /api/v1/uptime/` (`core/uptime.py`):
+  checks at most every 9 min, results in Valkey, never returns errors, hosts or
+  commit data. The version lives in `core/version.py`: bump it per release.
+  `.github/workflows/uptime.yml` checks from outside every hour and `ci.yml` runs
+  the tests; the page shows both when `GITHUB_TOKEN` is set.
 - **/ping/ access-log noise**: successful pings are filtered out
   (`core.logging_filters.SkipPingAccessFilter` wired in `core/gunicorn.conf.py`).
 

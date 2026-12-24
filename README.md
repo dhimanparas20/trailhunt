@@ -82,7 +82,7 @@ drf-api-logger with masked bodies, import/export (CSV/XLSX) on users/treks/expen
 `is_host` is strictly the HOST role; superusers get a separate `is_platform_admin` flag
 in the API.
 
-**Security:** emails/phones/emergency contacts **encrypted at rest** (Fernet) with keyed
+**Security:** emails, phones, medical details and private messages **encrypted at rest** (Fernet) with keyed
 HMAC lookup columns; passwords hashed (Django PBKDF2); JWT 15 min access + 7 day refresh
 with rotation + DB blacklist; review photos on S3 served via **short-lived signed URLs**
 (when S3 enabled); rate limiting + the job queue stored in Valkey; security headers; secrets never

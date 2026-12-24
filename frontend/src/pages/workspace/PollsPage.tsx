@@ -1,6 +1,6 @@
 /**
- * Polls: WhatsApp-style group polls. Any member creates one; only the
- * creator (and hosts) can close/reopen/delete. Anonymous polls show counts
+ * Polls: WhatsApp-style group polls. Members create them
+ * while the host allows it; only the creator (and hosts) can close/reopen/delete. Anonymous polls show counts
  * only; polls can auto-close at a chosen time.
  */
 
@@ -48,6 +48,7 @@ export function PollsPage() {
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not delete the poll."),
   });
 
+  const canCreate = trek.allow_member_polls || trek.is_host || trek.is_platform_admin;
   const canManage = (poll: interactions.Poll) =>
     poll.is_mine || trek.is_host || trek.is_platform_admin;
 
@@ -55,17 +56,19 @@ export function PollsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">Decide things together — dinner spot, departure time, anything.</p>
-        <Button variant={creating ? "secondary" : "primary"} onClick={() => setCreating((open) => !open)}>
-          {creating ? <X size={15} /> : <Plus size={15} />} {creating ? "Cancel" : "New poll"}
-        </Button>
+        {canCreate ? (
+          <Button variant={creating ? "secondary" : "primary"} onClick={() => setCreating((open) => !open)}>
+            {creating ? <X size={15} /> : <Plus size={15} />} {creating ? "Cancel" : "New poll"}
+          </Button>
+        ) : null}
       </div>
 
-      {creating ? <CreatePoll slug={slug} onDone={() => { setCreating(false); refresh(); }} /> : null}
+      {creating && canCreate ? <CreatePoll slug={slug} onDone={() => { setCreating(false); refresh(); }} /> : null}
 
       {polls.isLoading ? (
         <Skeleton className="h-40" />
       ) : (polls.data?.items.length ?? 0) === 0 ? (
-        <EmptyState title="No polls yet" note="Create the first one — everyone on this trip can vote." />
+        <EmptyState title="No polls yet" note={canCreate ? "Create the first one. Everyone on this trip can vote." : "The host creates polls on this trip. They show up here for you to vote."} />
       ) : (
         (polls.data?.items ?? []).map((poll) => (
           <PollCard

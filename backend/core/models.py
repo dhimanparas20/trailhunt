@@ -2,6 +2,8 @@
 
 from django.db import models
 
+from core.fields import EncryptedTextField
+
 
 class Feedback(models.Model):
     """Bug report / feature request / general feedback from any user.
@@ -11,7 +13,7 @@ class Feedback(models.Model):
     """
 
     name = models.CharField(max_length=120)
-    email = models.EmailField(blank=True)
+    email = EncryptedTextField(blank=True)
     subject = models.CharField(max_length=200)
     content = models.TextField()
     is_read = models.BooleanField(default=False)

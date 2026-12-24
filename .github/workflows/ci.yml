@@ -1,0 +1,55 @@
+name: CI
+
+# The last results on main show on https://trailhunt.in/uptime.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DJANGO_SETTINGS_MODULE: core.settings_test
+      DJANGO_DEBUG: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      # Each step runs even when an earlier one failed, so one push shows every problem.
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: uv run python manage.py test
+      - name: Missing migrations
+        if: ${{ !cancelled() }}
+        run: uv run python manage.py makemigrations --check --dry-run
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: uv run ruff check .
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Types and build
+        run: npm run build

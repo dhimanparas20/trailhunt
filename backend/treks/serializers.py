@@ -7,9 +7,13 @@ Visibility rules:
 - Member list serializer: display identity only — never emails/phones.
 """
 
+from django.db.models import Count, Prefetch
 from rest_framework import serializers
 
+from interactions.models import PollOption
+
 from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember, TripHighlight
+from .requirements import personal_details
 from .services import create_trek
 
 
@@ -81,6 +85,7 @@ class TrekPublicSerializer(serializers.ModelSerializer):
     host_name = serializers.CharField(source="created_by.display_name", read_only=True)
     host_avatar = serializers.SerializerMethodField()
     member_count = serializers.SerializerMethodField()
+    gender_counts = serializers.DictField(child=serializers.IntegerField(), read_only=True)
     spots_left = serializers.SerializerMethodField()
     cover_image_url = serializers.SerializerMethodField()
     avg_rating = serializers.SerializerMethodField()
@@ -105,11 +110,14 @@ class TrekPublicSerializer(serializers.ModelSerializer):
             "map_location",
             "auto_accept",
             "require_health_info",
+            "require_personal_info",
+            "gender_policy",
             "cover_image_url",
             "host_id",
             "host_name",
             "host_avatar",
             "member_count",
+            "gender_counts",
             "spots_left",
             "avg_rating",
             "review_count",
@@ -153,6 +161,10 @@ class TrekPublicDetailSerializer(TrekPublicSerializer):
     show_shared_items = serializers.BooleanField(read_only=True)
     show_personal_items = serializers.BooleanField(read_only=True)
     show_highlights = serializers.BooleanField(read_only=True)
+    show_polls = serializers.BooleanField(read_only=True)
+    show_members = serializers.BooleanField(read_only=True)
+    polls = serializers.SerializerMethodField()
+    members = serializers.SerializerMethodField()
     cost_includes = serializers.JSONField(read_only=True)
     links = serializers.SerializerMethodField()
     announcements = serializers.SerializerMethodField()
@@ -160,6 +172,8 @@ class TrekPublicDetailSerializer(TrekPublicSerializer):
     shared_items = serializers.SerializerMethodField()
     personal_items = serializers.SerializerMethodField()
     highlights = serializers.SerializerMethodField()
+    # The viewer was removed by a host: joining needs approval, even on auto-accept.
+    removed_me = serializers.SerializerMethodField()
 
     class Meta(TrekPublicSerializer.Meta):
         fields = TrekPublicSerializer.Meta.fields + (
@@ -168,6 +182,10 @@ class TrekPublicDetailSerializer(TrekPublicSerializer):
             "show_shared_items",
             "show_personal_items",
             "show_highlights",
+            "show_polls",
+            "show_members",
+            "polls",
+            "members",
             "cost_includes",
             "links",
             "announcements",
@@ -175,7 +193,49 @@ class TrekPublicDetailSerializer(TrekPublicSerializer):
             "shared_items",
             "personal_items",
             "highlights",
+            "removed_me",
         )
+
+    def get_polls(self, obj) -> list[dict]:
+        """Questions and totals only: who voted or asked stays on the trip."""
+        if not obj.show_polls:
+            return []
+        polls = obj.polls.prefetch_related(
+            Prefetch("options", queryset=PollOption.objects.annotate(vote_total=Count("votes")))
+        )[:20]
+        return [
+            {
+                "id": poll.pk,
+                "question": poll.question,
+                "closed": poll.is_effectively_closed,
+                "options": [{"id": o.pk, "text": o.text, "votes": o.vote_total} for o in poll.options.all()],
+            }
+            for poll in polls
+        ]
+
+    def get_members(self, obj) -> list[dict]:
+        """Name, photo, gender and role; no ids, profiles stay behind their own rules."""
+        if not obj.show_members:
+            return []
+        rows = (
+            obj.members.exclude(role__in=[TrekMember.Role.HELD, TrekMember.Role.LEFT])
+            .select_related("user", "user__profile")
+            .order_by("joined_at", "pk")[:100]
+        )
+        people = [
+            {
+                "display_name": row.user.display_name,
+                "avatar_url": getattr(row.user.profile, "avatar_url", None),
+                "gender": row.user.profile.gender,
+                "is_host": row.role == TrekMember.Role.HOST,
+            }
+            for row in rows
+        ]
+        return sorted(people, key=lambda person: not person["is_host"])
+
+    def get_removed_me(self, obj) -> bool:
+        user = getattr(self.context.get("request"), "user", None)
+        return bool(user and user.is_authenticated and obj.removals.filter(user=user).exists())
 
     def get_links(self, obj) -> list[dict]:
         links = obj.links.filter(is_public=True).order_by("kind", "created_at")
@@ -254,6 +314,7 @@ class TrekDetailSerializer(TrekPublicSerializer):
 
     class Meta(TrekPublicSerializer.Meta):
         fields = TrekPublicSerializer.Meta.fields + (
+            "max_participants",
             "meeting_point",
             "is_listed",
             "is_full",
@@ -263,6 +324,9 @@ class TrekDetailSerializer(TrekPublicSerializer):
             "show_shared_items",
             "show_personal_items",
             "show_highlights",
+            "show_polls",
+            "show_members",
+            "allow_member_polls",
             "links",
             "highlights",
             "join_code",
@@ -359,11 +423,16 @@ class TrekWriteSerializer(serializers.ModelSerializer):
             "is_listed",
             "auto_accept",
             "require_health_info",
+            "require_personal_info",
+            "gender_policy",
             "show_itinerary",
             "show_announcements",
             "show_shared_items",
             "show_personal_items",
             "show_highlights",
+            "show_polls",
+            "show_members",
+            "allow_member_polls",
             "max_participants",
             "cost_estimate",
             "currency",
@@ -480,6 +549,11 @@ class JoinRequestSerializer(serializers.ModelSerializer):
     avatar_url = serializers.SerializerMethodField()
     trek_title = serializers.CharField(source="trek.title", read_only=True)
     trek_slug = serializers.CharField(source="trek.slug", read_only=True)
+    # Only on requests where the person agreed to share it with the hosts.
+    personal = serializers.SerializerMethodField()
+    trek_is_listed = serializers.BooleanField(source="trek.is_listed", read_only=True)
+    # Host list only (annotated there): a host removed this person earlier.
+    was_removed = serializers.SerializerMethodField()
 
     class Meta:
         model = JoinRequest
@@ -490,17 +564,26 @@ class JoinRequestSerializer(serializers.ModelSerializer):
             "avatar_url",
             "message",
             "share_health_info",
+            "personal",
             "status",
             "decided_note",
             "created_at",
             "decided_at",
             "trek_title",
             "trek_slug",
+            "trek_is_listed",
+            "was_removed",
         )
         read_only_fields = fields
 
+    def get_was_removed(self, obj) -> bool:
+        return bool(getattr(obj, "was_removed", False))
+
     def get_avatar_url(self, obj) -> str | None:
         return getattr(obj.user.profile, "avatar_url", None)
+
+    def get_personal(self, obj) -> dict | None:
+        return personal_details(obj.user) if obj.share_personal_info else None
 
 
 class AnnouncementSerializer(serializers.ModelSerializer):

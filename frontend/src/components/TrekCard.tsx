@@ -10,6 +10,7 @@ import { MapPin, Star, Users } from "@phosphor-icons/react";
 import * as api from "../api/auth";
 import { formatDateRange, formatMoney } from "../lib/format";
 import { RIDGES } from "../lib/ridges";
+import { GenderCounts, GenderPolicyBadge } from "./people";
 import { Avatar, Badge, STATUS_TONES } from "./ui";
 
 /** Photo, or a drawn ridgeline when the host has not added one. */
@@ -93,6 +94,8 @@ export function TrekCard({ trek, fromSearch = false }: {
                 <Users size={13} /> {trek.spots_left === 0 ? "Full" : `${trek.spots_left} ${trek.spots_left === 1 ? "spot" : "spots"} left`}
               </Badge>
             ) : null}
+            <GenderPolicyBadge policy={trek.gender_policy} />
+            <GenderCounts counts={trek.gender_counts} className="sm:ml-auto" />
           </div>
           <div className="mt-auto flex items-end justify-between gap-3 pt-5">
             <span

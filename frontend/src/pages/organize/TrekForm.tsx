@@ -9,7 +9,7 @@ import { Image as ImageIcon, Mountains, Plus, X } from "@phosphor-icons/react";
 import * as api from "../../api/auth";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
-import { TRIP_TYPES } from "../../lib/format";
+import { TRIP_TYPES, INDIAN_STATES } from "../../lib/format";
 import { Button, GlassCard, Input, Select, Textarea } from "../../components/ui";
 import { MapLocationPicker } from "../../components/MapLocationPicker";
 
@@ -29,6 +29,8 @@ const EMPTY = {
   is_listed: true,
   auto_accept: false,
   require_health_info: false,
+  require_personal_info: false,
+  gender_policy: "ANY",
   max_participants: "",
   cost_estimate: "",
 };
@@ -68,8 +70,10 @@ export function TrekForm() {
       status: trek.status,
       is_listed: trek.is_listed,
       auto_accept: (trek as { auto_accept?: boolean }).auto_accept ?? false,
-      require_health_info: (trek as { require_health_info?: boolean }).require_health_info ?? false,
-      max_participants: "",
+      require_health_info: trek.require_health_info ?? false,
+      require_personal_info: trek.require_personal_info ?? false,
+      gender_policy: trek.gender_policy ?? "ANY",
+      max_participants: trek.max_participants ? String(trek.max_participants) : "",
       cost_estimate: trek.cost_estimate ?? "",
     });
     setCostIncludes(trek.cost_includes ?? []);
@@ -99,6 +103,8 @@ export function TrekForm() {
         is_listed: form.is_listed,
         auto_accept: form.auto_accept,
         require_health_info: form.require_health_info,
+        require_personal_info: form.require_personal_info,
+        gender_policy: form.gender_policy,
         cost_estimate: form.cost_estimate ? form.cost_estimate : null,
         cost_includes: costIncludes,
       };
@@ -232,15 +238,7 @@ export function TrekForm() {
           <Input label="Location / region" placeholder="Uttarkashi, Uttarakhand" value={form.location} onChange={set("location")} />
           <Select label="State / UT" value={form.state} onChange={set("state")}>
             <option value="">Not set</option>
-            {[
-              "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
-              "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
-              "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
-              "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh",
-              "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
-              "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh",
-              "Lakshadweep", "Puducherry",
-            ].map((name) => (
+            {INDIAN_STATES.map((name) => (
               <option key={name} value={name}>
                 {name}
               </option>
@@ -357,13 +355,47 @@ export function TrekForm() {
             className="size-4 accent-accent"
           />
           <span className="flex-1 text-sm text-ink-2">
-            Require fitness & medical details
+            Require safety details
             <span className="block text-xs text-muted">
-              On: guests must share their safety profile (fitness ratings, medical notes) before their join
-              request can be submitted. Off (default): sharing is optional.
+              People must fill in and share their experience, fitness ratings, medical details and emergency
+              contact before they join. Off: sharing is optional.
             </span>
           </span>
         </label>
+
+        <label className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-3">
+          <input
+            type="checkbox"
+            checked={form.require_personal_info}
+            onChange={(event) => setForm((current) => ({ ...current, require_personal_info: event.target.checked }))}
+            className="size-4 accent-accent"
+          />
+          <span className="flex-1 text-sm text-ink-2">
+            Require gender and personal details
+            <span className="block text-xs text-muted">
+              People must fill in and share their name, gender, date of birth, city and state before they join.
+            </span>
+          </span>
+        </label>
+        <Select
+          label="Who can join"
+          value={form.gender_policy}
+          onChange={(event) => setForm((current) => ({ ...current, gender_policy: event.target.value }))}
+        >
+          <option value="ANY">Everyone</option>
+          <option value="FEMALE">Women only</option>
+          <option value="MALE">Men only</option>
+        </Select>
+        {form.gender_policy !== "ANY" ? (
+          <p className="px-1 text-xs text-muted">
+            Checked against the gender on each person's profile, for public requests and invite links alike.
+          </p>
+        ) : null}
+        {form.require_health_info || form.require_personal_info || form.gender_policy !== "ANY" ? (
+          <p className="px-1 text-xs text-muted">
+            Applies to join requests and invite links. People already on the trip aren't affected.
+          </p>
+        ) : null}
 
         <div className="flex justify-end gap-2">
           <Button onClick={() => navigate(-1)}>Cancel</Button>

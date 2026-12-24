@@ -11,7 +11,7 @@ from django.contrib import admin
 from django.utils.html import format_html
 from import_export.admin import ExportActionModelAdmin
 
-from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember
+from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember, TrekRemoval
 
 
 def _qr_data_uri(url: str) -> str:
@@ -31,6 +31,16 @@ class TrekMemberInline(admin.TabularInline):
     fields = ("user", "role", "joined_at")
     readonly_fields = ("joined_at",)
     raw_id_fields = ("user",)
+
+
+class TrekRemovalInline(admin.TabularInline):
+    """Delete a row to let that person use the join code again."""
+
+    model = TrekRemoval
+    extra = 0
+    fields = ("user", "removed_by", "created_at")
+    readonly_fields = ("created_at",)
+    raw_id_fields = ("user", "removed_by")
 
 
 class TrekLinkInline(admin.TabularInline):
@@ -64,7 +74,7 @@ class TrekAdmin(ExportActionModelAdmin):
     list_filter = ("status", "difficulty", "is_listed")
     search_fields = ("title", "location")
     date_hierarchy = "start_date"
-    inlines = (TrekMemberInline, TrekLinkInline, JoinRequestInline)
+    inlines = (TrekMemberInline, TrekRemovalInline, TrekLinkInline, JoinRequestInline)
     readonly_fields = (
         "slug",
         "join_code",
@@ -88,6 +98,7 @@ class TrekAdmin(ExportActionModelAdmin):
                     "difficulty",
                     "status",
                     "is_listed",
+                    "gender_policy",
                     "max_participants",
                     "cost_estimate",
                     "currency",

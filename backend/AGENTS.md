@@ -31,6 +31,9 @@ core/                # NOT a plain settings folder — it is an installed app
 ├── s3_urls.py       # sign_media_url: read-time presigned URLs (in60z §3.0.1)
 ├── analytics.py    # /admin/analytics/ dashboard (stat groups, charts, ?days=)
 ├── jobs.py          # /admin/tasks/ Huey dashboard (queue, controls, ledger)
+├── uptime.py        # GET /uptime/: status checks, history, GitHub results
+├── version.py       # the app version + image build time
+├── encrypt_columns.py  # migration helper: encrypt existing rows
 ├── logging_filters.py  # drops successful /ping/ access lines
 └── gunicorn.conf.py    # prod config (also wires the ping filter)
 
@@ -73,15 +76,16 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `GET /treks/public/` + `/<slug>/` | anon | listed non-draft; filters: difficulty, status, state, min_cost, max_cost; `q` also matches host display_name |
 | `POST /treks/` | JWT | creator becomes HOST (response = detail serializer) |
 | `GET /treks/`, `GET/PATCH/DELETE /treks/{slug}/` | JWT | host list; retrieve = members only; edit = host; delete = creator |
-| `POST /join/<code>/` | JWT | auto-join, capacity-checked, idempotent |
-| `POST /join-requests/` | JWT | listed treks; WAITLISTED automatically when full |
+| `POST /join/<code>/` `{share_health_info?, share_personal_info?}` | JWT | auto-join, capacity- and requirement-checked, idempotent |
+| `GET /join-requirements/?code=` or `?trek=` | JWT | what the host requires + my `missing` profile fields (`treks/requirements.py`) |
+| `POST /join-requests/` | JWT | listed treks by `trek`; WAITLISTED automatically when full. `code` instead of `trek` lets a removed member ask on a private trek |
 | `GET /treks/{slug}/join-requests/` + `POST .../{pk}/decide/` | host | approve/reject + optional note |
 | `GET /treks/{slug}/members/` + `DELETE /{user_id}/` | member/host | display identity only; LEFT rows only for hosts with `?include_left=true` |
 | `POST /treks/{slug}/members/{user_pk}/promote\|demote\|hold\|activate/` | host (demote = creator) | HELD members lose workspace access until reactivated |
 | `GET /treks/{slug}/summary/` | member | badge counters: unread_messages, open_polls, newest_poll_at, (hosts) pending_requests |
 | `GET /treks/{slug}/highlights/{id}/download/`, `GET /treks/public/{slug}/highlights/{id}/download/` | member / anon while `show_highlights` | attachment stream; the CDN has no CORS, so the SPA cannot save from `image_url` |
 | CRUD `/treks/{slug}/highlights/` (≤7, 50MB each) | member read / host write | public display follows trek `show_highlights` |
-| CRUD `/treks/{slug}/polls/` + `POST .../{pk}/vote\|close\|reopen/` | member | anonymous polls hide voters; `closes_at` auto-closes; close/reopen/delete = creator or hosts |
+| CRUD `/treks/{slug}/polls/` + `POST .../{pk}/vote\|close\|reopen/` | member (create: hosts only when `allow_member_polls` is off) | anonymous polls hide voters; public page shows totals only, while `show_polls`; `closes_at` auto-closes; close/reopen/delete = creator or hosts |
 | GET/POST `/treks/{slug}/chat/` + `/chat/{user_pk}/` | member | host↔member threads only; GET marks read; POST accepts `reply_to` |
 | POST `/treks/{slug}/react/` | member | toggles emoji on `reply` or `message` targets |
 | CRUD `/treks/{slug}/links/` `/announcements/` | member read / host write | |
@@ -126,8 +130,8 @@ stops new jobs; running work drains). Throttles now live in Valkey too
 3. **Filter/sort/search = whitelists only** (`filters.py`, `filterset_class`,
    `search_fields`, `ordering_fields`). Never pass user strings into querysets.
 4. **Throttles**: default anon/user classes from settings; scoped via
-   `throttle_scope` (register 10/h, auth 30/min, join 10/h, connect 30/h,
-   chat 60/min, write 30/min).
+   `throttle_scope` (register 10/h, auth 30/min, join 10/h, join_check 60/h,
+   connect 30/h, chat 60/min, write 30/min).
    A scope budgets **writes only**; use `core.throttling.SCOPED_THROTTLES` so
    reads keep the default limits. On `@api_view` functions set the scope on
    the class (`my_view.cls.throttle_scope = "write"`) — setting it on the
@@ -187,7 +191,7 @@ without scheme once CloudFront is live).
 ## Testing
 
 `DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test`
-(228 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
+(265 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
 forces DEBUG=false), SQLite `:memory:`, throttles off, `WEBPUSH_DISABLE=True`
 (notify is a no-op; task/delivery paths are unit-tested directly in
 `notifications/tests.py` with a mocked `pywebpush`). Test factories live in

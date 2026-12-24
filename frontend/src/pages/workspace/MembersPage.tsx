@@ -7,11 +7,11 @@ import { ArrowsClockwise, Crown, Heartbeat, MapPin, PauseCircle, PlayCircle, Pro
 
 import * as api from "../../api/auth";
 import { ApiError } from "../../api/client";
-import { EXPERIENCE_LABELS, formatDate } from "../../lib/format";
+import { EXPERIENCE_LABELS, formatDate, GENDER_LABELS } from "../../lib/format";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { useWorkspace } from "./TrekWorkspace";
-import { ConnectButton, GenderTag, PersonAvatar, placeOf } from "../../components/people";
+import { GenderCounts, ConnectButton, GenderTag, PersonAvatar, placeOf } from "../../components/people";
 import { Badge, Button, ConfirmDialog, EmptyState, GlassCard, Pagination, Skeleton } from "../../components/ui";
 import { Link } from "react-router-dom";
 
@@ -93,6 +93,7 @@ export function MembersPage() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2 text-sm text-muted">
         <Users size={16} /> {data.total} {data.total === 1 ? "participant" : "participants"}
+        <GenderCounts counts={trek.gender_counts} />
         {canManage ? <span className="ml-1">· you manage this crew</span> : null}
       </div>
 
@@ -199,7 +200,7 @@ export function MembersPage() {
                 <div className="mt-1">
                   <ActionButton
                     icon={<Heartbeat size={13} />}
-                    label="Safety & fitness details"
+                    label="Shared details"
                     busy={busy}
                     tone="accent"
                     onClick={() => setHealthUserId(member.user_id)}
@@ -232,7 +233,7 @@ export function MembersPage() {
       <ConfirmDialog
         open={removeId !== null}
         title="Remove this participant?"
-        note="They lose access to the trip immediately. They can request to rejoin."
+        note="They lose access immediately, and the invite link stops working for them. They can only come back if a host approves their request."
         confirmLabel="Remove"
         danger
         busy={remove.isPending}
@@ -301,7 +302,7 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Safety and fitness details"
+      aria-label="Shared details"
       className="scrim"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -311,7 +312,7 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="flex items-center gap-2 text-lg font-bold text-ink">
-              <ShieldCheck size={20} className="text-accent" /> Safety & fitness
+              <ShieldCheck size={20} className="text-accent" /> Shared details
             </p>
             <p className="mt-0.5 text-sm text-muted">
               {health.data?.display_name ?? "…"} · shared with you at join time
@@ -328,11 +329,26 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
           <div className="mt-5 rounded-2xl border border-line bg-glass-2 p-4 text-center">
             <p className="text-sm font-semibold text-ink-2">This member chose not to share their details</p>
             <p className="mt-1 text-xs text-muted">
-              Only participants who tick the consent box when requesting to join appear here.
+              You only see details people agreed to share when they joined.
             </p>
           </div>
         ) : health.data ? (
           <div className="mt-5 flex flex-col gap-3">
+            {health.data.personal ? (
+              <>
+                {health.data.personal.full_name ? <DetailRow label="Name" value={health.data.personal.full_name} /> : null}
+                {health.data.personal.gender ? (
+                  <DetailRow label="Gender" value={GENDER_LABELS[health.data.personal.gender] ?? health.data.personal.gender} />
+                ) : null}
+                {health.data.personal.age ? <DetailRow label="Age" value={`${health.data.personal.age} years`} /> : null}
+                {health.data.personal.city || health.data.personal.state ? (
+                  <DetailRow
+                    label="From"
+                    value={[health.data.personal.city, health.data.personal.state].filter(Boolean).join(", ")}
+                  />
+                ) : null}
+              </>
+            ) : null}
             {health.data.trekking_experience ? (
               <DetailRow label="Experience" value={EXPERIENCE_LABELS[health.data.trekking_experience] ?? health.data.trekking_experience} />
             ) : null}
@@ -340,7 +356,7 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
               <div className="rounded-2xl border border-line bg-glass-2 px-4 py-3">
                 <p className="text-xs font-semibold tracking-wide text-muted uppercase">Self-rated fitness (1-10)</p>
                 <div className="mt-2 flex flex-wrap gap-4">
-                  {Object.entries(health.data.fitness_ratings).map(([key, value]) => (
+                  {Object.entries(health.data.fitness_ratings ?? {}).map(([key, value]) => (
                     <div key={key} className="text-center">
                       <p className="tabular text-lg font-bold text-accent">{value}</p>
                       <p className="text-[11px] text-muted capitalize">{key}</p>

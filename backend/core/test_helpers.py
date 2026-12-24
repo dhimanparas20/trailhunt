@@ -87,6 +87,25 @@ class FakeRedis:
     def ping(self):
         return True
 
+    # -- lists and counters (uptime) --------------------------------------
+    def lpush(self, key, *values):
+        for value in values:
+            self.store.setdefault(key, []).insert(0, value)
+        return len(self.store[key])
+
+    def lrange(self, key, start, stop):
+        return self.store.get(key, [])[start : stop + 1]
+
+    def ltrim(self, key, start, stop):
+        if key in self.store:
+            self.store[key] = self.store[key][start : stop + 1]
+        return True
+
+    def hincrby(self, key, field, amount=1):
+        bucket = self.store.setdefault(key, {})
+        bucket[field] = int(bucket.get(field, 0)) + amount
+        return bucket[field]
+
     # -- hashes (executing tracker) --------------------------------------
     def hset(self, key, field=None, value=None, mapping=None):
         bucket = self.store.setdefault(key, {})

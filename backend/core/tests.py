@@ -2,13 +2,17 @@
 
 from unittest import mock
 
+import requests
 from django.db import connection
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory
 
+from core import uptime
+from core.encrypt_columns import decrypt_rows, encrypt_rows
 from core.throttling import RedisScopedRateThrottle, parse_rate
+from interactions.models import DirectMessage
 
 from .test_helpers import APITestBase, FakeRedis
 
@@ -208,3 +212,126 @@ class AdminDashboardTests(APITestBase):
         treks, people = baseline.get(self.host.pk, (0, 0))
         host = next(host for host in _top_hosts() if host.pk == self.host.pk)
         self.assertEqual((host.treks_hosted, host.members_hosted), (treks + 3, people + 6))
+
+
+class UptimeTests(APITestBase):
+    """/uptime: checks run when due, problems are logged, nothing private leaks."""
+
+    def setUp(self):
+        self.redis = FakeRedis()
+        self.enterContext(mock.patch("core.uptime.get_redis", return_value=self.redis))
+
+    def _get(self):
+        response = self.client.get("/api/v1/uptime/")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        return data, {part["key"]: part["state"] for part in data["parts"]}
+
+    def _due(self):
+        self.redis.delete("uptime:lock")
+
+    def test_one_check_however_many_ask(self):
+        uptime.beat()
+        data, states = self._get()
+        self.assertTrue(data["ok"])
+        # No trip has a cover, so there was no file to ask about.
+        self.assertEqual(states, {"api": "up", "queue": "up", "worker": "up", "media": "skipped"})
+        self.assertEqual(data["version"], uptime.__version__)
+        data, _ = self._get()
+        self.assertEqual(len(data["checks"]), 1)
+        self.assertEqual(data["parts"][0]["days"][-1]["up"], 1)
+        self.assertEqual(len(data["parts"][0]["days"]), 30)
+
+    def test_dead_worker_is_a_problem_and_then_recovers(self):
+        self.assertEqual(self._get()[1]["worker"], "skipped")
+        uptime.beat()
+        self._due()
+        self._get()
+        self.redis.set("uptime:worker-beat", 1)
+        self._due()
+        data, states = self._get()
+        self.assertEqual(states["worker"], "down")
+        self.assertFalse(data["ok"])
+        uptime.beat()
+        self._due()
+        data, _ = self._get()
+        self.assertTrue(data["ok"])
+        self.assertEqual([(row["part"], row["to"]) for row in data["problems"]], [("worker", "up"), ("worker", "down")])
+
+    def test_media_that_does_not_answer_is_down(self):
+        type(self.trek).objects.filter(pk=self.trek.pk).update(cover_image="covers/x.jpg")
+        with mock.patch("core.uptime.default_storage.exists", side_effect=OSError("secret-host refused")):
+            response = self.client.get("/api/v1/uptime/")
+        self.assertEqual(response.json()["parts"][3]["state"], "down")
+        self.assertNotIn("secret-host", response.content.decode())
+
+    def test_page_still_answers_without_redis(self):
+        with mock.patch("core.uptime.get_redis", side_effect=ConnectionError("down")):
+            data, states = self._get()
+        self.assertFalse(data["ok"])
+        self.assertEqual((states["api"], states["queue"]), ("up", "down"))
+
+    def test_each_build_is_listed_once(self):
+        with mock.patch("core.uptime.built_at", return_value="2026-12-24T10:00:00Z"):
+            self._get()
+            self._due()
+            data, _ = self._get()
+        self.assertEqual(data["releases"], [{"version": uptime.__version__, "t": "2026-12-24T10:00:00Z"}])
+
+    @override_settings(GITHUB_TOKEN="test-token")
+    def test_github_results_are_reduced_to_outcomes(self):
+        def answer(url, **kwargs):
+            self.assertEqual(kwargs["headers"]["Authorization"], "Bearer test-token")
+            runs = [
+                {"created_at": "2026-12-24T09:00:00Z", "status": "completed", "conclusion": c, "display_title": "private"}
+                for c in ("success", "failure")
+            ]
+            return mock.Mock(status_code=200, json=lambda: {"workflow_runs": runs})
+
+        with mock.patch("core.uptime.requests.get", side_effect=answer) as get:
+            data, _ = self._get()
+            self._get()
+        self.assertEqual(get.call_count, 2)  # one per workflow, then kept for a minute
+        self.assertEqual([run["outcome"] for run in data["delivery"]["tests"]], ["ok", "failed"])
+        self.assertEqual(data["delivery"]["outside"], {"ok": 1, "failed": 1})
+        self.assertNotIn("private", str(data))
+
+    @override_settings(GITHUB_TOKEN="expired")
+    def test_page_works_when_github_refuses(self):
+        refused = mock.Mock(status_code=401)
+        refused.raise_for_status.side_effect = requests.HTTPError("401")
+        with mock.patch("core.uptime.requests.get", return_value=refused):
+            data, _ = self._get()
+        self.assertIsNone(data["delivery"])
+
+
+class PrivateTextAtRestTests(APITestBase):
+    """Messages and similar private text are ciphertext in the database."""
+
+    def _raw(self, table, column, pk):
+        with connection.cursor() as cursor:
+            cursor.execute(f"SELECT {column} FROM {table} WHERE id = %s", [pk])
+            return cursor.fetchone()[0]
+
+    def test_new_messages_are_stored_encrypted(self):
+        message = DirectMessage.objects.create(
+            trek=self.trek, sender=self.host, recipient=self.participant, body="meet at six"
+        )
+        self.assertNotIn("six", self._raw("interactions_directmessage", "body", message.pk))
+        self.assertEqual(DirectMessage.objects.get(pk=message.pk).body, "meet at six")
+
+    def test_old_rows_are_encrypted_once_and_can_go_back(self):
+        message = DirectMessage.objects.create(
+            trek=self.trek, sender=self.host, recipient=self.participant, body="x"
+        )
+        with connection.cursor() as cursor:
+            cursor.execute("UPDATE interactions_directmessage SET body = %s", ["old plain text नमस्ते"])
+        table = ("interactions_directmessage", "body")
+        encrypt_rows(connection, *table)
+        first = self._raw(*table, message.pk)
+        self.assertNotIn("plain", first)
+        self.assertEqual(DirectMessage.objects.get(pk=message.pk).body, "old plain text नमस्ते")
+        encrypt_rows(connection, *table)
+        self.assertEqual(self._raw(*table, message.pk), first)
+        decrypt_rows(connection, *table)
+        self.assertEqual(self._raw(*table, message.pk), "old plain text नमस्ते")

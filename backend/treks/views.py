@@ -20,7 +20,7 @@ Endpoint map (all under /api/v1/):
 import logging
 
 from django.db import transaction
-from django.db.models import Count, Prefetch
+from django.db.models import Count, Exists, OuterRef, Prefetch
 from django.db.models import Q as ModelsQ
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
@@ -50,10 +50,12 @@ from .models import (
     TrekInquiry,
     TrekLink,
     TrekMember,
+    TrekRemoval,
     TripHighlight,
     with_card_stats,
 )
 from .popularity import rank_popular, record_visit
+from .requirements import gender_blocked, missing_fields, personal_details
 from .serializers import (
     AnnouncementSerializer,
     JoinRequestSerializer,
@@ -65,7 +67,14 @@ from .serializers import (
     TrekWriteSerializer,
     TripHighlightSerializer,
 )
-from .services import decide_join_request, join_via_code, request_join, revoke_health_consent
+from .services import (
+    decide_join_request,
+    join_via_code,
+    remove_member,
+    request_join,
+    revoke_consent,
+    was_removed,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -305,8 +314,13 @@ class TrekViewSet(ModelViewSet):
 @api_view(["POST"])
 @throttle_classes(SCOPED_THROTTLES)
 def join_via_code_view(request, code: str):
-    """POST /api/v1/join/{code}/ — auto-join with a shared code."""
-    trek, joined_now = join_via_code(request.user, code)
+    """POST /api/v1/join/{code}/ {share_health_info?, share_personal_info?}."""
+    trek, joined_now = join_via_code(
+        request.user,
+        code,
+        share_health_info=parse_bool(request.data.get("share_health_info", False), "share_health_info"),
+        share_personal_info=parse_bool(request.data.get("share_personal_info", False), "share_personal_info"),
+    )
     return Response(
         {
             "trek": TrekDetailSerializer(trek, context={"request": request}).data,
@@ -319,6 +333,46 @@ def join_via_code_view(request, code: str):
 
 # DRF reads the scope off the view class; codes must not be guessable at speed.
 join_via_code_view.cls.throttle_scope = "join"
+
+
+@api_view(["GET"])
+@throttle_classes(SCOPED_THROTTLES)
+def join_requirements_view(request):
+    """GET /api/v1/join-requirements/?code=… or ?trek=slug
+
+    What the host requires and which of my profile fields are still empty.
+    """
+    code = parse_text(request.query_params.get("code"), "code", 12).strip().upper()
+    if code:
+        trek = get_object_or_404(Trek, join_code=code)
+    else:
+        trek = get_object_or_404(
+            Trek.objects.filter(is_listed=True).exclude(
+                status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED]
+            ),
+            slug=parse_text(request.query_params.get("trek"), "trek", 180),
+        )
+    return Response(
+        {
+            "trek_title": trek.title,
+            "host_name": trek.created_by.display_name,
+            "already_member": trek.members.filter(user=request.user)
+            .exclude(role=TrekMember.Role.LEFT)
+            .exists(),
+            "require_health_info": trek.require_health_info,
+            "require_personal_info": trek.require_personal_info,
+            "missing": missing_fields(trek, request.user),
+            "gender_policy": trek.gender_policy,
+            "gender_blocked": gender_blocked(trek, request.user),
+            "removed": was_removed(trek, request.user),
+            "request_open": trek.join_requests.filter(
+                user=request.user, status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED]
+            ).exists(),
+        }
+    )
+
+
+join_requirements_view.cls.throttle_scope = "join_check"
 
 
 class MyJoinRequestView(ListCreateAPIView):
@@ -352,13 +406,27 @@ class MyJoinRequestView(ListCreateAPIView):
         slug = parse_text(request.data.get("trek"), "trek", 180)
         message = parse_text(request.data.get("message"), "message", 2000)
         share_health_info = parse_bool(request.data.get("share_health_info", False), "share_health_info")
-        trek = get_object_or_404(
-            Trek.objects.filter(is_listed=True).exclude(
-                status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED]
+        # The join code opens a private trek for someone who was removed from it.
+        code = parse_text(request.data.get("code"), "code", 12).strip().upper()
+        if code:
+            trek = get_object_or_404(Trek, join_code=code)
+        else:
+            trek = get_object_or_404(
+                Trek.objects.filter(is_listed=True).exclude(
+                    status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED]
+                ),
+                slug=slug,
+            )
+        request_obj = request_join(
+            request.user,
+            trek,
+            message,
+            share_health_info=share_health_info,
+            share_personal_info=parse_bool(
+                request.data.get("share_personal_info", False), "share_personal_info"
             ),
-            slug=slug,
+            via_code=bool(code),
         )
-        request_obj = request_join(request.user, trek, message, share_health_info=share_health_info)
         # Push: let every host of this trip know someone new wants in.
         hosts = [membership.user for membership in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)]
         notify(
@@ -385,6 +453,9 @@ class HostJoinRequestViewSet(ReadOnlyModelViewSet):
         return (
             JoinRequest.objects.filter(trek__slug=self.kwargs["trek_slug"])
             .select_related("trek", "user", "user__profile")
+            .annotate(
+                was_removed=Exists(TrekRemoval.objects.filter(trek=OuterRef("trek"), user=OuterRef("user")))
+            )
             .order_by("status", "-created_at")
         )
 
@@ -440,9 +511,7 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             raise exceptions.ValidationError("Cannot remove the trip creator.")
         if membership.role == TrekMember.Role.HOST and not is_creator_or_admin:
             raise exceptions.PermissionDenied("Only the trip creator can remove a co-host.")
-        with transaction.atomic():
-            revoke_health_consent(trek, membership.user)
-            membership.delete()
+        remove_member(membership, removed_by=request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"])
@@ -493,7 +562,7 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
         membership.leave_reason = reason
         with transaction.atomic():
             membership.save(update_fields=["role", "left_at", "leave_reason"])
-            revoke_health_consent(trek, request.user)
+            revoke_consent(trek, request.user)
         # The reason is host-only (and often medical): never log it.
         logger.info("User id=%s left trek id=%s", request.user.pk, trek.pk)
         # Notify every host via DM + push so it shows in the chat.
@@ -536,9 +605,9 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
     def health(self, request, **kwargs):
         """GET /treks/{slug}/members/{user_pk}/health/ — hosts only.
 
-        Returns a participant's fitness + medical details IF they consented
-        at join time (JoinRequest.share_health_info=True). No consent → 403
-        with a clear message; no partial data leaks.
+        Returns what a participant agreed to share at join time: personal
+        details, fitness + medical details, or both. ``consented`` covers the
+        medical half, whose fields are absent without it. Neither → 403.
         """
         membership = self.get_object()
         trek = membership.trek
@@ -547,19 +616,27 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             or trek.members.filter(user=request.user, role=TrekMember.Role.HOST).exists()
         ):
             raise exceptions.PermissionDenied("Only hosts can view safety details.")
-        consent = membership.role != TrekMember.Role.LEFT and trek.join_requests.filter(
-            user=membership.user, share_health_info=True, status=JoinRequest.Status.APPROVED
-        ).exists()
-        if not consent:
+        agreed = trek.join_requests.filter(user=membership.user, status=JoinRequest.Status.APPROVED)
+        if membership.role == TrekMember.Role.LEFT:
+            agreed = agreed.none()
+        health_ok = agreed.filter(share_health_info=True).exists()
+        personal_ok = agreed.filter(share_personal_info=True).exists()
+        if not (health_ok or personal_ok):
             raise exceptions.PermissionDenied(
                 "This participant did not opt in to sharing their fitness & medical details."
             )
         profile = membership.user.profile
+        shared = {
+            "user_id": membership.user_id,
+            "display_name": membership.user.display_name,
+            "consented": health_ok,
+            "personal": personal_details(membership.user) if personal_ok else None,
+        }
+        if not health_ok:
+            return Response(shared)
         return Response(
             {
-                "user_id": membership.user_id,
-                "display_name": membership.user.display_name,
-                "consented": True,
+                **shared,
                 "trekking_experience": profile.trekking_experience,
                 "fitness_ratings": profile.fitness_ratings,
                 "height_cm": profile.height_cm,

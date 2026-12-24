@@ -13,7 +13,7 @@ from django.utils import timezone
 from core.test_helpers import APITestBase, FakeRedis, make_user
 from itinerary.models import ItineraryDay
 
-from .models import JoinRequest, Trek, TrekDailyInterest, TrekMember, TripHighlight
+from .models import JoinRequest, Trek, TrekDailyInterest, TrekLink, TrekMember, TripHighlight
 from .services import create_trek
 
 
@@ -887,3 +887,295 @@ class SitemapTests(APITestBase):
         self.assertNotIn(f"{base}/host/{self.other.pk}", locs)
         for trek in hidden:
             self.assertNotIn(f"{base}/treks/{trek.slug}", locs)
+
+
+class JoinRequirementTests(APITestBase):
+    """The host's two switches bind join requests and join codes alike."""
+
+    BOTH = {"share_health_info": True, "share_personal_info": True}
+
+    def setUp(self):
+        self.authenticate(self.other)
+
+    def _require(self, **flags):
+        Trek.objects.filter(pk=self.trek.pk).update(**flags)
+
+    def _fill(self, user=None, **changes):
+        user = user or self.other
+        user.first_name = changes.pop("first_name", "Asha")
+        user.save()
+        values = {
+            "gender": "OTHER", "date_of_birth": "1995-05-05", "city": "Pune", "state": "Maharashtra",
+            "trekking_experience": "BEGINNER", "allergies": "None", "medications": "None",
+            "medical_notes": "None", "emergency_contact": "Friend, 000",
+            "fitness_ratings": {"strength": 5, "endurance": 5, "altitude": 5}, **changes,
+        }
+        for key, value in values.items():
+            setattr(user.profile, key, value)
+        user.profile.save()
+
+    def _code(self, data=None):
+        return self.client.post(f"/api/v1/join/{self.trek.join_code}/", data or {}, format="json")
+
+    def _ask(self, data=None):
+        return self.client.post("/api/v1/join-requests/", {"trek": self.trek.slug, **(data or {})}, format="json")
+
+    def _missing(self):
+        return self.client.get("/api/v1/join-requirements/", {"code": self.trek.join_code}).json()["missing"]
+
+    def test_no_switches_nothing_changes(self):
+        self.assertEqual(self._missing(), [])
+        self.assertEqual(self._code().status_code, 201)
+        self.assertFalse(JoinRequest.objects.exists())
+
+    def test_agreement_is_needed_for_both_ways_in(self):
+        self._require(require_personal_info=True, require_health_info=True)
+        self._fill()
+        for join in (self._code, self._ask):
+            self.assertEqual(join().status_code, 400)
+            self.assertEqual(join({"share_health_info": True}).status_code, 400)
+            self.assertEqual(join({"share_personal_info": True}).status_code, 400)
+        self.assertEqual(self._ask(self.BOTH).status_code, 201)
+
+    def test_missing_details_block_both_ways_in(self):
+        self._require(require_personal_info=True, require_health_info=True)
+        self._fill(gender="", allergies=" ", fitness_ratings={"strength": 5})
+        self.assertEqual(set(self._missing()), {"gender", "allergies", "fitness_ratings"})
+        for join in (self._code, self._ask):
+            response = join(self.BOTH)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("gender", response.json()["message"])
+        self.assertFalse(TrekMember.objects.filter(trek=self.trek, user=self.other).exists())
+
+    def test_each_switch_asks_only_for_its_own_fields(self):
+        self._require(require_personal_info=True)
+        self.assertEqual(self._missing(), ["first_name", "gender", "date_of_birth", "city", "state"])
+        self._require(require_personal_info=False, require_health_info=True)
+        self.assertNotIn("gender", self._missing())
+        self.assertIn("emergency_contact", self._missing())
+
+    def test_code_join_lets_the_host_see_what_was_shared(self):
+        self._require(require_personal_info=True)
+        self._fill()
+        self.assertEqual(self._code(self.BOTH | {"share_health_info": False}).status_code, 201)
+        self.authenticate(self.host)
+        body = self.client.get(f"/api/v1/treks/{self.trek.slug}/members/{self.other.pk}/health/").json()
+        self.assertEqual(body["personal"]["full_name"], "Asha")
+        self.assertEqual(body["personal"]["gender"], "OTHER")
+        self.assertFalse(body["consented"])
+        self.assertNotIn("allergies", body)
+
+    def test_code_join_settles_an_open_request(self):
+        self.assertEqual(self._ask({"share_health_info": True}).status_code, 201)
+        self.assertEqual(self._code().status_code, 201)
+        request = JoinRequest.objects.get(trek=self.trek, user=self.other)
+        self.assertEqual(request.status, JoinRequest.Status.APPROVED)
+        self.assertTrue(request.share_health_info)
+
+    def test_members_are_unaffected_but_coming_back_is_not(self):
+        self.add_member(self.other)
+        self._require(require_personal_info=True)
+        self.assertEqual(self._code().status_code, 200)
+        self.assertEqual(self.client.get(f"/api/v1/treks/{self.trek.slug}/").status_code, 200)
+        self.client.post(f"/api/v1/treks/{self.trek.slug}/members/leave/")
+        self.assertEqual(self._code().status_code, 400)
+
+    def test_leaving_ends_both_consents(self):
+        self._require(require_personal_info=True, require_health_info=True)
+        self._fill()
+        self._code(self.BOTH)
+        self.client.post(f"/api/v1/treks/{self.trek.slug}/members/leave/")
+        self.assertFalse(JoinRequest.objects.filter(share_personal_info=True).exists())
+        self.assertFalse(JoinRequest.objects.filter(share_health_info=True).exists())
+
+    def test_requests_show_personal_details_only_when_agreed(self):
+        self._fill()
+        self._ask()
+        self.authenticate(self.host)
+        url = f"/api/v1/treks/{self.trek.slug}/join-requests/"
+        self.assertIsNone(self.client.get(url).json()["items"][0]["personal"])
+        JoinRequest.objects.update(share_personal_info=True)
+        self.assertEqual(self.client.get(url).json()["items"][0]["personal"]["city"], "Pune")
+
+    def test_requirements_need_a_listed_trek_or_a_code(self):
+        self._require(is_listed=False)
+        self.assertEqual(
+            self.client.get("/api/v1/join-requirements/", {"trek": self.trek.slug}).status_code, 404
+        )
+        self.assertEqual(
+            self.client.get("/api/v1/join-requirements/", {"code": self.trek.join_code}).status_code, 200
+        )
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get("/api/v1/join-requirements/").status_code, 401)
+
+    def test_host_can_set_the_switch(self):
+        self.authenticate(self.host)
+        response = self.client.patch(
+            f"/api/v1/treks/{self.trek.slug}/", {"require_personal_info": True}, format="json"
+        )
+        self.assertTrue(response.json()["require_personal_info"])
+
+    def test_edit_form_can_read_the_seat_limit_back(self):
+        Trek.objects.filter(pk=self.trek.pk).update(max_participants=9)
+        self.authenticate(self.host)
+        self.assertEqual(self.client.get(f"/api/v1/treks/{self.trek.slug}/").json()["max_participants"], 9)
+
+
+class GenderCountTests(APITestBase):
+    def test_counts_match_on_lists_and_detail(self):
+        for user, gender in ((self.host, "MALE"), (self.participant, "FEMALE"), (self.other, "")):
+            user.profile.gender = gender
+            user.profile.save()
+        self.add_member(self.participant)
+        self.add_member(self.other)
+        gone = make_user("gone@example.com")
+        gone.profile.gender = "OTHER"
+        gone.profile.save()
+        self.add_member(gone, role="LEFT")
+        TrekLink.objects.create(trek=self.trek, label="A", url="https://a.example")
+        TrekLink.objects.create(trek=self.trek, label="B", url="https://b.example")
+        expected = {"male": 1, "female": 1, "other": 0, "unset": 1}
+        listed = self.client.get("/api/v1/treks/public/").json()["items"][0]
+        self.assertEqual(listed["gender_counts"], expected)
+        self.assertEqual(sum(expected.values()), listed["member_count"])
+        detail = self.client.get(f"/api/v1/treks/public/{self.trek.slug}/").json()
+        self.assertEqual(detail["gender_counts"], expected)
+        self.authenticate(self.participant)
+        mine = self.client.get(f"/api/v1/treks/{self.trek.slug}/").json()
+        self.assertEqual(mine["gender_counts"], expected)
+
+
+class RemovedMemberTests(APITestBase):
+    """Kicked people can't use the join code again until a host approves them."""
+
+    def setUp(self):
+        Trek.objects.filter(pk=self.trek.pk).update(is_listed=False)
+        self.add_member(self.participant)
+        self.authenticate(self.host)
+        url = f"/api/v1/treks/{self.trek.slug}/members/{self.participant.pk}/"
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.authenticate(self.participant)
+
+    def _code(self):
+        return self.client.post(f"/api/v1/join/{self.trek.join_code}/", {}, format="json")
+
+    def _ask(self, **data):
+        return self.client.post(
+            "/api/v1/join-requests/", {"code": self.trek.join_code, **data}, format="json"
+        )
+
+    def _decide(self, action):
+        self.authenticate(self.host)
+        base = f"/api/v1/treks/{self.trek.slug}/join-requests/"
+        row = self.client.get(base).json()["items"][0]
+        response = self.client.post(f"{base}{row['id']}/decide/", {"action": action}, format="json")
+        self.authenticate(self.participant)
+        self.assertEqual(response.status_code, 200)
+        return row
+
+    def _on_trip(self):
+        return self.trek.members.filter(user=self.participant).exists()
+
+    def test_code_is_refused_and_says_why(self):
+        response = self._code()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("removed you", response.json()["message"])
+        self.assertFalse(self._on_trip())
+        data = self.client.get(f"/api/v1/join-requirements/?code={self.trek.join_code}").json()
+        self.assertTrue(data["removed"])
+        self.assertFalse(data["request_open"])
+
+    def test_approval_lets_them_back_and_restores_the_code(self):
+        self.assertEqual(self._ask(message="Sorry!").status_code, 201)
+        self.assertEqual(self._code().status_code, 400)
+        self.assertTrue(self._decide("approve")["was_removed"])
+        self.assertTrue(self._on_trip())
+        # Leaving on their own later is not a removal: the code works again.
+        self.client.post(f"/api/v1/treks/{self.trek.slug}/members/leave/", {}, format="json")
+        self.assertEqual(self._code().status_code, 201)
+
+    def test_rejection_keeps_the_block(self):
+        self._ask()
+        self._decide("reject")
+        self.assertEqual(self._code().status_code, 400)
+        self.assertEqual(self._ask().status_code, 201)
+
+    def test_auto_accept_does_not_bypass_the_host(self):
+        Trek.objects.filter(pk=self.trek.pk).update(is_listed=True, auto_accept=True)
+        self.assertTrue(self.client.get(f"/api/v1/treks/public/{self.trek.slug}/").json()["removed_me"])
+        response = self.client.post("/api/v1/join-requests/", {"trek": self.trek.slug}, format="json")
+        self.assertEqual(response.json()["status"], "PENDING")
+        self.assertFalse(self._on_trip())
+
+    def test_others_still_join_by_code_and_cannot_request_a_private_trip(self):
+        self.authenticate(self.other)
+        self.assertEqual(self._ask().status_code, 404)
+        self.assertEqual(self._code().status_code, 201)
+
+
+class GenderPolicyTests(APITestBase):
+    """Women-only and men-only trips, public or private."""
+
+    def setUp(self):
+        self.authenticate(self.other)
+
+    def _policy(self, policy="FEMALE", **extra):
+        Trek.objects.filter(pk=self.trek.pk).update(gender_policy=policy, **extra)
+
+    def _gender(self, gender):
+        self.other.profile.gender = gender
+        self.other.profile.save()
+
+    def _code(self):
+        return self.client.post(f"/api/v1/join/{self.trek.join_code}/", {}, format="json")
+
+    def _ask(self):
+        return self.client.post("/api/v1/join-requests/", {"trek": self.trek.slug}, format="json")
+
+    def test_private_trip_by_code(self):
+        self._policy(is_listed=False)
+        for gender in ("MALE", "OTHER"):
+            self._gender(gender)
+            response = self._code()
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json()["message"], "This trip is women only.")
+        self._gender("FEMALE")
+        self.assertEqual(self._code().status_code, 201)
+
+    def test_public_trip_by_request_and_auto_accept(self):
+        self._policy("MALE", auto_accept=True)
+        self._gender("FEMALE")
+        self.assertEqual(self._ask().status_code, 400)
+        self._gender("MALE")
+        self.assertEqual(self._ask().json()["status"], "APPROVED")
+
+    def test_unset_gender_is_asked_for(self):
+        self._policy()
+        self.assertEqual(self._code().status_code, 400)
+        data = self.client.get(f"/api/v1/join-requirements/?code={self.trek.join_code}").json()
+        self.assertEqual(data["missing"], ["gender"])
+        self.assertFalse(data["gender_blocked"])
+        self._gender("MALE")
+        data = self.client.get(f"/api/v1/join-requirements/?code={self.trek.join_code}").json()
+        self.assertTrue(data["gender_blocked"])
+
+    def test_host_cannot_approve_the_wrong_gender(self):
+        self._gender("MALE")
+        self.assertEqual(self._ask().status_code, 201)
+        self._policy()
+        self.authenticate(self.host)
+        pk = self.trek.join_requests.get().pk
+        url = f"/api/v1/treks/{self.trek.slug}/join-requests/{pk}/decide/"
+        self.assertEqual(self.client.post(url, {"action": "approve"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, {"action": "reject"}, format="json").status_code, 200)
+
+    def test_host_sets_it_and_existing_members_stay(self):
+        self._gender("MALE")
+        self.add_member(self.other)
+        self.authenticate(self.host)
+        url = f"/api/v1/treks/{self.trek.slug}/"
+        self.assertEqual(self.client.patch(url, {"gender_policy": "NOPE"}, format="json").status_code, 400)
+        data = self.client.patch(url, {"gender_policy": "FEMALE"}, format="json").json()
+        self.assertEqual(data["gender_policy"], "FEMALE")
+        self.authenticate(self.other)
+        self.assertEqual(self.client.get(url).json()["my_role"], "PARTICIPANT")

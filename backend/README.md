@@ -45,7 +45,7 @@ docker compose exec be python manage.py createsuperuser
 
 # Host-side (uv)
 cd backend && uv sync
-DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test   # 66 tests
+DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test   # 265 tests
 uv run ruff check .
 ```
 
@@ -72,13 +72,14 @@ Copy `.env.sample` → `.env` (gitignored). Highlights:
 |---|---|
 | `PROD_ENV` | `true` → secure cookies/HSTS, manifest statics, JSON logs, required secrets |
 | `DJANGO_USE_S3` + `AWS_*` | serve static+media from S3/CloudFront; presigned URLs until the CloudFront domain is live |
+| `GITHUB_TOKEN` | optional: shows test runs and outside checks on `/uptime` (fine-grained token, this repository, Actions: read-only) |
 | `DATA_ENCRYPTION_KEY` / `EMAIL_HASH_KEY` | Fernet key + HMAC secret (empty in dev = derived fallback; prod refuses to start) |
 | `GOOGLE_CLIENT_ID` | enables Google sign-in (same value in `frontend/.env`) |
 | `POSTGRES_*` | shared with the compose postgres service |
 
 ## Security model (short version)
 
-Emails, phones, emergency contacts and public link values are **encrypted at rest**
+Emails, phones, birth dates, medical details, private messages, push keys and public link values are **encrypted at rest**
 (Fernet); uniqueness/lookups go through keyed SHA-256 hashes. Passwords use Django's
 salted PBKDF2. Member-facing serializers never expose other users' private data.
 Review images (and any our-bucket media) are served through short-lived **signed

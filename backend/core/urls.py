@@ -10,6 +10,7 @@ from rest_framework_simplejwt.views import TokenRefreshView, TokenVerifyView
 
 from core import analytics, jobs
 from core.feedback import submit_feedback
+from core.uptime import uptime_view
 from core.views import LoggedTokenObtainPairView, ping
 from treks.sitemap import sitemap
 
@@ -48,6 +49,7 @@ urlpatterns = [
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
     # Platform feedback (anonymous-friendly)
+    path("api/v1/uptime/", uptime_view, name="uptime"),
     path("api/v1/feedback/", submit_feedback, name="feedback"),
 ]
 

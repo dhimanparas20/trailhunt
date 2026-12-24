@@ -46,7 +46,7 @@ export function ChatPage() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted">
-          Private threads with {trek.is_host ? "your participants" : "the hosts"} — nobody else ever sees these.
+          Private threads with {trek.is_host || trek.is_platform_admin ? "hosts and participants" : "the hosts"} — nobody else ever sees these.
         </p>
       </div>
 
@@ -77,6 +77,9 @@ export function ChatPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <p className="truncate font-semibold text-ink">{row.user.display_name}</p>
+                    {row.is_host ? (
+                      <span className="shrink-0 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-bold text-warn">👑 Host</span>
+                    ) : null}
                     {row.unread > 0 ? (
                       <span className="tabular rounded-full bg-danger/20 px-2 py-0.5 text-[11px] font-bold text-danger">
                         +{row.unread} new

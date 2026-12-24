@@ -1,0 +1,29 @@
+name: Uptime
+
+# Opens the live site from outside every hour. GitHub may start it late.
+# A failed run means the site did not answer or a part of it is down; GitHub
+# emails the repository owner.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    # Copies of the repository must not check the live site.
+    if: github.repository == 'dhimanparas20/trailhunt'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open the website
+        run: curl -fsS --retry 3 --retry-delay 15 --retry-all-errors --max-time 30 https://trailhunt.in/ -o /dev/null
+      - name: Ask the API how it is doing
+        run: |
+          curl -fsS --retry 3 --retry-delay 15 --retry-all-errors --max-time 60 https://api.trailhunt.in/api/v1/uptime/ -o result.json
+          jq -c '{ok, version, checked_at, parts: [.parts[] | {key, state}]}' result.json
+          if ! jq -e '.ok == true' result.json > /dev/null; then
+            echo "::error::A part of TrailHunt is not working. See https://trailhunt.in/uptime"
+            exit 1
+          fi

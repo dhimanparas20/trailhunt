@@ -140,3 +140,80 @@ class ThreadTests(APITestBase):
         data = self.client.get(f"/api/v1/treks/{self.trek.slug}/summary/").json()
         self.assertEqual(data["open_polls"], 0)
         self.assertIsNone(data["newest_poll_at"])
+
+
+class ChatPartnerTests(APITestBase):
+    """Whoever opens the chat tab can always reach the hosts."""
+
+    def _partners(self, user):
+        self.authenticate(user)
+        rows = self.client.get(f"/api/v1/treks/{self.trek.slug}/chat/").json()["items"]
+        return [(row["user"]["user_id"], row["is_host"]) for row in rows]
+
+    def test_super_admin_who_joined_sees_the_host(self):
+        self.participant.is_superuser = True
+        self.participant.save()
+        self.add_member(self.participant)
+        self.add_member(self.other)
+        self.assertEqual(self._partners(self.participant), [(self.host.pk, True), (self.other.pk, False)])
+
+    def test_co_hosts_see_each_other_and_participants(self):
+        self.add_member(self.other, role="HOST")
+        self.add_member(self.participant)
+        self.assertEqual(self._partners(self.host), [(self.other.pk, True), (self.participant.pk, False)])
+
+    def test_participants_see_only_hosts(self):
+        self.add_member(self.participant)
+        self.add_member(self.other)
+        self.assertEqual(self._partners(self.participant), [(self.host.pk, True)])
+
+
+class PollSettingsTests(APITestBase):
+    """Who can start polls, and what the public page shows of polls and people."""
+
+    def setUp(self):
+        self.add_member(self.participant)
+
+    def _create(self, user):
+        self.authenticate(user)
+        payload = {"question": "Dinner?", "options": ["Dal", "Momos"]}
+        return self.client.post(f"/api/v1/treks/{self.trek.slug}/polls/", payload, format="json")
+
+    def _set(self, **flags):
+        self.authenticate(self.host)
+        response = self.client.patch(f"/api/v1/treks/{self.trek.slug}/", flags, format="json")
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def _public(self):
+        self.client.force_authenticate(user=None)
+        return self.client.get(f"/api/v1/treks/public/{self.trek.slug}/").json()
+
+    def test_host_can_keep_polls_to_hosts(self):
+        old = self._create(self.participant)
+        self.assertEqual(old.status_code, 201)
+        self.assertFalse(self._set(allow_member_polls=False)["allow_member_polls"])
+        self.assertEqual(self._create(self.participant).status_code, 400)
+        self.assertEqual(self._create(self.host).status_code, 201)
+        # The poll made earlier still works and still belongs to its creator.
+        base = f"/api/v1/treks/{self.trek.slug}/polls/{old.json()['id']}/"
+        self.authenticate(self.participant)
+        option = old.json()["options"][0]["id"]
+        self.assertEqual(self.client.post(f"{base}vote/", {"option_ids": [option]}, format="json").status_code, 200)
+        self.assertEqual(self.client.post(f"{base}close/").status_code, 200)
+
+    def test_polls_and_members_are_hidden_until_the_host_shows_them(self):
+        poll = self._create(self.participant).json()
+        self.client.post(
+            f"/api/v1/treks/{self.trek.slug}/polls/{poll['id']}/vote/",
+            {"option_ids": [poll["options"][0]["id"]]}, format="json",
+        )
+        data = self._public()
+        self.assertEqual((data["polls"], data["members"]), ([], []))
+        self.add_member(self.other, role="HELD")
+        self._set(show_polls=True, show_members=True)
+        data = self._public()
+        self.assertEqual([option["votes"] for option in data["polls"][0]["options"]], [1, 0])
+        self.assertEqual(set(data["polls"][0]), {"id", "question", "closed", "options"})
+        self.assertEqual([person["is_host"] for person in data["members"]], [True, False])
+        self.assertEqual(set(data["members"][0]), {"display_name", "avatar_url", "gender", "is_host"})

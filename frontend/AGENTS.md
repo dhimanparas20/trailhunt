@@ -136,6 +136,13 @@ builds). `import.meta.env` only — never `process.env` in FE code.
   hosts), `ConnectButton` (the only connect control: Connect, Requested,
   Accept/Decline, Message; it asks for a missing birth date itself), `Dialog`.
   After any connection change call `useRefreshConnections()`.
+- `components/JoinDetails.tsx`: what a host requires before joining (agreement
+  boxes + only the empty profile fields). Shared by the request dialog and
+  /join/:code; the API's `missing` list decides what is asked. /join/:code also has the
+  "you were removed, ask to rejoin" and "women/men only" screens.
+- `GenderPolicyBadge` (people.tsx) marks women-only and men-only trips.
+- `GenderCounts` (in people.tsx) goes next to every participant total and on
+  trip cards; `gender_counts` comes with every trek payload.
 - `components/EmojiPicker.tsx`: the chat emoji panel, a curated list with no dependency.
 - `glass` (dock, top bar, banner, toasts) is ~98% solid via `--glass-float`: some
   phones skip `backdrop-filter`, so never rely on blur alone to hide text behind.
@@ -170,6 +177,8 @@ builds). `import.meta.env` only — never `process.env` in FE code.
   Existing members see a "You're in" card (never a join box); the logout
   confirm in TopNav is portaled to `document.body` (the header's
   backdrop-filter would otherwise clip fixed dialogs).
+- `Uptime.tsx` is the public status page (`/uptime`, noindex, linked from the
+  footer). `__BUILT_AT__` comes from `vite.config.ts`.
 
 ## Roadmap (not built yet)
 

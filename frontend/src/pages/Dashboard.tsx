@@ -9,6 +9,7 @@ import * as api from "../api/auth";
 import { useAuth } from "../auth/AuthContext";
 import { formatDateRange } from "../lib/format";
 import { MyRequests } from "./MyRequests";
+import { GenderCounts } from "../components/people";
 import { Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton } from "../components/ui";
 
 function MembershipCard({ row }: { row: api.MyTrek }) {
@@ -28,7 +29,10 @@ function MembershipCard({ row }: { row: api.MyTrek }) {
         <p className="mt-1 text-sm text-ink-2">{trek.location || "Location TBD"}</p>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line/60 pt-3 text-xs text-muted">
           <span>{formatDateRange(trek.start_date, trek.end_date)}</span>
-          <span>{trek.member_count} participants</span>
+          <span className="flex items-center gap-2">
+            {trek.member_count} {trek.member_count === 1 ? "participant" : "participants"}
+            <GenderCounts counts={trek.gender_counts} />
+          </span>
         </div>
       </GlassCard>
     </Link>

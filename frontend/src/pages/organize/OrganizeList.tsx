@@ -6,6 +6,7 @@ import { Plus } from "@phosphor-icons/react";
 
 import * as api from "../../api/auth";
 import { formatDateRange } from "../../lib/format";
+import { GenderCounts } from "../../components/people";
 import { Badge, Button, EmptyState, GlassCard, Skeleton, STATUS_TONES } from "../../components/ui";
 
 export function OrganizeList() {
@@ -58,9 +59,12 @@ export function OrganizeList() {
                 <p className="mt-1 text-sm text-ink-2">{trek.location || "Location TBD"}</p>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line/60 pt-3 text-xs text-muted">
                   <span>{formatDateRange(trek.start_date, trek.end_date)}</span>
-                  <span>
-                    {trek.member_count} participants
-                    {trek.spots_left !== null ? ` · ${trek.spots_left} spots left` : ""}
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    <span>
+                      {trek.member_count} {trek.member_count === 1 ? "participant" : "participants"}
+                      {trek.spots_left !== null ? ` · ${trek.spots_left} ${trek.spots_left === 1 ? "spot" : "spots"} left` : ""}
+                    </span>
+                    <GenderCounts counts={trek.gender_counts} />
                   </span>
                 </div>
               </GlassCard>

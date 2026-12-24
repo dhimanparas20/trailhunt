@@ -139,7 +139,7 @@ class UserProfile(models.Model):
     # Admin-only (encrypted at rest, never in member-facing serializers)
     phone = EncryptedTextField(blank=True, default="")
     emergency_contact = EncryptedTextField(blank=True, default="")
-    blood_group = models.CharField(max_length=4, blank=True, choices=BloodGroup.choices)
+    blood_group = EncryptedTextField(max_length=4, blank=True, choices=BloodGroup.choices)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -277,6 +277,7 @@ export function Shell({
             <Link to="/dashboard" className="hover:text-accent">My trips</Link>
             <Link to="/connections" className="hover:text-accent">Connections</Link>
             <Link to="/organize/new" className="hover:text-accent">Start a trip</Link>
+            <Link to="/uptime" className="hover:text-accent">Site status</Link>
           </nav>
         </div>
       </footer>

@@ -18,6 +18,7 @@ from .views import (
     TrekMemberViewSet,
     TrekViewSet,
     TripHighlightViewSet,
+    join_requirements_view,
     join_via_code_view,
 )
 
@@ -43,6 +44,7 @@ router.register(
 
 urlpatterns = router.urls + [
     path("join/<str:code>/", join_via_code_view, name="join-via-code"),
+    path("join-requirements/", join_requirements_view, name="join-requirements"),
     path("join-requests/", MyJoinRequestView.as_view(), name="my-join-requests"),
     path("me/treks/", MeTreksView.as_view(), name="me-treks"),
 ]

@@ -11,7 +11,7 @@ class FeedbackAdmin(admin.ModelAdmin):
 
     list_display = ("subject", "name", "email", "is_read", "created_at")
     list_filter = ("is_read",)
-    search_fields = ("name", "email", "subject", "content")
+    search_fields = ("name", "subject", "content")  # email is encrypted: not searchable
     readonly_fields = ("created_at",)
     list_editable = ("is_read",)
     ordering = ("-created_at",)

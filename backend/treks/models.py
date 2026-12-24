@@ -10,6 +10,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from core.fields import EncryptedTextField
+
 
 class Trek(models.Model):
     """A single trek: one host team, many participants."""
@@ -100,12 +102,30 @@ class Trek(models.Model):
     # Require fitness/medical sharing: guests must opt in to share their
     # safety profile with the host before their join request is accepted.
     require_health_info = models.BooleanField(default=False)
+    # Require name, gender, birth date, city and state before joining.
+    # Both switches bind requests and join codes; see treks/requirements.py.
+    require_personal_info = models.BooleanField(default=False)
+
+    # Values match UserProfile.Gender, so the join check compares them directly.
+    class GenderPolicy(models.TextChoices):
+        ANY = "ANY", "Everyone"
+        FEMALE = "FEMALE", "Women only"
+        MALE = "MALE", "Men only"
+
+    # Binds new joiners on every path (request, code, host approval), never the
+    # host or people already on the trip.
+    gender_policy = models.CharField(max_length=8, choices=GenderPolicy.choices, default=GenderPolicy.ANY)
     # What the host chooses to show on the PUBLIC trek preview page.
     show_itinerary = models.BooleanField(default=True)
     show_announcements = models.BooleanField(default=True)
     show_shared_items = models.BooleanField(default=True)
     show_personal_items = models.BooleanField(default=True)
     show_highlights = models.BooleanField(default=True)
+    # Off by default: these show people (names, photos) and group decisions.
+    show_polls = models.BooleanField(default=False)
+    show_members = models.BooleanField(default=False)
+    # Off: only hosts start polls. Polls participants already made stay theirs.
+    allow_member_polls = models.BooleanField(default=True)
     max_participants = models.PositiveIntegerField(null=True, blank=True)
     join_code = models.CharField(max_length=12, unique=True, db_index=True, editable=False)
     cost_estimate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
@@ -160,6 +180,16 @@ class Trek(models.Model):
         ).count()
 
     @property
+    def gender_counts(self) -> dict[str, int]:
+        """The crew by gender; ``unset`` is everyone who prefers not to say."""
+        if hasattr(self, "male_count_ann"):
+            counts = {key: getattr(self, f"{key}_count_ann") for key in GENDER_KEYS}
+        else:
+            counts = self.members.aggregate(**_gender_counts(""))
+            counts = {key: counts[f"{key}_count_ann"] for key in GENDER_KEYS}
+        return {**counts, "unset": max(self.member_count - sum(counts.values()), 0)}
+
+    @property
     def spots_left(self) -> int | None:
         if self.max_participants is None:
             return None
@@ -210,7 +240,7 @@ class TrekMember(models.Model):
     joined_at = models.DateTimeField(auto_now_add=True)
     # Set when a participant voluntarily leaves; the reason stays host-only.
     left_at = models.DateTimeField(null=True, blank=True)
-    leave_reason = models.CharField(max_length=400, blank=True, default="")
+    leave_reason = EncryptedTextField(max_length=400, blank=True, default="")
 
     class Meta:
         constraints = [
@@ -222,6 +252,23 @@ class TrekMember(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user.display_name} @ {self.trek.title} ({self.role})"
+
+
+GENDER_KEYS = ("male", "female", "other")
+
+
+def _gender_counts(prefix: str) -> dict:
+    """Count aggregates per gender over seated members, for a trek queryset
+    (``prefix="members__"``) or straight over its members (``""``)."""
+    return {
+        f"{key}_count_ann": models.Count(
+            f"{prefix}pk",
+            filter=~models.Q(**{f"{prefix}role": TrekMember.Role.LEFT})
+            & models.Q(**{f"{prefix}user__profile__gender": key.upper()}),
+            distinct=True,
+        )
+        for key in GENDER_KEYS
+    }
 
 
 def with_card_stats(queryset):
@@ -239,6 +286,7 @@ def with_card_stats(queryset):
             ),
             distinct=True,
         ),
+        **_gender_counts("members__"),
         avg_rating_ann=models.Avg("reviews__rating"),
         review_count_ann=models.Count("reviews", distinct=True),
     )
@@ -290,9 +338,11 @@ class JoinRequest(models.Model):
 
     trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="join_requests")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="join_requests")
-    message = models.TextField(blank=True, help_text="Note from the participant to the host")
+    message = EncryptedTextField(blank=True, help_text="Note from the participant to the host")
     # Optional participant consent: share profile fitness/medical details with hosts.
     share_health_info = models.BooleanField(default=False)
+    # Consent to show hosts full name, age, gender and home town.
+    share_personal_info = models.BooleanField(default=False)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
     decided_note = models.CharField(
         max_length=240, blank=True, help_text="Optional note from the host when deciding"
@@ -314,6 +364,26 @@ class JoinRequest(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user.display_name} → {self.trek.title} ({self.status})"
+
+
+class TrekRemoval(models.Model):
+    """A host removed this person: the join code stops working for them until
+    a host approves their request to come back (which deletes this row)."""
+
+    trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="removals")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trek_removals")
+    removed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("trek", "user"), name="unique_trek_removal")]
+        verbose_name = "removed member"
+        verbose_name_plural = "removed members"
+
+    def __str__(self) -> str:
+        return f"{self.user.display_name} removed from {self.trek.title}"
 
 
 class TrekLink(models.Model):
@@ -369,8 +439,8 @@ class TrekInquiry(models.Model):
 
     trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="inquiries")
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="inquiries_sent")
-    body = models.CharField(max_length=600)
-    host_reply = models.CharField(max_length=600, blank=True)
+    body = EncryptedTextField(max_length=600)
+    host_reply = EncryptedTextField(max_length=600, blank=True)
     replied_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, related_name="inquiries_replied", null=True, blank=True
     )

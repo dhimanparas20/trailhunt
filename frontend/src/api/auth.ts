@@ -105,6 +105,14 @@ export function logout() {
 
 /* --------------------------------- treks --------------------------------- */
 
+/** The crew by gender; `unset` prefers not to say. */
+export interface GenderCountsData {
+  male: number;
+  female: number;
+  other: number;
+  unset: number;
+}
+
 export interface TrekPublic {
   slug: string;
   title: string;
@@ -123,11 +131,14 @@ export interface TrekPublic {
   map_location: string;
   auto_accept: boolean;
   require_health_info: boolean;
+  require_personal_info: boolean;
+  gender_policy: GenderPolicy;
   cover_image_url: string | null;
   host_id: number;
   host_name: string;
   host_avatar: string | null;
   member_count: number;
+  gender_counts: GenderCountsData;
   spots_left: number | null;
   avg_rating: string | null;
   review_count: number;
@@ -150,6 +161,8 @@ export interface PublicTrekDetail extends TrekPublic {
   show_shared_items: boolean;
   show_personal_items: boolean;
   show_highlights: boolean;
+  show_polls: boolean;
+  show_members: boolean;
   cost_includes: string[];
   links: (TrekLink & { is_public?: boolean })[];
   announcements: { id: number; author_name: string; author_avatar: string | null; body: string; created_at: string }[];
@@ -164,6 +177,12 @@ export interface PublicTrekDetail extends TrekPublic {
   }[];
   shared_items: { name: string; category: string; quantity: string; notes: string; done: boolean }[];
   personal_items: { name: string; category: string; notes: string }[];
+  /** Totals only; empty unless the host made polls public. */
+  polls: { id: number; question: string; closed: boolean; options: { id: number; text: string; votes: number }[] }[];
+  /** Empty unless the host made the member list public. */
+  members: { display_name: string; avatar_url: string | null; gender: string; is_host: boolean }[];
+  /** A host removed me: joining needs their approval. */
+  removed_me: boolean;
   highlights: TripHighlight[];
 }
 
@@ -177,7 +196,10 @@ export interface TrekLink {
 }
 
 export interface TrekDetail extends TrekPublic {
+  /** Off: only hosts start polls. */
+  allow_member_polls: boolean;
   meeting_point: string;
+  max_participants: number | null;
   is_listed: boolean;
   is_full: boolean;
   cost_includes: string[];
@@ -186,6 +208,8 @@ export interface TrekDetail extends TrekPublic {
   show_shared_items: boolean;
   show_personal_items: boolean;
   show_highlights: boolean;
+  show_polls: boolean;
+  show_members: boolean;
   highlights: TripHighlight[];
   view_count: number;
   share_count: number;
@@ -308,6 +332,9 @@ export interface TrekWrite {
   show_shared_items?: boolean;
   show_personal_items?: boolean;
   show_highlights?: boolean;
+  show_polls?: boolean;
+  show_members?: boolean;
+  allow_member_polls?: boolean;
   max_participants?: number | null;
   cost_estimate?: number | string | null;
   cost_includes?: string[];
@@ -376,13 +403,50 @@ export function deleteHighlight(slug: string, id: number) {
   return api<void>(`/api/v1/treks/${slug}/highlights/${id}/`, { method: "DELETE" });
 }
 
-export function joinViaCode(code: string) {
+export type GenderPolicy = "ANY" | "FEMALE" | "MALE";
+
+/** What the person agreed to show the hosts. */
+export interface JoinConsent {
+  shareHealth: boolean;
+  sharePersonal: boolean;
+}
+
+export interface JoinRequirements {
+  trek_title: string;
+  host_name: string;
+  already_member: boolean;
+  require_health_info: boolean;
+  require_personal_info: boolean;
+  /** My empty profile fields among the required ones. */
+  missing: string[];
+  /** A host removed me: the code no longer works, I have to ask. */
+  removed: boolean;
+  request_open: boolean;
+  gender_policy: GenderPolicy;
+  /** My gender rules me out of a women-only or men-only trip. */
+  gender_blocked: boolean;
+}
+
+export function getJoinRequirements(source: { code: string } | { trek: string }) {
+  return api<JoinRequirements>(`/api/v1/join-requirements/?${new URLSearchParams(source)}`);
+}
+
+export function joinViaCode(code: string, consent: JoinConsent) {
   return api<{ trek: TrekDetail; joined: boolean; redirect: string }>(`/api/v1/join/${code}/`, {
     method: "POST",
+    body: { share_health_info: consent.shareHealth, share_personal_info: consent.sharePersonal },
   });
 }
 
 /* ------------------------------ join requests ---------------------------- */
+
+export interface PersonalDetails {
+  full_name: string;
+  gender: string;
+  age: number | null;
+  city: string;
+  state: string;
+}
 
 export interface JoinRequest {
   id: number;
@@ -391,18 +455,42 @@ export interface JoinRequest {
   avatar_url: string | null;
   message: string;
   share_health_info: boolean;
+  /** Set when they agreed to show it to the hosts. */
+  personal: PersonalDetails | null;
   status: "PENDING" | "WAITLISTED" | "APPROVED" | "REJECTED" | "WITHDRAWN";
   decided_note: string;
   created_at: string;
   decided_at: string | null;
   trek_title: string;
   trek_slug: string;
+  /** Private trips have no public page to link to. */
+  trek_is_listed: boolean;
+  /** Host list only: they were removed from this trip earlier. */
+  was_removed: boolean;
 }
 
-export function requestJoin(slug: string, message: string, shareHealthInfo = false) {
+/** After being removed: ask to come back with the join code (private trips too). */
+export function requestRejoin(code: string, message: string, consent: JoinConsent) {
   return api<JoinRequest>("/api/v1/join-requests/", {
     method: "POST",
-    body: { trek: slug, message, share_health_info: shareHealthInfo },
+    body: {
+      code,
+      message,
+      share_health_info: consent.shareHealth,
+      share_personal_info: consent.sharePersonal,
+    },
+  });
+}
+
+export function requestJoin(slug: string, message: string, consent: JoinConsent) {
+  return api<JoinRequest>("/api/v1/join-requests/", {
+    method: "POST",
+    body: {
+      trek: slug,
+      message,
+      share_health_info: consent.shareHealth,
+      share_personal_info: consent.sharePersonal,
+    },
   });
 }
 
@@ -472,17 +560,19 @@ export function getMemberHealth(slug: string, userId: number) {
 export interface MemberHealth {
   user_id: number;
   display_name: string;
+  /** Whether the safety fields below were shared; absent otherwise. */
   consented: boolean;
-  trekking_experience: string;
-  fitness_ratings: Record<string, number>;
-  height_cm: number | null;
-  weight_kg: number | null;
-  blood_group: string;
-  allergies: string;
-  medications: string;
-  medical_notes: string;
-  phone: string;
-  emergency_contact: string;
+  personal: PersonalDetails | null;
+  trekking_experience?: string;
+  fitness_ratings?: Record<string, number>;
+  height_cm?: number | null;
+  weight_kg?: number | null;
+  blood_group?: string;
+  allergies?: string;
+  medications?: string;
+  medical_notes?: string;
+  phone?: string;
+  emergency_contact?: string;
 }
 
 export function holdMember(slug: string, userId: number) {
