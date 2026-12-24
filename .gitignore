@@ -33,3 +33,6 @@ Thumbs.db
 # --- Build artifacts ---
 *.tsbuildinfo
 frontend/dist/
+
+# Local tool state
+.omc/
