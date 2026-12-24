@@ -17,12 +17,13 @@ from .host_views import (
     reply_to_review,
     trek_reviews,
 )
-from .views import ChangePasswordView, GoogleAuthView, MeView, RegisterView
+from .views import ChangePasswordView, DeleteAccountView, GoogleAuthView, MeView, RegisterView
 
 urlpatterns = [
     path("auth/register/", RegisterView.as_view(), name="auth-register"),
     path("auth/google/", GoogleAuthView.as_view(), name="auth-google"),
     path("users/me/", MeView.as_view(), name="users-me"),
+    path("users/me/delete/", DeleteAccountView.as_view(), name="users-me-delete"),
     path("users/me/password/", ChangePasswordView.as_view(), name="users-me-password"),
     path("auth/password/reset/", password_reset_request, name="password-reset"),
     path("auth/password/reset/confirm/", password_reset_confirm, name="password-reset-confirm"),

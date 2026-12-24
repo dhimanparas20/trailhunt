@@ -51,6 +51,8 @@ ACCOUNT_ROUTES = {
     "PUT users/me/",
     "PATCH users/me/",
     "POST users/me/password/",
+    "GET users/me/delete/",
+    "POST users/me/delete/",
     "POST users/me/email/verify/send/",
     "POST users/me/email/verify/",
     "PUT users/me/socials/",

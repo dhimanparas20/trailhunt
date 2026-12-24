@@ -224,6 +224,10 @@ in DEBUG (loud warning); production refuses to start without them.
   pick, members vote; picking sets the dates and clears the poll. Votes of people who
   left are not counted.
 
+- Account deletion (`users/account.py`): sole-hosted trips are deleted. If the person
+  appears in a surviving trip's expenses or settlements, the account is emptied
+  ("Deleted traveller") so balances still add up; otherwise the row is removed.
+
 ## CI (`.github/workflows/ci.yml`)
 
 Release only a commit whose whole CI run is green; the deploy does not check it.

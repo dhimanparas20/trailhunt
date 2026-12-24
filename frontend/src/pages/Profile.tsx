@@ -19,6 +19,7 @@ import {
 } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
+import { DeleteAccount } from "../components/DeleteAccount";
 import { useToast } from "../components/Toast";
 import * as api from "../api/auth";
 import * as hostApi from "../api/host";
@@ -637,6 +638,8 @@ export function Profile() {
           </Button>
         )}
       </div>
+
+      {tab === "identity" ? <DeleteAccount /> : null}
     </div>
   );
 }

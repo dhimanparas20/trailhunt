@@ -8,12 +8,14 @@ import logging
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import exceptions, generics, permissions, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.parsers import JSONObjectParser
 from core.throttling import SCOPED_THROTTLES, RedisScopedRateThrottle
+from users import account
 
 from .email_services import mark_verified, send_signup_code, welcome
 from .serializers import (
@@ -91,6 +93,29 @@ class MeView(generics.RetrieveUpdateAPIView):
 
     def get_object(self):
         return self.request.user
+
+
+class DeleteAccountView(APIView):
+    """GET: what deleting would remove. POST: delete (password, or "DELETE" for
+    accounts that only sign in with Google)."""
+
+    throttle_classes = SCOPED_THROTTLES
+    throttle_scope = "auth"
+
+    def get(self, request):
+        return Response(account.preview(request.user))
+
+    def post(self, request):
+        user = request.user
+        if user.is_staff:
+            raise ValidationError({"detail": "Admin accounts are removed from the admin panel."})
+        if user.has_usable_password():
+            if not user.check_password(str(request.data.get("password") or "")):
+                raise ValidationError({"password": "That password is not right."})
+        elif request.data.get("confirm") != "DELETE":
+            raise ValidationError({"confirm": "Type DELETE to confirm."})
+        account.delete_account(user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ChangePasswordView(APIView):

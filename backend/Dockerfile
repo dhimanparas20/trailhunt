@@ -11,6 +11,10 @@ ENV PYTHONUNBUFFERED=1 \
 
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 
+# Before any package that adds its own users: the app keeps the same user id across
+# builds, so files already on the media volume stay writable.
+RUN addgroup --system app && adduser --system --ingroup app --shell /bin/sh app
+
 # pg_dump for the nightly backup, the same major version as the server (16) so
 # that any Postgres 16 can restore the file. From the official Postgres repo.
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-common \
@@ -39,8 +43,7 @@ RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh \
 # Shown on /uptime. Re-runs whenever the code above changes.
 RUN date -u +%Y-%m-%dT%H:%M:%SZ > /etc/trailhunt-built-at
 
-RUN addgroup --system app && adduser --system --ingroup app --shell /bin/sh app \
-    && chown -R app:app /workspace /opt/venv
+RUN chown -R app:app /workspace /opt/venv
 USER app
 
 EXPOSE 8000
