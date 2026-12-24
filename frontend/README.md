@@ -19,6 +19,8 @@ Runs against the BE at `http://localhost:8001` (`VITE_API_BASE_URL`).
 | `/dashboard` | My treks — host cards show open-request badges; upcoming/past tabs |
 | `/trek/:slug/…` | Participant workspace — overview, itinerary (markdown days + plan files), my checklist (progress ring), members, Q&A, expenses (balances, settle-up, CSV) |
 | `/organize`, `/organize/new`, `/organize/:slug(/edit)` | Host console — trek form (state select, seats, listed toggle), join requests (approve/reject with notes, waitlist aware), links, announcements, itinerary + checklist editors, delete |
+| `/people/:userId`, `/connections` | Profiles, connection requests, friends, private chat, activity |
+| `/uptime` | Public status page: parts, history, version, CI results |
 | `/profile` | Display identity, safety fields (encrypted at rest), public host links manager |
 
 ## Theme

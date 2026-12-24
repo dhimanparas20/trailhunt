@@ -170,6 +170,26 @@ in DEBUG (loud warning); production refuses to start without them.
     `AdminDashboardTests`): add a tile to the existing per-table aggregate in
     `core/analytics.py`, not as its own `.count()`.
 
+18. **Never put a compose service name in `frontend/Dockerfile`'s nginx**: on the
+    production server the backend is `trailhunt-be`, not `be`, and `/sitemap.xml`
+    returned 502. nginx proxies through the public `VITE_API_BASE_URL`. Test such
+    changes by building the image and running it on its own, then check the live URL.
+19. **Data migrations vs rolling releases**: the old containers keep serving after the
+    new one has migrated. A column switched to `EncryptedTextField` can get plain rows
+    in that window, which the new code shows as blank; rerun `encrypt_rows`
+    (`core/encrypt_columns.py`) on that column.
+20. **Dev gunicorn needs 16 threads** (`backend/docker-entrypoint.sh`): Chrome's idle
+    keep-alive connections held all 4 and froze local requests and e2e runs for ~4 s.
+21. **CI checks missing migrations for our apps only**: test settings disable
+    `drf_api_logger`, so a bare `makemigrations --check` fails there.
+
+## Deployment (production)
+
+Deploys are manual runs in the private repo `dhimanparas20/CI-CD-template`, branch
+`titan` (project `trailhunt`); a push here only runs CI. Release steps, the server env
+file location and rollback limits are in `README.md` § Deployment notes. Bump
+`backend/core/version.py` for every release.
+
 ## Roadmap / later
 
 - FE: code-splitting (chunk > 500 KB), PWA offline checklist.

@@ -83,5 +83,5 @@ Emails, phones, birth dates, medical details, private messages, push keys and pu
 (Fernet); uniqueness/lookups go through keyed SHA-256 hashes. Passwords use Django's
 salted PBKDF2. Member-facing serializers never expose other users' private data.
 Review images (and any our-bucket media) are served through short-lived **signed
-URLs** when S3 is on. Rate limits live in Postgres (no Redis in this project) with
+URLs** when S3 is on. Rate limits are counted in Valkey with
 hashed identifiers. See `AGENTS.md` for the full rules.

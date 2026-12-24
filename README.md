@@ -71,9 +71,18 @@ gallery with select-many download, announcements), itinerary, checklist (private
 list with full CRUD — never visible to hosts; shared items with done state visible to
 the crew), members, Q&A (host-only or open replies, emoji reactions), **private 1:1
 chat with hosts** (reply-with-quote, Enter = newline), **polls** (anonymous, auto-close,
-any member creates), expenses (log/edit/detail dialog, subset splits, settle-up with
+members create them unless the host turns that off), expenses (log/edit/detail dialog, subset splits, settle-up with
 fewest-transfer suggestions, WhatsApp-ready summary copy), review hosts. Personal
 theme: light/dark + accent and background hue rings (browser-local).
+
+**People:** profiles with optional social links, connection requests, private chat with
+emojis, block, and an in-app activity list. Connecting and chatting need age 18+.
+
+**Trip rules:** hosts can require safety details or gender and personal details, make a
+trip men-only or women-only, and choose whether polls and members are public. A removed
+participant needs a host's approval to return. Participant counts show a gender split.
+
+**Status:** `/uptime` shows each part, 30-day history, the version and CI results.
 
 **Super admin:** Django admin for everything, analytics dashboard,
 **background-jobs dashboard at `/admin/tasks/`** (live queue, in-flight jobs,
@@ -124,25 +133,41 @@ the WSL host directly.
 
 ## Deployment notes
 
-**Production architecture (canonical): one AWS Ubuntu server hosts everything.**
+**Production runs on the shared "titan" VPS**, deployed from the private deploy repo
+`dhimanparas20/CI-CD-template` (branch `titan`). Pushing here does **not** deploy.
 
-| Service | URL | Runs on |
+| Service | URL | Container |
 |---|---|---|
-| FE (React app) | `https://trailhunt.in` | `frontend/Dockerfile` — vite build → nginx static (SPA fallback, hashed-asset caching) |
-| BE (Django API + admin) | `https://api.trailhunt.in` | `backend/Dockerfile` — gunicorn, TLS-terminated, `PROD_ENV=true` |
-| Worker (Huey) | internal only | same image, entrypoint arg `worker` — web-push delivery + sweeps, `REDIS_URL` → the box's valkey |
-| Postgres | internal only | compose network, never exposed |
+| FE (React app) | `https://trailhunt.in` | `trailhunt-fe` (nginx static) |
+| BE (Django API + admin) | `https://api.trailhunt.in` | `trailhunt-be` (gunicorn, `PROD_ENV=true`) |
+| Worker (Huey) | internal only | `trailhunt-huey` (backend image, arg `worker`) |
 
-Deploy the whole stack in one command on the server:
+Postgres and Valkey are shared core services on that server. A release:
+
+1. Bump `backend/core/version.py`, push `main`, wait for CI.
+2. Start a rolling release (old containers serve until the new ones are healthy):
+
+```bash
+gh workflow run 3_rolling-release.yml -R dhimanparas20/CI-CD-template --ref titan -f environment=hostinger-titan -f deployer=dhimanparas20 -f project=trailhunt -f build=true
+```
+
+3. Watch the new containers' logs for 2 minutes, then check `/uptime`, `/sitemap.xml`
+   and `/ping/`.
+
+- Server env files live in the deploy folder, `envs/env_trailhunt/.env.BE` and `.env.FE`
+  (not `backend/.env`). Apply changes with the deploy repo's "Update Env" workflow.
+- Migrations run when the backend boots and are **not** undone by a rollback. The
+  `*_encrypt_private_text` ones rewrite existing rows, so back up the database first
+  when a release adds more.
+
+`compose.prod.yml` remains for running the whole stack on a single server of its own:
 
 ```bash
 docker compose -f compose.prod.yml up -d --build
 ```
 
-`compose.prod.yml` builds both production Dockerfiles, wires postgres + media
-volumes, and publishes the FE (nginx :8080) and BE (:8001) for your host-level
-nginx/Caddy to proxy with TLS. `VITE_*` values are **build args** (baked into
-the bundle), so pass them via env or edit the compose file per deploy.
+It builds both production Dockerfiles and publishes the FE (:8080) and BE (:8001) for a
+host-level nginx/Caddy to proxy with TLS. `VITE_*` values are **build args**.
 
 DNS: `trailhunt.in` A → server IP · `api.trailhunt.in` A → same server IP.
 
