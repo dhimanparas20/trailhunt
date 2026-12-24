@@ -7,6 +7,10 @@ import { api } from "./client";
 export interface NotificationSettings {
   master: boolean;
   events: Record<string, boolean>;
+  email_master: boolean;
+  email_events: Record<string, boolean>;
+  email_available: boolean;
+  email_verified: boolean;
   groups: { connection: string[]; host: string[]; participant: string[] };
   /** What each event means, in words. */
   labels: Record<string, string>;
@@ -20,7 +24,10 @@ export function getNotificationSettings() {
   return api<NotificationSettings>("/api/v1/notifications/settings/");
 }
 
-export function patchNotificationSettings(patch: Record<string, boolean>) {
+/** Top-level keys are push toggles; `email` holds the email alerts. */
+export type NotificationPatch = Record<string, boolean | Record<string, boolean>>;
+
+export function patchNotificationSettings(patch: NotificationPatch) {
   return api<NotificationSettings>("/api/v1/notifications/settings/", {
     method: "PATCH",
     body: patch,

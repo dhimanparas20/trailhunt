@@ -27,7 +27,7 @@ class UserResource(resources.ModelResource):
 
     class Meta:
         model = User
-        exclude = ("password", "email_hash")
+        exclude = ("password", "email_hash", "verified_email_hash")
 
 
 @admin.register(User)

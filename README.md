@@ -160,6 +160,33 @@ gh workflow run 3_rolling-release.yml -R dhimanparas20/CI-CD-template --ref tita
   `*_encrypt_private_text` ones rewrite existing rows, so back up the database first
   when a release adds more.
 
+### Email
+
+Set these in `backend/.env` (Gmail needs an App Password) and restart `be` and
+`huey`. Without them password reset, verification, email alerts, reminders by
+email and error alerts are off; everything else works.
+
+```bash
+EMAIL_HOST_USER=
+EMAIL_HOST_PASSWORD=
+ADMIN_ALERT_EMAIL=   # comma separated, gets unhandled errors
+```
+
+### Database backups
+
+The worker dumps Postgres every night at 02:30 IST to `backups/trailhunt/` in the media
+bucket (or `BACKUP_S3_BUCKET`) and keeps the newest 5. If a CDN serves that bucket, limit
+its bucket-policy `Resource` to `arn:aws:s3:::<bucket>/trailhunt/*` so dumps cannot be
+fetched through it. Run one now, or restore:
+
+```bash
+docker exec <trailhunt-be container> python manage.py backup_db
+pg_restore --no-owner --clean --if-exists -d <database> trailhunt-<time>-<random>.dump
+```
+
+A dump holds encrypted columns as they are: keep `DATA_ENCRYPTION_KEY` and
+`EMAIL_HASH_KEY` somewhere safe outside the server, or the data cannot be read.
+
 `compose.prod.yml` remains for running the whole stack on a single server of its own:
 
 ```bash

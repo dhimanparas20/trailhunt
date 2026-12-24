@@ -15,10 +15,10 @@ from typing import Any
 from huey.constants import EmptyData
 from huey.utils import Error
 
+# Side-effect imports: register periodic tasks on the shared instance.
+from tasks import alert_hooks, backup_tasks, email_tasks, image_tasks, reminder_tasks  # noqa: F401
 from tasks.executing import get_executing, list_executing, register_hooks
 from tasks.huey_app import huey
-
-# Side-effect import: register notification tasks on the shared instance.
 from tasks.notifications_tasks import (  # noqa: F401
     requeue_notification,
     sweep_notifications,

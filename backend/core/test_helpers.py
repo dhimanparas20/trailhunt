@@ -335,6 +335,9 @@ class TripWorld:
             user=buddy, kind=ProfileLink.Kind.WEBSITE, value=f"https://example.com/{SECRET}"
         )
         self.chat_message = ChatMessage.objects.create(sender=buddy, recipient=host, body=f"{SECRET} private chat")
+        from treks.models import DateOption
+
+        self.date_option = DateOption.objects.create(trek=self.trek, start_date="2031-01-01", end_date="2031-01-02")
 
     def url_values(self) -> dict:
         """The id to put in a URL, keyed by the path segment in front of it."""
@@ -344,6 +347,7 @@ class TripWorld:
             "links": self.link.pk,
             "highlights": self.highlight.pk,
             "announcements": self.announcement.pk,
+            "date-options": self.date_option.pk,
             "inquiries": self.inquiry.pk,
             "days": self.day.pk,
             "files": self.file.pk,

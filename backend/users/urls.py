@@ -2,6 +2,12 @@
 
 from django.urls import path
 
+from .email_views import (
+    email_verify_confirm,
+    email_verify_send,
+    password_reset_confirm,
+    password_reset_request,
+)
 from .host_views import (
     MyHostLinksView,
     create_review,
@@ -18,6 +24,10 @@ urlpatterns = [
     path("auth/google/", GoogleAuthView.as_view(), name="auth-google"),
     path("users/me/", MeView.as_view(), name="users-me"),
     path("users/me/password/", ChangePasswordView.as_view(), name="users-me-password"),
+    path("auth/password/reset/", password_reset_request, name="password-reset"),
+    path("auth/password/reset/confirm/", password_reset_confirm, name="password-reset-confirm"),
+    path("users/me/email/verify/send/", email_verify_send, name="email-verify-send"),
+    path("users/me/email/verify/", email_verify_confirm, name="email-verify"),
     # Host profile + links + reviews
     path("hosts/<int:user_id>/", host_profile, name="host-profile"),
     path("hosts/<int:host_id>/reviews/", create_review, name="host-review-create"),

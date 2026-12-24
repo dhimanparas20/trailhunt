@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Compass, FlagBanner, MagnifyingGlass, Mountains, Moon, Plus, SignIn, SunDim, UserCircle, UsersThree, Warning } from "@phosphor-icons/react";
 
 import { getSummary } from "../api/connections";
@@ -14,6 +14,10 @@ import { useAuth } from "../auth/AuthContext";
 import { MONEY_SAFETY_NOTICE } from "../lib/format";
 import { applyTheme } from "../lib/theme";
 import { Avatar, Button, ConfirmDialog } from "./ui";
+import { OfflineBanner } from "./Offline";
+import { VerifyEmailBanner } from "./VerifyEmailBanner";
+import { PageBoundary } from "./PageBoundary";
+import { usePendingCount } from "../lib/offline";
 
 /** Quick theme toggle shown to every visitor (no login required).
     Writes an explicit choice, which always beats the defaults. */
@@ -94,6 +98,7 @@ export function TopNav({ dock = true }: { dock?: boolean }) {
   const navigate = useNavigate();
   // Accidental logouts were a real complaint, so always confirm first.
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const unsynced = usePendingCount();
 
   return (
     <header className="sticky top-0 z-40 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-4">
@@ -178,7 +183,11 @@ export function TopNav({ dock = true }: { dock?: boolean }) {
         <ConfirmDialog
           open={confirmLogout}
           title="Log out of TrailHunt?"
-          note="You'll need to sign in again to see your trips. Your data stays safe."
+          note={
+            unsynced
+              ? "Ticks you made offline have not synced yet and will be lost. Connect first to keep them."
+              : "You'll need to sign in again to see your trips. Your data stays safe."
+          }
           confirmLabel="Yes, log out"
           onCancel={() => setConfirmLogout(false)}
           onConfirm={() => {
@@ -246,12 +255,16 @@ export function Shell({
   /** One full-height screen (a chat): no footer, no dock, no page scroll. */
   focus?: boolean;
 }) {
+  const { pathname } = useLocation();
+  // A trip keeps its header and dock while its tabs change.
+  const page = <PageBoundary resetKey={dock || focus ? pathname : "trip"}>{children}</PageBoundary>;
   if (focus) {
     return (
       <div className="focus-page flex h-[100dvh] flex-col">
         <TopNav dock={false} />
+        <OfflineBanner />
         <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          {children}
+          {page}
         </main>
       </div>
     );
@@ -259,8 +272,10 @@ export function Shell({
   return (
     <div className="flex min-h-[100dvh] flex-col">
       <TopNav dock={dock} />
+      {bleed ? null : <OfflineBanner />}
+      {bleed ? null : <VerifyEmailBanner />}
       <main className={`w-full flex-1 ${bleed ? "-mt-[4.5rem]" : "mx-auto max-w-6xl px-4 pt-7 pb-16"} ${className}`}>
-        {children}
+        {page}
       </main>
       <footer className="mt-6 px-4 pb-32 md:pb-8">
         <div className="well mx-auto grid max-w-6xl gap-6 rounded-3xl p-6 text-sm sm:p-8 md:grid-cols-[1fr_auto] md:items-end">

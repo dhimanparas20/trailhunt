@@ -8,6 +8,7 @@ import { ToastProvider } from "./components/Toast";
 import { FeedbackButton } from "./components/Feedback";
 import { App } from "./App";
 import { applyEffectiveTheme } from "./lib/theme";
+import { ensureServiceWorker } from "./lib/notifications";
 import "./index.css";
 
 // Resolve the theme before first paint: light for visitors, OS preference
@@ -26,6 +27,9 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// Caches the app shell so it opens without signal. Not on the dev server.
+if (import.meta.env.PROD) window.addEventListener("load", () => void ensureServiceWorker());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

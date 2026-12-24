@@ -18,7 +18,7 @@ export function TrekCover({ trek, className = "" }: { trek: api.TrekPublic; clas
   if (trek.cover_image_url) {
     return (
       <img
-        src={trek.cover_image_url}
+        src={trek.cover_thumbnail_url ?? trek.cover_image_url}
         alt=""
         loading="lazy"
         className={`size-full object-cover transition-transform duration-700 ease-[var(--ease-soft)] group-hover:scale-[1.05] ${className}`}

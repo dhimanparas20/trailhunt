@@ -13,6 +13,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from core import mail
 from core.crypto import lookup_hash
 
 from .models import User, UserProfile, years_between
@@ -222,11 +223,17 @@ class UserMeSerializer(serializers.ModelSerializer):
     """Own account: decrypted email + private profile fields."""
 
     profile = ProfilePrivateSerializer()
+    email_verified = serializers.BooleanField(read_only=True)
+    # False on a server without mail settings: the app hides the prompts.
+    email_available = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ("id", "email", "first_name", "last_name", "profile")
+        fields = ("id", "email", "email_verified", "email_available", "first_name", "last_name", "profile")
         read_only_fields = ("id", "email")
+
+    def get_email_available(self, obj) -> bool:
+        return mail.available()
 
     def update(self, instance: User, validated_data: dict) -> User:
         profile_data = validated_data.pop("profile", None)

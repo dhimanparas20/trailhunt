@@ -442,17 +442,12 @@ class PublicVisibilityTests(APITestBase):
 
 
 class GravatarTests(APITestBase):
-    def test_avatar_url_falls_back_to_gravatar_sha256(self):
-        import hashlib
-
-        profile = self.participant.profile
-        profile.avatar = None
-        profile.save(update_fields=["avatar"])
-        expected = hashlib.sha256(b"participant@example.com").hexdigest()
-        self.assertIn(expected, profile.avatar_url or "")
-        self.assertIn("gravatar.com", profile.avatar_url or "")
-        self.assertIn("d=404", profile.avatar_url or "")
-
+    def test_nothing_derived_from_the_email_is_public(self):
+        person = make_user("secret.name@example.com")
+        self.assertIsNone(person.profile.avatar_url)
+        person.profile.display_name = ""
+        person.first_name = person.last_name = ""
+        self.assertEqual(person.display_name, f"Trekker {person.pk}")
 
 class PublicPackingListPrivacyTests(APITestBase):
     """The public page shows the host's template only — never anyone's own list."""

@@ -2,7 +2,7 @@
  * with live preview, cost includes editor, ₹-only cost. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Image as ImageIcon, Mountains, Plus, X } from "@phosphor-icons/react";
 
@@ -11,7 +11,9 @@ import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
 import { TRIP_TYPES, INDIAN_STATES } from "../../lib/format";
 import { Button, GlassCard, Input, Select, Textarea } from "../../components/ui";
-import { MapLocationPicker } from "../../components/MapLocationPicker";
+import { lazyNamed } from "../../lib/lazy";
+
+const MapLocationPicker = lazyNamed(() => import("../../components/MapLocationPicker"), "MapLocationPicker");
 
 const EMPTY = {
   title: "",
@@ -282,7 +284,9 @@ export function TrekForm() {
         </div>
 
         {/* Destination pin on a real map (search + click-to-pin) */}
-        <MapLocationPicker value={form.map_location} onChange={(next) => setForm((current) => ({ ...current, map_location: next }))} />
+        <Suspense fallback={<div className="th-shimmer h-64 rounded-3xl bg-glass-3" />}>
+          <MapLocationPicker value={form.map_location} onChange={(next) => setForm((current) => ({ ...current, map_location: next }))} />
+        </Suspense>
 
         {/* Cost includes editor */}
         <div>

@@ -236,7 +236,14 @@ export function Profile() {
           <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">
             {form.display_name || "Your profile"}
           </h1>
-          <p className="text-sm text-muted">{user.email}</p>
+          <p className="text-sm break-all text-muted">{user.email}</p>
+          {user.email_verified ? (
+            <p className="mt-1 text-[12.5px] font-semibold text-on">Email verified</p>
+          ) : user.email_available ? (
+            <Link to="/verify-email" className="mt-1 inline-flex min-h-8 items-center text-[13px] font-semibold text-warn underline">
+              Email not verified: verify now
+            </Link>
+          ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
             <button
               type="button"

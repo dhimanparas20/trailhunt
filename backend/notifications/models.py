@@ -40,7 +40,10 @@ class NotificationPreference(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notification_preferences"
     )
     event = models.CharField(max_length=30)
+    # Push notifications.
     enabled = models.BooleanField(default=True)
+    # Email alerts; empty means the event's default (services.EventSpec.email).
+    email_enabled = models.BooleanField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -52,6 +55,22 @@ class NotificationPreference(models.Model):
     def __str__(self):
         state = "on" if self.enabled else "off"
         return f"{self.user.display_name}: {self.event} {state}"
+
+
+class TripReminder(models.Model):
+    """Who was already reminded about which trip (one reminder each, ever)."""
+
+    trek = models.ForeignKey("treks.Trek", on_delete=models.CASCADE, related_name="reminders")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trip_reminders")
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("trek", "user"), name="unique_reminder_per_trek_user")]
+        verbose_name = "trip reminder"
+        verbose_name_plural = "trip reminders"
+
+    def __str__(self):
+        return f"Reminder #{self.pk} for trek #{self.trek_id}"
 
 
 class Notification(models.Model):

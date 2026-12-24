@@ -29,6 +29,11 @@ FROM nginx:1.27-alpine
 # SPA fallback (client-side routing) + long-cache hashed assets.
 RUN rm /etc/nginx/conf.d/default.conf
 COPY <<'EOF' /etc/nginx/conf.d/trailhunt.conf
+# Chat apps and social sites that build link previews without running the app.
+map $http_user_agent $th_preview_bot {
+    default 0;
+    "~*(whatsapp|facebookexternalhit|twitterbot|telegrambot|linkedinbot|slackbot|discordbot)" 1;
+}
 server {
     listen 80;
     server_name _;
@@ -48,13 +53,43 @@ server {
         proxy_pass $api;
     }
 
+    # A shared trip link: preview bots get the trip's title, text and photo
+    # from the API, everyone else gets the app.
+    location ~ "^/treks/(?<trip>[-a-zA-Z0-9_]+)/?$" {
+        error_page 418 = @preview;
+        if ($th_preview_bot) { return 418; }
+        try_files $uri /index.html;
+    }
+
+    location @preview {
+        resolver 127.0.0.11 valid=30s ipv6=off;
+        set $api __API_URL__;
+        rewrite ^ /share/trips/$trip/ break;
+        proxy_ssl_server_name on;
+        proxy_pass $api;
+    }
+
     location /assets/ {
+        # A file from an older deploy is a 404, never the app page.
+        try_files $uri =404;
         expires 30d;
         add_header Cache-Control "public, immutable";
     }
 
+    # Checked on every visit, so a new deploy reaches installed apps.
+    location = /sw.js {
+        add_header Cache-Control "no-cache";
+    }
+
+    location = /manifest.webmanifest {
+        types { }
+        default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
     }
 }
 EOF

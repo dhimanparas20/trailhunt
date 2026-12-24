@@ -1,0 +1,10 @@
+{% autoescape off %}{{ heading }}
+{% if detail %}
+{{ detail }}
+{% endif %}{% if trek_title %}
+Trip: {{ trek_title }}
+{% endif %}
+Open in TrailHunt: {{ action_url }}
+
+Manage email alerts: {{ settings_url }}
+{% endautoescape %}

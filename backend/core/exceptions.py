@@ -59,7 +59,8 @@ def api_exception_handler(exc, context):
     else:
         message = _message_from_detail(response_obj.data)
 
-    if response_obj.status_code >= 500:
+    # ``public_message`` marks a 5xx whose text was written for the user.
+    if response_obj.status_code >= 500 and not getattr(exc, "public_message", False):
         message = "Something went wrong on our side. Try again."
 
     response_obj.data = {"message": message, "errors": response_obj.data}

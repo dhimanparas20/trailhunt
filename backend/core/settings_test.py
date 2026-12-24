@@ -63,6 +63,8 @@ REST_FRAMEWORK = {
         "join": "999999/hour",
         "join_check": "999999/hour",
         "upload": "999999/min",
+        "code_send": "999999/hour",
+        "code_check": "999999/hour",
     },
 }
 
@@ -77,7 +79,15 @@ WEBPUSH_DISABLE = True
 # Tests never call GitHub, whatever backend/.env says.
 GITHUB_TOKEN = ""
 
-EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+# Email is off unless a test turns it on, so nothing is queued or sent by the
+# rest of the suite, whatever backend/.env holds.
+EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+EMAIL_ENABLED = False
+EMAIL_HOST_USER = "tests@example.com"
+EMAIL_HOST_PASSWORD = "not-a-real-password"
+DEFAULT_FROM_EMAIL = "TrailHunt <tests@example.com>"
+ADMIN_ALERT_EMAIL = []
+TRIP_REMINDER_DAYS = 3
 
 LOGGING = {
     "version": 1,

@@ -31,6 +31,11 @@ Browse (public): listPublicTreks({q, difficulty, status, states[], kind, trip_ty
   → URL is the state (useSearchParams) — refresh/back/bookmarks restore the view
   → search input debounced 300ms before touching the URL
 
+Account email: /forgot-password (email, then code + new password) and
+/verify-email; `VerifyEmailBanner` in the Shell nudges when `email_available`
+and not `email_verified`. Profile → Notifications has a push and an email
+toggle on every row.
+
 Join paths: /join/:code → POST /join/{code}/ → redirect to /trek/:slug
             request-to-join (listed treks) → POST /join-requests/ → host decides
             participants leave via POST /treks/{slug}/members/leave/ (reason is
@@ -121,8 +126,29 @@ Reviews: host reviews on /host/:userId (participants of that host only — the B
   chromium && (socat TCP-LISTEN:8001,fork,bind=127.0.0.1 TCP:be:8000 &) &&
   npx playwright test"` — specs resolve slugs at runtime (seed runs regenerate
   them). Alpine needs the apk chromium + the socat bridge for 127.0.0.1:8001.
-- Bundle is ~820 KB — when it hurts, code-split the workspace route
-  (`React.lazy` for `workspace/*` pages is the natural cut).
+- Unit tests: `docker compose exec fe npm test` (Vitest + Testing Library,
+  `src/**/*.test.ts(x)`, shared fakes in `src/test/`). CI runs them.
+
+## Code splitting
+
+Every page is its own chunk: add routes with `lazyNamed` (lib/lazy.ts), never a
+static page import in `App.tsx`. It reloads once when a chunk is gone after a
+deploy. Loading and failure states come from `PageBoundary` (inside `Shell` and
+around the workspace outlet). Leaflet and react-markdown load only where used.
+
+## Offline and installed app
+
+- `public/sw.js` caches only our own files and fonts, never API responses. The
+  build writes the file list into its `BUILD` line (`precacheList` in
+  vite.config.ts); on the dev server it caches nothing, so test offline against
+  the production image. It registers in production builds only.
+- Trip data for offline use lives in `lib/offline.ts` (localStorage), owned by
+  one user id and wiped on logout, sign-in and session end. A query that must
+  work offline goes in `lib/tripQueries.ts`; anything new saved there must be
+  trip content, never auth, chat or health data.
+- Offline ticks queue in the same store and sync from `components/Offline.tsx`.
+- An offline start sets `offlineSession`: only the trip overview, checklist and
+  itinerary render; other signed-in pages say they need a connection.
 
 ## Env
 
@@ -183,5 +209,4 @@ builds). `import.meta.env` only — never `process.env` in FE code.
 
 ## Roadmap (not built yet)
 
-Code-splitting, PWA offline checklist (service worker + cached ticks),
-notifications, map view for trek locations, host follow buttons.
+Map view for trek locations, host follow buttons.

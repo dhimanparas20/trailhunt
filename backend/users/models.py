@@ -36,6 +36,9 @@ class User(AbstractUser):
     email = EncryptedTextField(blank=False, unique=True)
     # Keyed hash of the normalized email: unique + lookup column.
     email_hash = models.CharField(max_length=64, unique=True, editable=False, db_index=True)
+    # The email_hash that was proven with a code or by Google. Comparing the
+    # two means a changed address is unverified again.
+    verified_email_hash = models.CharField(max_length=64, blank=True, default="", editable=False)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
@@ -63,14 +66,18 @@ class User(AbstractUser):
         super().save(*args, **kwargs)
 
     @property
+    def email_verified(self) -> bool:
+        return bool(self.verified_email_hash) and self.verified_email_hash == self.email_hash
+
+    @property
     def display_name(self) -> str:
-        """Profile display name, falling back to full name, then email local part."""
+        """Profile display name, else full name. Never anything taken from the email."""
         profile = getattr(self, "profile", None)
         if profile and profile.display_name:
             return profile.display_name
         if self.get_full_name():
             return self.get_full_name()
-        return (self.email or "participant").split("@")[0]
+        return f"Trekker {self.pk}" if self.pk else "Trekker"
 
 
 def years_between(born: date, today: date) -> int:
@@ -159,15 +166,11 @@ class UserProfile(models.Model):
 
     @property
     def avatar_url(self) -> str | None:
+        """The uploaded photo, else None (the app shows initials). No third-party
+        lookup: a hash of the email would let anyone confirm a guessed address."""
         if self.avatar and self.avatar.name:
             return self.avatar.url
-        # Gravatar auto-pick: SHA-256 of the email, 404 when none exists —
-        # the FE falls back to initials on image error (in60z pattern).
-        import hashlib
-
-        email = (self.user.email or "").strip().lower()
-        digest = hashlib.sha256(email.encode("utf-8")).hexdigest()
-        return f"https://www.gravatar.com/avatar/{digest}?s=200&d=404"
+        return None
 
 
 class ProfileLink(models.Model):

@@ -24,6 +24,7 @@ class EventSpec:
     key: str
     label: str
     role: str  # "host" | "participant" | "both" | "connection" — which settings group shows the toggle
+    email: bool = True  # default for the email alert; push is on for every event
 
 
 # Fixed event vocabulary — the FE settings UI reads this order/grouping.
@@ -32,29 +33,30 @@ EVENTS: dict[str, EventSpec] = {
     for spec in [
         EventSpec("join_request", "Someone requests to join your trip", "host"),
         EventSpec("new_member", "Someone joins via your link or code", "host"),
-        EventSpec("host_question", "New question on your trip", "host"),
-        EventSpec("new_review", "You receive a new review", "host"),
-        EventSpec("member_left", "A participant leaves your trip", "host"),
+        EventSpec("host_question", "New question on your trip", "host", email=False),
+        EventSpec("new_review", "You receive a new review", "host", email=False),
+        EventSpec("member_left", "A participant leaves your trip", "host", email=False),
         EventSpec("request_approved", "Your join request is approved", "participant"),
         EventSpec("announcement", "Host posts an announcement", "participant"),
-        EventSpec("chat_message", "New private chat message", "both"),
-        EventSpec("reply_on_my_question", "Someone answers your question", "participant"),
-        EventSpec("new_poll", "New poll on a trip you're in", "participant"),
-        EventSpec("new_expense", "New expense logged on your trip", "participant"),
+        EventSpec("chat_message", "New private chat message", "both", email=False),
+        EventSpec("reply_on_my_question", "Someone answers your question", "participant", email=False),
+        EventSpec("new_poll", "New poll on a trip you're in", "participant", email=False),
+        EventSpec("new_expense", "New expense logged on your trip", "participant", email=False),
         EventSpec("trip_update", "A trip you're in changes status", "participant"),
-        EventSpec("gear_assigned", "You're assigned a shared item to carry", "participant"),
-        EventSpec("new_document", "Host uploads a plan document", "participant"),
+        EventSpec("gear_assigned", "You're assigned a shared item to carry", "participant", email=False),
+        EventSpec("new_document", "Host uploads a plan document", "participant", email=False),
         EventSpec("promoted_to_host", "You're promoted to co-host", "participant"),
         EventSpec("member_held", "You were put on hold by the host", "participant"),
         EventSpec("member_activated", "You're back — hold was lifted", "participant"),
         EventSpec("expense_settled", "Someone settled an expense with you", "participant"),
-        EventSpec("new_link", "Host adds a shared link", "participant"),
-        EventSpec("itinerary_updated", "The itinerary changed", "participant"),
+        EventSpec("new_link", "Host adds a shared link", "participant", email=False),
+        EventSpec("itinerary_updated", "The itinerary changed", "participant", email=False),
+        EventSpec("trip_reminder", "Reminder before a trip: unpacked or unpaid", "both"),
         EventSpec("connection_request", "Someone wants to connect with you", "connection"),
         EventSpec("connection_accepted", "Your connection request is accepted", "connection"),
-        EventSpec("connection_rejected", "Your connection request is declined", "connection"),
-        EventSpec("connection_message", "New message from a connection", "connection"),
-        EventSpec("connection_new_trip", "A connection posts a new trip", "connection"),
+        EventSpec("connection_rejected", "Your connection request is declined", "connection", email=False),
+        EventSpec("connection_message", "New message from a connection", "connection", email=False),
+        EventSpec("connection_new_trip", "A connection posts a new trip", "connection", email=False),
     ]
 }
 
@@ -67,8 +69,10 @@ HOST_EVENTS = [
     "chat_message",
     "new_review",
     "member_left",
+    "trip_reminder",
 ]
 PARTICIPANT_EVENTS = [
+    "trip_reminder",
     "request_approved",
     "announcement",
     "chat_message",
@@ -87,7 +91,26 @@ PARTICIPANT_EVENTS = [
 ]
 CONNECTION_EVENTS = [spec.key for spec in EVENTS.values() if spec.role == "connection"]
 # Chats have their own unread badges, so the Activity list leaves them out.
-_CHAT_EVENTS = ("chat_message", "connection_message")
+CHAT_EVENTS = ("chat_message", "connection_message")
+# The only events whose body goes into an email: text the app writes itself,
+# plus announcements. Every other body can quote a private message or note.
+_EMAIL_DETAIL_EVENTS = frozenset(
+    {
+        "announcement",
+        "connection_accepted",
+        "gear_assigned",
+        "itinerary_updated",
+        "member_activated",
+        "member_held",
+        "new_document",
+        "new_link",
+        "new_member",
+        "new_review",
+        "promoted_to_host",
+        "trip_reminder",
+        "trip_update",
+    }
+)
 
 
 def vapid_keys() -> dict[str, str] | None:
@@ -152,10 +175,54 @@ def preferences_for(user) -> dict[str, bool]:
     return result
 
 
+def email_preferences_for(user) -> dict[str, bool]:
+    """Effective email-alert map: every event + master."""
+    stored = {
+        row.event: row.email_enabled
+        for row in NotificationPreference.objects.filter(user=user, email_enabled__isnull=False)
+    }
+    result = {event: stored.get(event, spec.email) for event, spec in EVENTS.items()}
+    result[MASTER] = stored.get(MASTER, True)
+    return result
+
+
+def email_recipients(user_ids, event: str) -> list[int]:
+    """Who gets this event by email: verified address, master and event on."""
+    from django.contrib.auth import get_user_model
+    from django.db.models import F
+
+    verified = list(
+        get_user_model()
+        .objects.filter(pk__in=user_ids, is_active=True, verified_email_hash=F("email_hash"))
+        .values_list("pk", flat=True)
+    )
+    if not verified:
+        return []
+    stored = {
+        (row.user_id, row.event): row.email_enabled
+        for row in NotificationPreference.objects.filter(
+            user_id__in=verified, event__in=(event, MASTER), email_enabled__isnull=False
+        )
+    }
+    default = EVENTS[event].email
+    return sorted(pk for pk in verified if stored.get((pk, MASTER), True) and stored.get((pk, event), default))
+
+
+def _queue_emails(user_ids, event: str, title: str, body: str, url: str, trek_title: str) -> None:
+    from core import mail
+    from tasks import email_tasks
+
+    if not mail.available():
+        return
+    detail = body[:400] if event in _EMAIL_DETAIL_EVENTS else ""
+    for user_id in email_recipients(user_ids, event):
+        email_tasks.enqueue(email_tasks.send_alert_email, user_id, event, title[:120], detail, url, trek_title)
+
+
 def activity_for(user):
     """The user's in-app Activity: every notification except chats and muted events."""
     muted = NotificationPreference.objects.filter(user=user, enabled=False).exclude(event=MASTER)
-    return Notification.objects.filter(user=user).exclude(event__in=_CHAT_EVENTS).exclude(
+    return Notification.objects.filter(user=user).exclude(event__in=CHAT_EVENTS).exclude(
         event__in=muted.values("event")
     )
 
@@ -274,23 +341,25 @@ def timezone_now():
 
 
 def notify(users, event: str, *, title: str, body: str, url: str = "/", trek_title: str = "") -> None:
-    """Persist + queue a web push for a user iterable (fire-and-forget).
+    """Persist + queue a web push and email alerts for a user iterable.
 
     One ``Notification`` row per recipient is written first, then a Huey
     job per row is enqueued; the API response never waits on delivery. The
     payload shape {title, body, url, tag} is the contract with public/sw.js.
     Logs the event, trip and recipients so the trigger is traceable from the
-    BE logs alone. Tests disable this entirely (WEBPUSH_DISABLE) so view
-    tests stay free of queue + push side effects.
+    BE logs alone. Tests disable push (WEBPUSH_DISABLE) and email
+    (EMAIL_ENABLED) so view tests stay free of queue side effects.
     """
     from tasks.notifications_tasks import requeue_notification
 
     if event not in EVENTS:
         raise ValueError(f"Unknown notification event: {event}")
-    if getattr(settings, "WEBPUSH_DISABLE", False):
-        return
+    users = list(users)
     user_ids = {user.pk for user in users if user is not None and user.pk}
     if not user_ids:
+        return
+    _queue_emails(user_ids, event, title, body, url, trek_title)
+    if getattr(settings, "WEBPUSH_DISABLE", False):
         return
 
     recipients = ", ".join(

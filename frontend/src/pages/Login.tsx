@@ -86,6 +86,10 @@ export function Login() {
             </span>
           </label>
 
+          <Link to="/forgot-password" className="-mt-2 flex min-h-11 items-center self-end text-sm font-semibold text-accent hover:underline">
+            Forgot password?
+          </Link>
+
           {error ? <p className="text-sm text-danger">{error}</p> : null}
 
           <Button type="submit" variant="primary" full busy={busy}>

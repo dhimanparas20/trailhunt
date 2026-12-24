@@ -183,6 +183,47 @@ in DEBUG (loud warning); production refuses to start without them.
 21. **CI checks missing migrations for our apps only**: test settings disable
     `drf_api_logger`, so a bare `makemigrations --check` fails there.
 
+## Email, codes, alerts, reminders
+
+- Email is optional: without `EMAIL_HOST_USER`/`EMAIL_HOST_PASSWORD` (Gmail SMTP
+  by default) `core.mail.available()` is False, the code endpoints answer 503 and
+  nothing is queued. All mail goes through Huey tasks (`tasks/email_tasks.py`);
+  task arguments never hold an address, a code or private text.
+- One-time codes (`core/otp.py`): hashed in Valkey, 10 min, 5 guesses, 60 s
+  cooldown, 5 sends an hour, fail closed. Reset answers the same for unknown
+  addresses and blacklists all refresh tokens.
+- Verified = `User.verified_email_hash == email_hash` (a changed address is
+  unverified again). Google sign-ins count. Nothing is blocked for unverified
+  accounts, but email alerts only go to verified ones. The welcome mail waits
+  for verification, because it carries a user-chosen name.
+- Notification preferences: `enabled` is push, `email_enabled` is email (empty =
+  `EventSpec.email` default; chats and busy events default off).
+- An email includes the notification body only for events listed in
+  `_EMAIL_DETAIL_EVENTS` (notifications/services.py). Never add an event whose
+  body can quote a private message or note.
+- Error alerts (`core/alerts.py`, `ADMIN_ALERT_EMAIL`): class, route or task name
+  and stack frames only, never messages, paths or values; one per signature per
+  hour, 20 an hour in all.
+- Trip reminders (`notifications/reminders.py`, 09:00): PLANNING/CONFIRMED trips
+  starting within `TRIP_REMINDER_DAYS`; `TripReminder` makes it once per person
+  and trip.
+- Tests: `settings_test` has `EMAIL_ENABLED=False`; mail tests turn it on with
+  the locmem backend and `huey.immediate` (`core/test_email_features.py`).
+
+## Uploads, previews, backups
+
+- Every uploaded image passes `core/images.py` (upright, size-capped, metadata such as
+  GPS removed). Cards use `cover_thumbnail_url`.
+- Chat-app crawlers on `/treks/<slug>` are sent by the frontend nginx to
+  `/share/trips/<slug>/` (`treks/share.py`); the React app never sees them.
+- `core/backups.py` uploads the nightly dump. It deletes only files matching its own
+  name pattern, and refuses the media bucket.
+- Nothing derived from an email may be public: no Gravatar, no email-based names.
+
+- Date poll (`treks/date_poll.py`): only for trips without dates. Hosts propose and
+  pick, members vote; picking sets the dates and clears the poll. Votes of people who
+  left are not counted.
+
 ## CI (`.github/workflows/ci.yml`)
 
 Release only a commit whose whole CI run is green; the deploy does not check it.
@@ -207,9 +248,8 @@ file location and rollback limits are in `README.md` § Deployment notes. Bump
 
 ## Roadmap / later
 
-- FE: code-splitting (chunk > 500 KB), PWA offline checklist.
 - BE: OpenAPI schema hygiene (`@extend_schema` hints for ~21 `@api_view`
   endpoints + nested viewsets — they log fallback warnings and stay out of
   Swagger today), network-restricted API (only the FE can call non-admin
-  endpoints), email verification + password reset flows, map-based trek
+  endpoints), map-based trek
   search, follow hosts, trek-level reviews (hosts reviewed today).

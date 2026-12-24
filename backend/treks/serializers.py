@@ -88,6 +88,7 @@ class TrekPublicSerializer(serializers.ModelSerializer):
     gender_counts = serializers.DictField(child=serializers.IntegerField(), read_only=True)
     spots_left = serializers.SerializerMethodField()
     cover_image_url = serializers.SerializerMethodField()
+    cover_thumbnail_url = serializers.SerializerMethodField()
     avg_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
 
@@ -113,6 +114,7 @@ class TrekPublicSerializer(serializers.ModelSerializer):
             "require_personal_info",
             "gender_policy",
             "cover_image_url",
+            "cover_thumbnail_url",
             "host_id",
             "host_name",
             "host_avatar",
@@ -135,6 +137,9 @@ class TrekPublicSerializer(serializers.ModelSerializer):
 
     def get_cover_image_url(self, obj) -> str | None:
         return obj.cover_image_url
+
+    def get_cover_thumbnail_url(self, obj) -> str | None:
+        return obj.cover_thumbnail_url
 
     def get_avg_rating(self, obj) -> str | None:
         # Prefer the annotated aggregate on list querysets.

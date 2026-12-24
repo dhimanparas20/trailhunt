@@ -8,9 +8,11 @@ import { Backpack, CheckCircle, Circle, Package, PencilSimple, Plus, TrashSimple
 import * as content from "../../api/content";
 import type { ChecklistGroup, ChecklistItem, PersonalItem } from "../../api/content";
 import { useToast } from "../../components/Toast";
-import { ApiError } from "../../api/client";
+import { ApiError, type Page } from "../../api/client";
 import { categoryLabel } from "../../lib/format";
 import { useWorkspace } from "./TrekWorkspace";
+import { applyChecklist, applyShared, forgetTick, queueTick, type Tick } from "../../lib/offline";
+import { tripQueries } from "../../lib/tripQueries";
 import { Avatar, Badge, Button, EmptyState, GlassCard, Input, SectionTitle, Select, Skeleton } from "../../components/ui";
 
 const PERSONAL_CATEGORY_KEYS = ["CLOTHING", "FOOTWEAR", "TOILETRIES", "DOCUMENTS", "ELECTRONICS", "MEDS", "FOOD", "OTHER"];
@@ -82,22 +84,13 @@ export function ChecklistPage() {
   const [grouped, setGrouped] = useState(true);
   const canManageShared = trek.is_host || trek.is_platform_admin;
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["my-checklist", slug, grouped],
-    queryFn: () => content.getMyChecklist(slug, grouped),
-  });
+  const { data, isLoading } = useQuery(tripQueries.checklist(slug, grouped));
 
   // My own private packing items (CRUD-able; never visible to the host).
-  const personal = useQuery({
-    queryKey: ["my-personal-items", slug],
-    queryFn: () => content.listPersonalItems(slug),
-  });
+  const personal = useQuery(tripQueries.personal(slug));
 
   // All shared items with their done state, so the crew knows what's covered.
-  const shared = useQuery({
-    queryKey: ["all-shared-items", slug],
-    queryFn: () => content.listGeneralItems(slug),
-  });
+  const shared = useQuery(tripQueries.shared(slug));
 
   // Hosts: who has packed the applies-to-all templates.
   const progress = useQuery({
@@ -107,18 +100,12 @@ export function ChecklistPage() {
   });
 
   const toggle = useMutation({
-    mutationFn: ({ id, checked }: { id: number; checked: boolean }) => content.toggleChecklistItem(slug, id, checked),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["my-checklist", slug] }),
+    ...useTick(slug, "item"),
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the item."),
   });
 
   const generalToggle = useMutation({
-    mutationFn: ({ id, checked }: { id: number; checked: boolean }) =>
-      content.updateGeneralItem(slug, id, { done: checked }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["my-checklist", slug] });
-      void queryClient.invalidateQueries({ queryKey: ["all-shared-items", slug] });
-    },
+    ...useTick(slug, "shared"),
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the item."),
   });
 
@@ -135,7 +122,9 @@ export function ChecklistPage() {
       </div>
     );
   }
-  if (!data) return null;
+  if (!data) {
+    return <EmptyState title="Couldn't load your checklist" note="Check your connection and try again." />;
+  }
 
   const isGrouped = grouped && Array.isArray(data.items) && data.items.length > 0 && "category" in data.items[0];
   const flatItems: ChecklistItem[] = isGrouped
@@ -287,6 +276,37 @@ export function ChecklistPage() {
   );
 }
 
+/** A tick that is kept on the device when there is no signal, and sent later. */
+function useTick(slug: string, kind: Tick["kind"]) {
+  const queryClient = useQueryClient();
+  return {
+    networkMode: "always" as const,
+    mutationFn: async ({ id, checked }: { id: number; checked: boolean }) => {
+      const entry: Tick = { slug, kind, id, value: checked };
+      if (navigator.onLine === false) return queueTick(entry);
+      try {
+        await (kind === "item"
+          ? content.toggleChecklistItem(slug, id, checked)
+          : content.updateGeneralItem(slug, id, { done: checked }));
+        forgetTick(entry);
+      } catch (error) {
+        if (error instanceof ApiError && error.status < 500) throw error;
+        queueTick(entry);
+      }
+    },
+    onSuccess: () => {
+      queryClient.setQueriesData<content.ChecklistResponse>({ queryKey: ["my-checklist", slug] }, (old) =>
+        old ? applyChecklist(slug, old) : old,
+      );
+      queryClient.setQueryData<Page<content.GeneralItem>>(["all-shared-items", slug], (old) =>
+        old ? applyShared(slug, old) : old,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["my-checklist", slug] });
+      void queryClient.invalidateQueries({ queryKey: ["all-shared-items", slug] });
+    },
+  };
+}
+
 /* ---------------------- my own private packing items --------------------- */
 
 function PrivateItems({
@@ -338,9 +358,7 @@ function PrivateItems({
   });
 
   const tick = useMutation({
-    mutationFn: ({ id, checked }: { id: number; checked: boolean }) =>
-      content.toggleChecklistItem(slug, id, checked),
-    onSuccess: onChanged,
+    ...useTick(slug, "item"),
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the item."),
   });
 

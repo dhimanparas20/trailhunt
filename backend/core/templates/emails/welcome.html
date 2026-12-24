@@ -1,0 +1,12 @@
+{% extends "emails/base.html" %}
+{% block preheader %}Your account is ready.{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 10px;font-size:22px;line-height:1.3;">Welcome, {{ name }}</h1>
+<p style="margin:0 0 14px;color:#3c4c53;">Your TrailHunt account is ready. Here is what you can do with it:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;color:#3c4c53;font-size:15px;line-height:1.6;">
+  <tr><td valign="top" style="padding:3px 10px 3px 0;color:#f26a2a;">&#9650;</td><td style="padding:3px 0;">Find a trip and ask to join, or start your own.</td></tr>
+  <tr><td valign="top" style="padding:3px 10px 3px 0;color:#f26a2a;">&#9650;</td><td style="padding:3px 0;">Pack from a shared checklist with your crew.</td></tr>
+  <tr><td valign="top" style="padding:3px 10px 3px 0;color:#f26a2a;">&#9650;</td><td style="padding:3px 0;">Split expenses and see who owes what.</td></tr>
+</table>
+{% include "emails/button.html" with link=browse_url text="Browse trips" %}
+{% endblock %}

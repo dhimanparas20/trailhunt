@@ -210,6 +210,8 @@ REST_FRAMEWORK = {
         "connect": "30/hour",
         "chat": "60/min",
         "upload": "20/min",
+        "code_send": "10/hour",
+        "code_check": "30/hour",
     },
     "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -257,6 +259,8 @@ DRF_API_LOGGER_SIGNAL = False
 DRF_API_LOGGER_EXCLUDE_KEYS = [
     "password",
     "password_confirm",
+    # One-time codes (and join codes).
+    "code",
     "current_password",
     "new_password",
     "token",
@@ -336,6 +340,24 @@ TRUSTED_PROXY_COUNT = env_int("TRUSTED_PROXY_COUNT", 0)
 # redis://valkey:6379/0; production points this at the box's valkey.
 REDIS_URL = env_str("REDIS_URL", "redis://localhost:6379/0")
 
+# Email (core.mail). Gmail by default; without a user and password every email
+# feature is off. EMAIL_BACKEND is for local work (console backend prints codes
+# to the huey log).
+EMAIL_HOST = env_str("EMAIL_HOST", "smtp.gmail.com")
+EMAIL_PORT = env_int("EMAIL_PORT", 587)
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+EMAIL_HOST_USER = env_str("EMAIL_HOST_USER")
+EMAIL_HOST_PASSWORD = env_str("EMAIL_HOST_PASSWORD")
+EMAIL_TIMEOUT = 20
+EMAIL_BACKEND = env_str("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
+EMAIL_ENABLED = bool((EMAIL_HOST_USER and EMAIL_HOST_PASSWORD) or os.getenv("EMAIL_BACKEND"))
+DEFAULT_FROM_EMAIL = env_str("DEFAULT_FROM_EMAIL", f"TrailHunt <{EMAIL_HOST_USER or 'no-reply@localhost'}>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+# Comma-separated; unhandled errors are mailed here (core.alerts).
+ADMIN_ALERT_EMAIL = env_list("ADMIN_ALERT_EMAIL")
+# Trip reminders go out when a trip starts within this many days.
+TRIP_REMINDER_DAYS = max(env_int("TRIP_REMINDER_DAYS", 3), 1)
+
 # /uptime: optional read-only token (Actions) to show test and outside-check
 # results from GitHub. Empty = that part of the page is left out.
 GITHUB_TOKEN = env_str("GITHUB_TOKEN")
@@ -366,6 +388,14 @@ MEDIA_ROOT = Path(env_str("MEDIA_ROOT", str(BASE_DIR / "media")))
 # --------------------------------------------------------------------------- #
 DJANGO_USE_S3 = env_bool("DJANGO_USE_S3", False)
 
+# Nightly database backup (core.backups): a private bucket, never the media one.
+BACKUP_S3_BUCKET = env_str("BACKUP_S3_BUCKET")
+BACKUP_S3_PREFIX = env_str("BACKUP_S3_PREFIX", "backups/trailhunt")
+BACKUP_S3_REGION = env_str("BACKUP_S3_REGION", env_str("AWS_S3_REGION_NAME", "ap-south-1"))
+BACKUP_AWS_ACCESS_KEY_ID = env_str("BACKUP_AWS_ACCESS_KEY_ID", env_str("AWS_ACCESS_KEY_ID"))
+BACKUP_AWS_SECRET_ACCESS_KEY = env_str("BACKUP_AWS_SECRET_ACCESS_KEY", env_str("AWS_SECRET_ACCESS_KEY"))
+BACKUP_KEEP = max(env_int("BACKUP_KEEP", 5), 1)
+
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {
@@ -383,6 +413,8 @@ if DJANGO_USE_S3:
     AWS_ACCESS_KEY_ID = env_str("AWS_ACCESS_KEY_ID")
     AWS_SECRET_ACCESS_KEY = env_str("AWS_SECRET_ACCESS_KEY")
     AWS_STORAGE_BUCKET_NAME = env_str("AWS_STORAGE_BUCKET_NAME")
+    # Backups share this bucket unless given their own (see core/backups.py).
+    BACKUP_S3_BUCKET = BACKUP_S3_BUCKET or AWS_STORAGE_BUCKET_NAME
     AWS_S3_REGION_NAME = env_str("AWS_S3_REGION_NAME", "ap-south-1")
     # Bucket prefix for this project, e.g. "trailhunt".
     AWS_LOCATION = env_str("AWS_LOCATION", "trailhunt")

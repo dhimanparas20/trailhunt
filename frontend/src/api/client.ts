@@ -3,7 +3,9 @@
  * consistent error shape ({message, errors}) from the backend envelope.
  */
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+import { setReachable } from "../lib/network";
+
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 const ACCESS_KEY = "trailhunt_access";
 const REFRESH_KEY = "trailhunt_refresh";
@@ -51,24 +53,50 @@ export function setAuthFailureHandler(handler: (() => void) | null) {
   onAuthFailure = handler;
 }
 
-async function refreshAccessToken(): Promise<boolean> {
-  const refresh = tokens.refresh;
-  if (!refresh) return false;
+/** fetch() that records whether the API can be reached. */
+async function reach(url: string, init: RequestInit): Promise<Response> {
   try {
-    const response = await fetch(`${API_BASE}/api/token/refresh/`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh }),
-    });
-    if (!response.ok) return false;
-    const data = await response.json();
-    if (!data?.access) return false;
-    localStorage.setItem(ACCESS_KEY, data.access);
-    if (data.refresh) localStorage.setItem(REFRESH_KEY, data.refresh);
-    return true;
-  } catch {
-    return false;
+    const response = await fetch(url, init);
+    setReachable(true);
+    return response;
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === "AbortError")) setReachable(false);
+    throw error;
   }
+}
+
+/** "rejected" signs the user out; "unreachable" keeps them signed in. */
+type Refresh = "ok" | "rejected" | "unreachable";
+
+let refreshing: Promise<Refresh> | null = null;
+
+/** One refresh at a time, shared by every request that hit a 401. */
+function refreshAccessToken(): Promise<Refresh> {
+  refreshing ??= (async (): Promise<Refresh> => {
+    const refresh = tokens.refresh;
+    if (!refresh) return "rejected";
+    try {
+      const response = await reach(`${API_BASE}/api/token/refresh/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh }),
+      });
+      if (response.status >= 500 || response.status === 429) return "unreachable";
+      if (!response.ok) return "rejected";
+      const data = await response.json();
+      if (!data?.access) return "rejected";
+      // Signed out or switched account meanwhile: do not bring the old one back.
+      if (tokens.refresh !== refresh) return "unreachable";
+      localStorage.setItem(ACCESS_KEY, data.access);
+      if (data.refresh) localStorage.setItem(REFRESH_KEY, data.refresh);
+      return "ok";
+    } catch {
+      return "unreachable";
+    }
+  })().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
 }
 
 interface RequestOptions {
@@ -84,7 +112,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
   const { method = "GET", body, formData, auth = true } = options;
 
   const doFetch = () =>
-    fetch(`${API_BASE}${path}`, {
+    reach(`${API_BASE}${path}`, {
       method,
       headers: {
         ...(auth && tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {}),
@@ -98,11 +126,13 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
   // One refresh + retry when the access token expired.
   if (response.status === 401 && auth && tokens.refresh) {
     const refreshed = await refreshAccessToken();
-    if (refreshed) {
+    if (refreshed === "ok") {
       response = await doFetch();
-    } else {
+    } else if (refreshed === "rejected") {
       tokens.clear();
       onAuthFailure?.();
+    } else {
+      throw new TypeError("Could not reach the server");
     }
   }
 

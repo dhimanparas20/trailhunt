@@ -134,6 +134,8 @@ class Trek(models.Model):
     # (["travel", "stay", "food"]…), edited from the trip form.
     cost_includes = models.JSONField(default=list, blank=True)
     cover_image = models.ImageField(upload_to="treks/covers/", blank=True, null=True)
+    # Made from the cover on upload (core.images); cards use it.
+    cover_thumbnail = models.ImageField(upload_to="treks/thumbs/", blank=True, null=True, editable=False)
     # Map pin for the destination (host picks it on the trip form's map).
     # Stored as a text "lat,lng" string: precise enough for pin drops and
     # cheap to render (no geospatial queries on this pair).
@@ -203,6 +205,12 @@ class Trek(models.Model):
     def join_url(self) -> str:
         base = settings.FRONTEND_URL.rstrip("/")
         return f"{base}/join/{self.join_code}"
+
+    @property
+    def cover_thumbnail_url(self) -> str | None:
+        if self.cover_image and self.cover_thumbnail:
+            return self.cover_thumbnail.url
+        return self.cover_image_url
 
     @property
     def cover_image_url(self) -> str | None:
@@ -491,3 +499,22 @@ class TripHighlight(models.Model):
 
     def __str__(self):
         return f"Highlight #{self.pk} @ {self.trek.title}"
+
+
+class DateOption(models.Model):
+    """A date range a host proposes for a trip whose dates are not decided."""
+
+    trek = models.ForeignKey(Trek, on_delete=models.CASCADE, related_name="date_options")
+    start_date = models.DateField()
+    end_date = models.DateField()
+    voters = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["start_date", "end_date", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["trek", "start_date", "end_date"], name="unique_date_option"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.start_date} to {self.end_date}"

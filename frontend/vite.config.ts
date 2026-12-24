@@ -1,13 +1,54 @@
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, loadEnv } from "vite";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { defineConfig, loadEnv, type Plugin } from "vite";
+
+/** Public files the installed app needs without signal. */
+const SHELL_FILES = ["manifest.webmanifest", "favicon.svg", "contours.svg", "icons/icon-192.png"];
+
+/** Writes the list of built files into dist/sw.js, so it can cache them all. */
+function precacheList(): Plugin {
+  let outDir = "";
+  let base = "/";
+  return {
+    name: "precache-list",
+    apply: "build",
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+      base = config.base;
+    },
+    writeBundle(_options, bundle) {
+      const files = [
+        "/index.html",
+        ...SHELL_FILES.map((file) => `/${file}`),
+        ...Object.keys(bundle)
+          .filter((file) => file !== "index.html" && !file.endsWith(".map"))
+          .sort()
+          .map((file) => `${base}${file}`),
+      ];
+      const path = resolve(outDir, "sw.js");
+      const source = readFileSync(path, "utf-8");
+      const hash = createHash("sha256")
+        .update(files.join())
+        .update(source)
+        .update(readFileSync(resolve(outDir, "index.html")))
+        .digest("hex")
+        .slice(0, 12);
+      const marker = 'const BUILD = { version: "dev", files: [] };';
+      if (!source.includes(marker)) this.error("public/sw.js lost its BUILD line");
+      writeFileSync(path, source.replace(marker, `const BUILD = ${JSON.stringify({ version: hash, files })};`));
+    },
+  };
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   return {
     base: env.VITE_PUBLIC_BASE_URL || "/",
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), precacheList()],
     define: { __BUILT_AT__: JSON.stringify(new Date().toISOString()) },
     server: {
       host: "0.0.0.0",

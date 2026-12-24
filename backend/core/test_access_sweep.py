@@ -30,6 +30,8 @@ PUBLIC_ROUTES = {
     "GET hosts/{user_id}/",  # host page
     "POST auth/register/",
     "POST auth/google/",
+    "POST auth/password/reset/",  # same answer whether the account exists
+    "POST auth/password/reset/confirm/",  # the emailed code is the permission
     "GET notifications/public-key/",  # VAPID public key for the browser
     "GET uptime/",  # status page
     "POST feedback/",  # contact form
@@ -49,6 +51,8 @@ ACCOUNT_ROUTES = {
     "PUT users/me/",
     "PATCH users/me/",
     "POST users/me/password/",
+    "POST users/me/email/verify/send/",
+    "POST users/me/email/verify/",
     "PUT users/me/socials/",
     "GET users/me/links/",
     "POST users/me/links/",
@@ -129,6 +133,8 @@ PARTICIPANT_ROUTES = {
     "POST treks/{trek_slug}/settlements/",
     "GET treks/{trek_slug}/settlements/{pk}/",
     "DELETE treks/{trek_slug}/settlements/{pk}/",  # own record only
+    "GET treks/{trek_slug}/date-options/",
+    "POST treks/{trek_slug}/date-options/{pk}/vote/",
     "GET treks/{trek_slug}/polls/",
     "POST treks/{trek_slug}/polls/",
     "GET treks/{trek_slug}/polls/{pk}/",

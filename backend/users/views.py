@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 from core.parsers import JSONObjectParser
 from core.throttling import SCOPED_THROTTLES, RedisScopedRateThrottle
 
+from .email_services import mark_verified, send_signup_code, welcome
 from .serializers import (
     ChangePasswordSerializer,
     GoogleAuthSerializer,
@@ -40,6 +41,7 @@ class RegisterView(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         logger.info("New user registered id=%s", user.pk)
+        send_signup_code(user)
         payload = UserMeSerializer(user, context={"request": request}).data
         payload.update(token_pair_for(user))
         return Response(payload, status=status.HTTP_201_CREATED)
@@ -73,6 +75,9 @@ class GoogleAuthView(APIView):
         if not user.is_active:
             raise exceptions.ValidationError({"credential": "This account is disabled."})
         logger.info("Google sign-in user_id=%s created=%s", user.pk, created)
+        mark_verified(user)  # Google has checked the address
+        if created:
+            welcome(user)
         payload = UserMeSerializer(user, context={"request": request}).data
         payload.update(token_pair_for(user))
         return Response(payload, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)

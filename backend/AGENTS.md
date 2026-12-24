@@ -62,6 +62,8 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | Route | Auth | Notes |
 |---|---|---|
 | `POST /auth/register/` | anon | user + JWT pair; email uniqueness via hash column |
+| `POST /auth/password/reset/`, `…/reset/confirm/` | anon | `{email}` mails a code; `{email, code, new_password, new_password_confirm}` sets it and signs out every session; 503 without mail |
+| `POST /users/me/email/verify/send/`, `…/verify/` | JWT | mail myself a code / `{code}`; `users/me` carries `email_verified`, `email_available` |
 | `POST /auth/google/` | anon | verifies Google ID token (fail-closed, email_verified required) |
 | `POST /api/token/`, `/refresh/`, `/verify/` | anon | SimpleJWT, rotation + blacklist |
 | `GET/PATCH /users/me/`, `POST /users/me/password/` | JWT | own profile (avatar multipart); a password change signs out other sessions |
@@ -104,7 +106,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `GET /connections/chats/`, `GET/POST /connections/chats/<id>/`, `DELETE …/<id>/<msg>/` | JWT | private chat; reading marks as read; history stays readable after a disconnect, not after a block |
 | GET/POST `/notifications/` | JWT | in-app Activity (no chats, no muted events) / mark all read |
 | GET `/notifications/public-key/` | anon | VAPID key for `pushManager.subscribe` (generated on first ask) |
-| GET/PATCH `/notifications/settings/` | JWT | `{master, events…}` preference map; PATCH upserts |
+| GET/PATCH `/notifications/settings/` | JWT | push (`master`, `events`) and email (`email_master`, `email_events`) maps; PATCH: top-level keys are push, `email: {…}` is email |
 | POST/DELETE `/notifications/subscriptions/` | JWT | register/unregister a browser push subscription; endpoint must be a public https host |
 
 **Background jobs (Huey + Valkey, compose `huey` service):** every
@@ -131,7 +133,7 @@ stops new jobs; running work drains). Throttles now live in Valkey too
    `search_fields`, `ordering_fields`). Never pass user strings into querysets.
 4. **Throttles**: default anon/user classes from settings; scoped via
    `throttle_scope` (register 10/h, auth 30/min, join 10/h, join_check 60/h,
-   connect 30/h, chat 60/min, write 30/min).
+   connect 30/h, chat 60/min, write 30/min, code_send 10/h, code_check 30/h).
    A scope budgets **writes only**; use `core.throttling.SCOPED_THROTTLES` so
    reads keep the default limits. On `@api_view` functions set the scope on
    the class (`my_view.cls.throttle_scope = "write"`) — setting it on the
@@ -188,6 +190,9 @@ hardens: required secrets, secure cookies/HSTS, manifest statics, JSON logs.
 `DJANGO_USE_S3=true` switches static+media to S3 (`AWS_S3_CUSTOM_DOMAIN`
 without scheme once CloudFront is live).
 
+Email, alerts and reminders: see `../AGENTS.md` and `.env.sample`
+(`EMAIL_*`, `ADMIN_ALERT_EMAIL`, `TRIP_REMINDER_DAYS`).
+
 ## Testing
 
 `DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test`
@@ -214,6 +219,5 @@ OpenAPI schema hygiene: ~21 `@api_view` endpoints and the nested viewsets
 lack `@extend_schema`/`queryset = Model.objects.none()` hints, so each
 `/api/schema/` render logs drf-spectacular fallback warnings and those
 routes stay out of the Swagger docs. Network-restricted API (only the FE
-calls non-admin endpoints), email verification + password reset,
-notifications (announcements → email), PWA offline checklist data,
+calls non-admin endpoints), PWA offline checklist data,
 map-based search, follow hosts.

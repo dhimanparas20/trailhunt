@@ -1,0 +1,9 @@
+{% autoescape off %}Welcome, {{ name }}
+
+Your TrailHunt account is ready.
+- Find a trip and ask to join, or start your own.
+- Pack from a shared checklist with your crew.
+- Split expenses and see who owes what.
+
+Browse trips: {{ browse_url }}
+{% endautoescape %}

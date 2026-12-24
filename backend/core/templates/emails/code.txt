@@ -1,0 +1,7 @@
+{% autoescape off %}{% if reset %}Reset your TrailHunt password{% else %}Verify your TrailHunt email{% endif %}
+
+Your code: {{ code }}
+
+It works for {{ minutes }} minutes. Never share it.
+If you did not ask for it, ignore this email.
+{% endautoescape %}

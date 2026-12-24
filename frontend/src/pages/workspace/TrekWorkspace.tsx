@@ -32,6 +32,10 @@ import { Link as LinkIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 
 import * as api from "../../api/auth";
+import { tripQueries, useSaveTripForOffline } from "../../lib/tripQueries";
+import { useOnline } from "../../lib/network";
+import { PageBoundary } from "../../components/PageBoundary";
+import { DatePoll } from "../../components/DatePoll";
 import { formatDateRange, formatDateTime, formatMoney, KIND_LABELS, LINK_LABELS } from "../../lib/format";
 import { DownloadDialog } from "../../components/DownloadDialog";
 import { Shell } from "../../components/layout";
@@ -68,10 +72,11 @@ export function TrekWorkspace() {
   const queryClient = useQueryClient();
 
   const { data: trek, isLoading, isError } = useQuery({
-    queryKey: ["trek", slug],
-    queryFn: () => api.getTrek(slug),
+    ...tripQueries.trek(slug),
     retry: false,
   });
+  const online = useOnline();
+  useSaveTripForOffline(slug, Boolean(trek) && online);
 
   // Lightweight counters for the tab badges; polled every 30s.
   const summary = useQuery({
@@ -121,8 +126,12 @@ export function TrekWorkspace() {
   if (isError || !trek) {
     return (
       <div className="mx-auto max-w-6xl px-4 pt-10 text-center">
-        <p className="text-lg font-semibold text-ink-2">You're not a member of this trip (or it doesn't exist).</p>
-        <p className="mt-2 text-sm text-muted">If you have a join link, open it to get in.</p>
+        <p className="text-lg font-semibold text-ink-2">
+          {online ? "You're not a member of this trip (or it doesn't exist)." : "This trip isn't saved on this device yet."}
+        </p>
+        <p className="mt-2 text-sm text-muted">
+          {online ? "If you have a join link, open it to get in." : "Open it once with a connection to use it offline."}
+        </p>
       </div>
     );
   }
@@ -204,7 +213,9 @@ export function TrekWorkspace() {
         ))}
       </nav>
 
-      <Outlet context={{ trek, slug } satisfies WorkspaceContext} />
+      <PageBoundary resetKey={pathname}>
+        <Outlet context={{ trek, slug } satisfies WorkspaceContext} />
+      </PageBoundary>
 
       {/* Phone dock (scrollable, 8 sections) */}
       <nav
@@ -315,6 +326,8 @@ export function TrekOverview() {
   return (
     <div className="flex flex-col gap-6">
       {trek.highlights.length > 0 ? <HighlightsCarousel highlights={trek.highlights} /> : null}
+
+      {!trek.start_date && !trek.end_date ? <DatePoll slug={slug} /> : null}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4">
         {[

@@ -7,6 +7,7 @@ permission checks happen in core.permissions against that slug.
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .date_poll import choose_date_option, date_options, delete_date_option, vote_date_option
 from .views import (
     AnnouncementViewSet,
     HostJoinRequestViewSet,
@@ -43,6 +44,10 @@ router.register(
 )
 
 urlpatterns = router.urls + [
+    path("treks/<slug:trek_slug>/date-options/", date_options, name="date-options"),
+    path("treks/<slug:trek_slug>/date-options/<int:pk>/", delete_date_option, name="date-option"),
+    path("treks/<slug:trek_slug>/date-options/<int:pk>/vote/", vote_date_option, name="date-option-vote"),
+    path("treks/<slug:trek_slug>/date-options/<int:pk>/choose/", choose_date_option, name="date-option-choose"),
     path("join/<str:code>/", join_via_code_view, name="join-via-code"),
     path("join-requirements/", join_requirements_view, name="join-requirements"),
     path("join-requests/", MyJoinRequestView.as_view(), name="my-join-requests"),

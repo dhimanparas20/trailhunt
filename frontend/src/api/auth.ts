@@ -37,6 +37,9 @@ export interface Profile {
 export interface Me {
   id: number;
   email: string;
+  email_verified?: boolean;
+  /** False on a server without mail settings. */
+  email_available?: boolean;
   first_name: string;
   last_name: string;
   profile: Profile;
@@ -134,6 +137,8 @@ export interface TrekPublic {
   require_personal_info: boolean;
   gender_policy: GenderPolicy;
   cover_image_url: string | null;
+  /** Small version of the cover for cards. */
+  cover_thumbnail_url?: string | null;
   host_id: number;
   host_name: string;
   host_avatar: string | null;

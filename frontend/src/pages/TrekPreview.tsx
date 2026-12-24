@@ -1,7 +1,7 @@
 /** Public trip preview: details + host-chosen sections + request-to-join + participant reviews. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useLocation } from "react-router-dom";
 import { ArrowLeft, BellSimpleRinging, CalendarDots, DownloadSimple, MapPin, ShareNetwork, Star, Users, Warning } from "@phosphor-icons/react";
 
@@ -16,7 +16,7 @@ import { formatDateRange, formatDateTime, formatMoney, GENDER_LABELS, GENDER_POL
 import { setDocumentMeta } from "../lib/seo";
 import { ApiError } from "../api/client";
 import { Markdown } from "../components/Markdown";
-import { TrekMapCard } from "../components/TrekMapCard";
+import { lazyNamed } from "../lib/lazy";
 import { GenderCounts, GenderPolicyBadge } from "../components/people";
 import {
   Avatar,
@@ -31,6 +31,8 @@ import {
   STATUS_TONES,
   Textarea,
 } from "../components/ui";
+
+const TrekMapCard = lazyNamed(() => import("../components/TrekMapCard"), "TrekMapCard");
 
 const PREVIEW_TABS = [
   { key: "overview", label: "Overview" },
@@ -507,7 +509,9 @@ export function TrekPreview() {
               <div>
                 <SectionTitle>Where</SectionTitle>
                 <div className="mb-2">
-                  <TrekMapCard location={trek.map_location} label={trek.location || "Meeting point"} />
+                  <Suspense fallback={<Skeleton className="h-48" />}>
+                    <TrekMapCard location={trek.map_location} label={trek.location || "Meeting point"} />
+                  </Suspense>
                 </div>
               </div>
             ) : null}

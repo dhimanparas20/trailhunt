@@ -12,6 +12,7 @@ from core import analytics, jobs
 from core.feedback import submit_feedback
 from core.uptime import uptime_view
 from core.views import LoggedTokenObtainPairView, ping
+from treks.share import share_preview
 from treks.sitemap import sitemap
 
 # Register the admin dashboards BEFORE the admin URL table is built below —
@@ -23,6 +24,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("ping/", ping, name="ping"),
     path("sitemap.xml", sitemap, name="sitemap"),
+    path("share/trips/<slug:slug>/", share_preview, name="share-preview"),
     # Bots and browsers ask the API host for /favicon.ico; the FE only ships
     # favicon.svg — point them there instead of logging a 404.
     path(

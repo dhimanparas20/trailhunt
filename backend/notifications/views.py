@@ -9,6 +9,7 @@ from rest_framework import exceptions, permissions, serializers, status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.response import Response
 
+from core import mail
 from core.pagination import StandardPagination
 from core.params import parse_bool
 from core.throttling import SCOPED_THROTTLES
@@ -20,6 +21,7 @@ from .services import (
     HOST_EVENTS,
     PARTICIPANT_EVENTS,
     activity_for,
+    email_preferences_for,
     ensure_vapid_keys,
     is_public_push_endpoint,
     preferences_for,
@@ -65,26 +67,36 @@ def activity_view(request):
 
 @api_view(["GET", "PATCH"])
 def settings_view(request):
-    """GET  /notifications/settings/ → {master, events…} (defaults synthesized).
-    PATCH {event: bool, …} → upsert preferences (unknown events rejected)."""
+    """GET   /notifications/settings/ → push and email maps (defaults filled in).
+    PATCH {event: bool, …, "email": {event: bool, …}} → upsert preferences.
+    Top-level keys are push; ``email`` holds the email alerts."""
     user = request.user
     if not (user and user.is_authenticated):
         raise exceptions.PermissionDenied("Sign in to manage notifications.")
 
     if request.method == "PATCH":
-        changes = {}
-        for event, enabled in request.data.items():
-            if event != MASTER and event not in EVENTS:
-                raise serializers.ValidationError({event: "Unknown notification event."})
-            changes[event] = parse_bool(enabled, event)
-        for event, enabled in changes.items():
-            NotificationPreference.objects.update_or_create(
-                user=user, event=event, defaults={"enabled": enabled}
-            )
+        data = dict(request.data.items())
+        email_data = data.pop("email", {})
+        if not isinstance(email_data, dict):
+            raise serializers.ValidationError({"email": "Send {event: true or false}."})
+        # Everything is checked before anything is written.
+        changes = [
+            (event, field, parse_bool(value, event))
+            for field, source in (("enabled", data), ("email_enabled", email_data))
+            for event, value in source.items()
+            if _known(event)
+        ]
+        for event, field, value in changes:
+            NotificationPreference.objects.update_or_create(user=user, event=event, defaults={field: value})
+    push, email = preferences_for(user), email_preferences_for(user)
     return Response(
         {
-            "master": preferences_for(user)[MASTER],
-            "events": preferences_for(user),
+            "master": push[MASTER],
+            "events": push,
+            "email_master": email[MASTER],
+            "email_events": email,
+            "email_available": mail.available(),
+            "email_verified": user.email_verified,
             "groups": {
                 "connection": CONNECTION_EVENTS,
                 "host": HOST_EVENTS,
@@ -93,6 +105,12 @@ def settings_view(request):
             "labels": {spec.key: spec.label for spec in EVENTS.values()},
         }
     )
+
+
+def _known(event: str) -> bool:
+    if event != MASTER and event not in EVENTS:
+        raise serializers.ValidationError({event: "Unknown notification event."})
+    return True
 
 
 @api_view(["POST", "DELETE"])

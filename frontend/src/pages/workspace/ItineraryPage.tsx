@@ -10,6 +10,7 @@ import { ApiError } from "../../api/client";
 import { formatBytes, formatDate } from "../../lib/format";
 import { Markdown } from "../../components/Markdown";
 import { useWorkspace } from "./TrekWorkspace";
+import { tripQueries } from "../../lib/tripQueries";
 import { Button, EmptyState, GlassCard, SectionTitle, Skeleton } from "../../components/ui";
 
 export function ItineraryPage() {
@@ -18,17 +19,10 @@ export function ItineraryPage() {
   const queryClient = useQueryClient();
   const [openFileId, setOpenFileId] = useState<number | null>(null);
 
-  const days = useQuery({
-    queryKey: ["itinerary-days", slug],
-    queryFn: () => content.listDays(slug),
-  });
-  const files = useQuery({
-    queryKey: ["itinerary-files", slug],
-    queryFn: () => content.listFiles(slug),
-  });
+  const days = useQuery(tripQueries.days(slug));
+  const files = useQuery(tripQueries.files(slug));
   const markdown = useQuery({
-    queryKey: ["itinerary-file-content", slug, openFileId],
-    queryFn: () => content.fetchFileContent(slug, openFileId!),
+    ...tripQueries.fileContent(slug, openFileId!),
     enabled: openFileId !== null,
   });
 
@@ -52,6 +46,8 @@ export function ItineraryPage() {
               <Skeleton key={key} className="h-28" />
             ))}
           </div>
+        ) : days.isError ? (
+          <EmptyState title="Couldn't load the plan" note="Check your connection and try again." />
         ) : (days.data?.items.length ?? 0) === 0 ? (
           <EmptyState title="No itinerary days yet" note="The host is still shaping the plan." />
         ) : (

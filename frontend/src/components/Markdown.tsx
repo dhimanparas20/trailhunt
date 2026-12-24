@@ -1,12 +1,15 @@
-/** Markdown renderer for itinerary descriptions (react-markdown + GFM). */
+/** Markdown text; the parser loads only on pages that show some. */
 
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Suspense } from "react";
+
+import { lazyNamed } from "../lib/lazy";
+
+const MarkdownView = lazyNamed(() => import("./MarkdownView"), "MarkdownView");
 
 export function Markdown({ children }: { children: string }) {
   return (
-    <div className="prose prose-sm max-w-none prose-p:text-ink-2 prose-headings:font-semibold prose-headings:text-ink prose-a:text-accent prose-strong:text-ink prose-li:marker:text-muted prose-code:font-mono prose-code:text-info prose-blockquote:border-l-accent/40 prose-blockquote:text-ink-2">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown>
-    </div>
+    <Suspense fallback={<p className="text-sm whitespace-pre-line text-ink-2">{children}</p>}>
+      <MarkdownView>{children}</MarkdownView>
+    </Suspense>
   );
 }
