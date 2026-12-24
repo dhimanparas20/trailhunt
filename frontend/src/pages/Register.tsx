@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { EnvelopeSimple, Lock, Mountains } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
-import { ApiError } from "../api/client";
+import { ApiError, fieldError } from "../api/client";
 import { setDocumentMeta } from "../lib/seo";
 import { Button, GlassCard, Input, Select } from "../components/ui";
 import { GoogleButton } from "../components/GoogleButton";
@@ -35,6 +35,7 @@ export function Register() {
     password: "",
     password_confirm: "",
     gender: "",
+    date_of_birth: "",
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,11 +55,12 @@ export function Register() {
         password: form.password,
         password_confirm: form.password_confirm,
         display_name: form.display_name.trim(),
+        date_of_birth: form.date_of_birth,
         ...(form.gender ? { gender: form.gender } : {}),
       });
       navigate("/dashboard", { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not create the account.");
+      setError(fieldError(err, "date_of_birth") ?? (err instanceof ApiError ? err.message : "Could not create the account."));
     } finally {
       setBusy(false);
     }
@@ -79,6 +81,16 @@ export function Register() {
             placeholder="How travellers will see you"
             value={form.display_name}
             onChange={set("display_name")}
+          />
+          <Input
+            label="Date of birth"
+            type="date"
+            required
+            autoComplete="bday"
+            max={new Date().toISOString().slice(0, 10)}
+            value={form.date_of_birth}
+            onChange={set("date_of_birth")}
+            hint="Others only see your age, and you can hide it later."
           />
           <Select
             label="Gender (optional)"

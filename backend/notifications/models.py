@@ -86,12 +86,17 @@ class Notification(models.Model):
     # Huey job id of the latest enqueued delivery (status lookups / dedupe).
     task_id = models.CharField(max_length=64, blank=True, db_index=True)
     sent_at = models.DateTimeField(null=True, blank=True)
+    # When the recipient saw it in the app (the Activity list).
+    read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ("-created_at",)
-        indexes = [models.Index(fields=["status", "updated_at"])]
+        indexes = [
+            models.Index(fields=["status", "updated_at"]),
+            models.Index(fields=["user", "-created_at"]),
+        ]
         verbose_name = "notification"
         verbose_name_plural = "notifications"
 

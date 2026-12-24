@@ -2,10 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { Clock, Compass, Plus, Users } from "@phosphor-icons/react";
+import { Cake, Clock, Compass, Plus, Users } from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 
 import * as api from "../api/auth";
+import { useAuth } from "../auth/AuthContext";
 import { formatDateRange } from "../lib/format";
 import { MyRequests } from "./MyRequests";
 import { Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton } from "../components/ui";
@@ -41,6 +42,22 @@ function TripGrid({ rows }: { rows: api.MyTrek[] }) {
         <MembershipCard key={`${row.trek.slug}-${row.role}`} row={row} />
       ))}
     </div>
+  );
+}
+
+/** Google sign-ups never saw the register form: ask for what it asks. */
+function ProfileNudge() {
+  const { user } = useAuth();
+  if (!user || user.profile.age != null) return null;
+  return (
+    <Link to="/profile" className="press surface flex min-h-11 items-center gap-3 rounded-2xl px-4 py-3.5">
+      <Cake size={22} className="shrink-0 text-accent" />
+      <span className="min-w-0 flex-1 text-sm text-ink-2">
+        <span className="font-semibold text-ink">Add your date of birth</span> to connect and chat with people from
+        your trips.
+      </span>
+      <span className="shrink-0 text-sm font-semibold text-accent">Add</span>
+    </Link>
   );
 }
 
@@ -87,6 +104,8 @@ export function Dashboard() {
           </Link>
         ) : null}
       </header>
+
+      <ProfileNudge />
 
       {/* View tabs: trips | requests */}
       <div className="tab-rail">

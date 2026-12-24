@@ -7,7 +7,9 @@ import { api } from "./client";
 export interface NotificationSettings {
   master: boolean;
   events: Record<string, boolean>;
-  groups: { host: string[]; participant: string[] };
+  groups: { connection: string[]; host: string[]; participant: string[] };
+  /** What each event means, in words. */
+  labels: Record<string, string>;
 }
 
 export function getPublicKey() {

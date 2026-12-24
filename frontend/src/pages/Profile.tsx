@@ -1,8 +1,8 @@
 /** Profile: identity, avatar, bio, location, fitness, safety, links, theme — tabbed. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   BellRinging,
   Desktop,
@@ -22,8 +22,9 @@ import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import * as api from "../api/auth";
 import * as hostApi from "../api/host";
-import { ApiError } from "../api/client";
+import { ApiError, fieldError } from "../api/client";
 import { ColorRing, HueChips } from "../components/ColorRing";
+import { LINK_META } from "../components/SocialLinks";
 import { NotificationsCard } from "../components/NotificationsCard";
 import {
   ACCENT_PRESET_HUES,
@@ -63,6 +64,16 @@ const INDIAN_STATES = [
   "Lakshadweep", "Puducherry",
 ];
 
+/** The five sites with a field of their own; everything else is an "other link". */
+const SOCIALS: { kind: hostApi.HostLinkKind; placeholder: string }[] = [
+  { kind: "INSTAGRAM", placeholder: "@yourname" },
+  { kind: "YOUTUBE", placeholder: "@yourchannel" },
+  { kind: "LINKEDIN", placeholder: "yourname or profile link" },
+  { kind: "FACEBOOK", placeholder: "yourname or profile link" },
+  { kind: "TIKTOK", placeholder: "@yourname" },
+];
+const OTHER_KINDS: hostApi.HostLinkKind[] = ["WEBSITE", "X", "WHATSAPP", "EMAIL", "PHONE", "OTHER"];
+
 const TABS = [
   { key: "identity", label: "Identity", icon: <UserCircle size={16} /> },
   { key: "fitness", label: "Fitness & Safety", icon: <Heartbeat size={16} /> },
@@ -81,6 +92,14 @@ export function Profile() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = (searchParams.get("tab") ?? "identity") as TabKey;
 
+  // Links from elsewhere can open a tab that sits off-screen on phones.
+  const railRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const rail = railRef.current;
+    const active = rail?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (rail && active) rail.scrollLeft = active.offsetLeft - (rail.clientWidth - active.offsetWidth) / 2;
+  }, [tab]);
+
   const [form, setForm] = useState({
     first_name: user?.first_name ?? "",
     last_name: user?.last_name ?? "",
@@ -89,6 +108,7 @@ export function Profile() {
     city: user?.profile.city ?? "",
     state: user?.profile.state ?? "",
     gender: user?.profile.gender ?? "",
+    date_of_birth: user?.profile.date_of_birth ?? "",
     height_cm: user?.profile.height_cm?.toString() ?? "",
     weight_kg: user?.profile.weight_kg?.toString() ?? "",
     trekking_experience: user?.profile.trekking_experience ?? "",
@@ -99,6 +119,9 @@ export function Profile() {
     emergency_contact: user?.profile.emergency_contact ?? "",
     blood_group: user?.profile.blood_group ?? "",
   });
+  const [showAge, setShowAge] = useState(user?.profile.show_age ?? true);
+  // Only the fields being edited; the rest shows what is saved.
+  const [socials, setSocials] = useState<Partial<Record<hostApi.HostLinkKind, string>>>({});
   const [ratings, setRatings] = useState<Record<string, number>>(
     (user?.profile.fitness_ratings as Record<string, number>) ?? {},
   );
@@ -109,11 +132,33 @@ export function Profile() {
 
   const linksQuery = useQuery({ queryKey: ["my-host-links"], queryFn: hostApi.listMyLinks });
 
+  const links = linksQuery.data?.items ?? [];
+  const savedSocial = (kind: hostApi.HostLinkKind) => links.find((link) => link.kind === kind);
+  const otherLinks = links.filter(
+    (link) => !SOCIALS.some(({ kind }) => kind === link.kind) || savedSocial(link.kind)?.id !== link.id,
+  );
+
+  const saveSocials = useMutation({
+    mutationFn: () => hostApi.saveMySocials(socials),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["my-host-links"] });
+      void queryClient.invalidateQueries({ queryKey: ["person"] });
+      setSocials({});
+      toast.success("Links saved. They're on your profile now.");
+    },
+    onError: (error) =>
+      toast.error(
+        error instanceof ApiError && error.status === 400
+          ? "Check the highlighted link."
+          : "Could not save the links.",
+      ),
+  });
+
   const addLink = useMutation({
     mutationFn: (link: hostApi.HostLinkInput) => hostApi.createMyLink(link),
     onSuccess: () => {
       setLinkDraft({ kind: "WEBSITE", label: "", value: "" });
-      toast.success("Link added to your host profile.");
+      toast.success("Link added to your profile.");
       void queryClient.invalidateQueries({ queryKey: ["my-host-links"] });
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not add the link."),
@@ -143,6 +188,8 @@ export function Profile() {
       formData.append("profile.city", form.city);
       formData.append("profile.state", form.state);
       formData.append("profile.gender", form.gender);
+      formData.append("profile.date_of_birth", form.date_of_birth);
+      formData.append("profile.show_age", String(showAge));
       formData.append("profile.height_cm", form.height_cm);
       formData.append("profile.weight_kg", form.weight_kg);
       formData.append("profile.trekking_experience", form.trekking_experience);
@@ -205,13 +252,18 @@ export function Profile() {
             {form.display_name || "Your profile"}
           </h1>
           <p className="text-sm text-muted">{user.email}</p>
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="press mt-2 rounded-lg border border-line bg-glass-2 px-3 py-1.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
-          >
-            Change avatar (max 5 MB)
-          </button>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="press rounded-lg border border-line bg-glass-2 px-3 py-1.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
+            >
+              Change avatar (max 5 MB)
+            </button>
+            <Link to={`/people/${user.id}`} className="text-[13px] font-semibold text-accent hover:underline">
+              View profile
+            </Link>
+          </div>
           <input
             ref={fileRef}
             type="file"
@@ -224,7 +276,7 @@ export function Profile() {
 
       {/* Tab nav */}
       <nav aria-label="Profile sections" className="sticky top-[5.25rem] z-20">
-        <div className="tab-rail">
+        <div ref={railRef} className="tab-rail relative">
           {TABS.map((item) => (
             <button
               key={item.key}
@@ -268,7 +320,7 @@ export function Profile() {
                 ))}
               </Select>
               <Select
-                label="Gender (shown on your public profile)"
+                label="Gender (shown on your profile)"
                 value={form.gender}
                 onChange={set("gender")}
               >
@@ -277,7 +329,21 @@ export function Profile() {
                 <option value="FEMALE">Female</option>
                 <option value="OTHER">Other</option>
               </Select>
+              <Input
+                label="Date of birth"
+                type="date"
+                max={new Date().toISOString().slice(0, 10)}
+                value={form.date_of_birth}
+                onChange={set("date_of_birth")}
+                error={fieldError(save.error, "date_of_birth")}
+                hint="Kept private and encrypted. Needed to connect with people (18+)."
+              />
             </div>
+            <label className="mt-4 flex min-h-11 items-center gap-3 text-sm text-ink-2">
+              <input type="checkbox" checked={showAge} onChange={(event) => setShowAge(event.target.checked)} />
+              Show my age on my profile
+              {user.profile.age != null ? ` (${user.profile.age})` : ""}
+            </label>
           </GlassCard>
         </div>
       ) : null}
@@ -373,17 +439,53 @@ export function Profile() {
       ) : null}
 
       {tab === "links" ? (
-        <div className="rise">
+        <div className="rise flex flex-col gap-6">
           <GlassCard>
-            <SectionTitle icon={<LinkSimple size={20} />}>Public host links</SectionTitle>
+            <SectionTitle icon={<LinkSimple size={20} />}>Social profiles</SectionTitle>
+            <p className="-mt-2 mb-4 text-sm text-ink-2">
+              All optional. Whatever you add shows under your bio, so people from your trips can find you.
+              If you host, it also shows on your public host page.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {SOCIALS.map(({ kind, placeholder }) => (
+                <Input
+                  key={kind}
+                  label={LINK_META[kind].label}
+                  icon={LINK_META[kind].icon}
+                  placeholder={placeholder}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={300}
+                  value={socials[kind] ?? savedSocial(kind)?.value ?? ""}
+                  onChange={(event) => setSocials((current) => ({ ...current, [kind]: event.target.value }))}
+                  error={fieldError(saveSocials.error, kind)}
+                />
+              ))}
+            </div>
+            <div className="mt-5 flex justify-end">
+              <Button
+                variant="primary"
+                className="max-sm:w-full"
+                busy={saveSocials.isPending}
+                disabled={Object.keys(socials).length === 0}
+                onClick={() => saveSocials.mutate()}
+              >
+                Save social profiles
+              </Button>
+            </div>
+          </GlassCard>
+
+          <GlassCard>
+            <SectionTitle icon={<LinkSimple size={20} />}>Other links</SectionTitle>
             <p className="-mt-2 mb-4 text-xs text-muted">
-              Shown on your public host profile. Phones and emails stay encrypted at rest; publishing
-              them is your choice.
+              Phone, WhatsApp and email show only to your connections, unless you host a trip: then they are on
+              your public host page.
             </p>
             <div className="flex flex-col gap-2">
-              {(linksQuery.data?.items ?? []).map((link) => (
+              {otherLinks.map((link) => (
                 <div key={link.id} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-4 py-2.5">
-                  <Badge tone="on">{link.kind}</Badge>
+                  <Badge>{LINK_META[link.kind]?.label ?? link.kind}</Badge>
                   <span className="flex-1 truncate text-sm text-ink">{link.label || link.value}</span>
                   <Button
                     variant="danger"
@@ -403,9 +505,9 @@ export function Profile() {
                   }
                   className="sm:w-36"
                 >
-                  {["WEBSITE", "INSTAGRAM", "YOUTUBE", "X", "WHATSAPP", "EMAIL", "PHONE", "OTHER"].map((kind) => (
+                  {OTHER_KINDS.map((kind) => (
                     <option key={kind} value={kind}>
-                      {kind}
+                      {kind === "OTHER" ? "Other" : LINK_META[kind].label}
                     </option>
                   ))}
                 </Select>
@@ -537,9 +639,11 @@ export function Profile() {
 
       {/* Save button (always at the bottom) */}
       <div className="flex justify-end">
-        <Button variant="primary" busy={save.isPending} onClick={() => save.mutate()}>
-          <Star size={16} /> Save profile
-        </Button>
+        {tab === "links" ? null : (
+          <Button variant="primary" busy={save.isPending} onClick={() => save.mutate()}>
+            <Star size={16} /> Save profile
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -41,6 +41,7 @@ urlpatterns = [
     path("api/v1/", include("qa.urls")),
     path("api/v1/", include("expenses.urls")),
     path("api/v1/", include("interactions.urls")),
+    path("api/v1/", include("connections.urls")),
     path("api/v1/", include("notifications.urls")),
     # OpenAPI
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

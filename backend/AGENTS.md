@@ -49,6 +49,7 @@ checklists/ # GeneralItem(assigned) + PersonalItem(for-all/member/private) + Ite
 qa/     # Question(reply_policy: MEMBERS|HOSTS_ONLY) + Reply (host answers auto-flagged)
 expenses/ # Expense(notes) + ExpenseShare + Settlement + services.py (balances, simplify, update)
 interactions/ # Poll(anonymous, closes_at) + PollOption/PollVote + DirectMessage(reply_to) + Reaction(6 emojis)
+connections/   # Connection(one row per pair, PENDING/ACCEPTED/REJECTED) + Block + ChatMessage; services.py = rules
 notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKIPPED ledger)
                 # + NotificationPreference + VapidKey; services: notify() persists rows → Huey
 ```
@@ -62,6 +63,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `POST /api/token/`, `/refresh/`, `/verify/` | anon | SimpleJWT, rotation + blacklist |
 | `GET/PATCH /users/me/`, `POST /users/me/password/` | JWT | own profile (avatar multipart); a password change signs out other sessions |
 | `GET/POST/DELETE /users/me/links/` | JWT | public host links (values encrypted at rest) |
+| `PUT /users/me/socials/` | JWT | `{INSTAGRAM: "handle or link", …}`: one link per site, blank removes, omitted kinds untouched; links must be on the site's own domain (`clean_social`) |
 | `GET /hosts/<id>/` | anon | host profile: bio, links, stats, hosted treks, reviews, can_review |
 | `POST /hosts/<id>/reviews/` | JWT | participants only, stars + comment + ≤3 images |
 | `GET/POST /treks/<slug>/reviews/` | anon/JWT | trek reviews (POST = participants only) |
@@ -91,6 +93,12 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | GET/POST `/treks/{slug}/questions/` + `/questions/{pk}/replies/` | member | host replies auto `is_answer`; `reply_policy=HOSTS_ONLY` blocks member replies; hosts toggle `is_hidden`/`is_answer` but cannot edit others' text |
 | GET/POST `/treks/{slug}/expenses/` + `PATCH /{pk}/` (payer or host) + DELETE (host) · `/settlements/` (delete = creator or host) | member | equal/weights/exact; PATCH only (no PUT), re-splits when the split changes |
 | GET `/treks/{slug}/expenses/balances/` · `/stats/` · `/export/` (host) | member/host | balances + fewest-transfers; by member/category/date; CSV |
+| `GET /people/<id>/` | JWT | profile + my connection state; 404 unless `connections.services.can_view`; phone/WhatsApp/email links only for connections or hosts |
+| `POST/DELETE /people/<id>/connect/` | JWT | ask (accepts if they already asked) / withdraw or disconnect; 30-day wait after a decline |
+| `POST /people/<id>/respond/` `{accept}`, `POST/DELETE /people/<id>/block/` | JWT | receiver answers; a block hides both people from each other |
+| `GET /connections/` (`?q=`), `/requests/?box=received\|sent\|declined`, `/suggestions/`, `/blocked/`, `/summary/` | JWT | the hub; summary = badge counts |
+| `GET /connections/chats/`, `GET/POST /connections/chats/<id>/`, `DELETE …/<id>/<msg>/` | JWT | private chat; reading marks as read; history stays readable after a disconnect, not after a block |
+| GET/POST `/notifications/` | JWT | in-app Activity (no chats, no muted events) / mark all read |
 | GET `/notifications/public-key/` | anon | VAPID key for `pushManager.subscribe` (generated on first ask) |
 | GET/PATCH `/notifications/settings/` | JWT | `{master, events…}` preference map; PATCH upserts |
 | POST/DELETE `/notifications/subscriptions/` | JWT | register/unregister a browser push subscription; endpoint must be a public https host |
@@ -118,7 +126,8 @@ stops new jobs; running work drains). Throttles now live in Valkey too
 3. **Filter/sort/search = whitelists only** (`filters.py`, `filterset_class`,
    `search_fields`, `ordering_fields`). Never pass user strings into querysets.
 4. **Throttles**: default anon/user classes from settings; scoped via
-   `throttle_scope` (register 10/h, auth 30/min, join 10/h, write 30/min).
+   `throttle_scope` (register 10/h, auth 30/min, join 10/h, connect 30/h,
+   chat 60/min, write 30/min).
    A scope budgets **writes only**; use `core.throttling.SCOPED_THROTTLES` so
    reads keep the default limits. On `@api_view` functions set the scope on
    the class (`my_view.cls.throttle_scope = "write"`) — setting it on the
@@ -178,7 +187,7 @@ without scheme once CloudFront is live).
 ## Testing
 
 `DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test`
-(173 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
+(228 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
 forces DEBUG=false), SQLite `:memory:`, throttles off, `WEBPUSH_DISABLE=True`
 (notify is a no-op; task/delivery paths are unit-tested directly in
 `notifications/tests.py` with a mocked `pywebpush`). Test factories live in

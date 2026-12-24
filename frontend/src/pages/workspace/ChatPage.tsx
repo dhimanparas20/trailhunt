@@ -5,6 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
 import * as interactions from "../../api/interactions";
 import { ApiError } from "../../api/client";
@@ -157,7 +158,13 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
         </Button>
         {partner ? <Avatar name={partner.display_name} url={partner.avatar_url} size={32} /> : null}
         <div>
-          <p className="font-semibold text-ink">{partner?.display_name ?? "Chat"}</p>
+          {partner ? (
+            <Link to={`/people/${partner.user_id}`} className="font-semibold text-ink hover:text-accent">
+              {partner.display_name}
+            </Link>
+          ) : (
+            <p className="font-semibold text-ink">Chat</p>
+          )}
           <p className="text-xs text-muted">Private — only you two can read this</p>
         </div>
       </div>

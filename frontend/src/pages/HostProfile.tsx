@@ -6,36 +6,21 @@ import { Link, useParams } from "react-router-dom";
 import {
   Camera,
   ChatCircleDots,
-  EnvelopeSimple,
-  Globe,
-  InstagramLogo,
   Mountains,
-  Phone,
   Star,
-  WhatsappLogo,
-  XLogo,
-  YoutubeLogo,
 } from "@phosphor-icons/react";
 
-import { getHostProfile, createReview, replyToReview, type HostLinkKind } from "../api/host";
+import { getPerson } from "../api/connections";
+import { getHostProfile, createReview, replyToReview } from "../api/host";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { ApiError } from "../api/client";
 import { formatDate } from "../lib/format";
 import { setDocumentMeta } from "../lib/seo";
+import { ConnectButton, GenderTag, PersonAvatar } from "../components/people";
+import { SocialLinks } from "../components/SocialLinks";
 import { TrekCard } from "../components/TrekCard";
 import { Avatar, Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton, StarRow, Textarea } from "../components/ui";
-
-const LINK_META: Record<HostLinkKind, { label: string; icon: React.ReactNode; href: (value: string) => string }> = {
-  WEBSITE: { label: "Website", icon: <Globe size={17} />, href: (v) => (v.startsWith("http") ? v : `https://${v}`) },
-  INSTAGRAM: { label: "Instagram", icon: <InstagramLogo size={17} />, href: (v) => `https://instagram.com/${v.replace(/^@/, "")}` },
-  YOUTUBE: { label: "YouTube", icon: <YoutubeLogo size={17} />, href: (v) => (v.startsWith("http") ? v : `https://youtube.com/@${v}`) },
-  X: { label: "X", icon: <XLogo size={17} />, href: (v) => `https://x.com/${v.replace(/^@/, "")}` },
-  WHATSAPP: { label: "WhatsApp", icon: <WhatsappLogo size={17} />, href: (v) => `https://wa.me/${v.replace(/[^\d]/g, "")}` },
-  EMAIL: { label: "Email", icon: <EnvelopeSimple size={17} />, href: (v) => `mailto:${v}` },
-  PHONE: { label: "Phone", icon: <Phone size={17} />, href: (v) => `tel:${v}` },
-  OTHER: { label: "Link", icon: <Globe size={17} />, href: (v) => (v.startsWith("http") ? v : `https://${v}`) },
-};
 
 // StarRow now lives in components/ui.tsx (shared with the trip review UI).
 
@@ -170,6 +155,14 @@ export function HostProfile() {
     queryFn: () => getHostProfile(userId, page),
   });
 
+  // Connection state is private, so it comes from the signed-in endpoint.
+  const { data: person } = useQuery({
+    queryKey: ["person", userId],
+    queryFn: () => getPerson(userId),
+    enabled: Boolean(user),
+    retry: false,
+  });
+
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["host-profile", userId] });
   };
@@ -194,13 +187,14 @@ export function HostProfile() {
   return (
     <div className="flex flex-col gap-6">
       <GlassCard className="flex flex-col items-start gap-5 sm:flex-row">
-        <Avatar name={data.display_name} url={data.avatar_url} size={84} />
+        <span className="pt-5">
+          <PersonAvatar person={{ ...data, gender: person?.gender ?? "" }} size={84} host />
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.025em] sm:text-4xl text-ink">{data.display_name}</h1>
-            <Badge tone="accent">
-              <Mountains size={11} weight="fill" /> Host
-            </Badge>
+            <Badge tone="warn">👑 Host</Badge>
+            {person ? <GenderTag gender={person.gender} age={person.age} /> : null}
           </div>
           {data.stats.avg_rating ? (
             <p className="mt-1 flex items-center gap-2 text-sm text-ink-2">
@@ -211,23 +205,15 @@ export function HostProfile() {
           ) : null}
           <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink-2">{data.bio || "This host hasn't written a bio yet."}</p>
 
-          {data.links.length > 0 ? (
-            <div className="mt-4 flex flex-wrap gap-2">
-              {data.links.map((link) => {
-                const meta = LINK_META[link.kind] ?? LINK_META.OTHER;
-                return (
-                  <a
-                    key={link.id}
-                    href={meta.href(link.value)}
-                    target={link.kind === "EMAIL" || link.kind === "PHONE" ? undefined : "_blank"}
-                    rel="noopener noreferrer"
-                    className="press flex items-center gap-2 rounded-full border border-line bg-glass-2 px-3.5 py-2 text-[13px] font-semibold text-ink-2 hover:border-line-strong hover:text-ink"
-                  >
-                    <span className="text-on">{meta.icon}</span>
-                    {link.label || meta.label}
-                  </a>
-                );
-              })}
+          <SocialLinks links={data.links} className="mt-4" />
+
+          {/* Signed-in visitors can connect right here. */}
+          {person && person.connection.status !== "self" ? (
+            <div className="mt-5 flex flex-wrap gap-3">
+              <ConnectButton person={person} state={person.connection} />
+              <Link to={`/people/${person.user_id}`} className="press flex min-h-11 items-center px-2 text-sm font-semibold text-accent">
+                View profile
+              </Link>
             </div>
           ) : null}
         </div>
@@ -340,5 +326,3 @@ export function HostProfile() {
     </div>
   );
 }
-
-export const _keepLink = Link;

@@ -4,6 +4,7 @@
  */
 
 import { api, query, tokens, type Identity, type Page } from "./client";
+import type { ConnectionState } from "./connections";
 
 export type { Identity };
 
@@ -16,6 +17,11 @@ export interface Profile {
   state: string;
   /** "" = prefer not to say; MALE / FEMALE / OTHER. Always public. */
   gender: string;
+  /** ISO date, only ever sent to its owner. */
+  date_of_birth: string | null;
+  /** Whether others see my age. */
+  show_age: boolean;
+  age: number | null;
   height_cm: number | null;
   weight_kg: number | null;
   trekking_experience: string;
@@ -50,6 +56,7 @@ export function register(payload: {
   display_name?: string;
   /** Optional at signup (email form; Google sign-in users set it in Profile). */
   gender?: string;
+  date_of_birth: string;
 }) {
   return api<AuthResult>("/api/v1/auth/register/", { method: "POST", body: payload, auth: false });
 }
@@ -432,7 +439,12 @@ export interface TrekMemberRow {
   user_id: number;
   display_name: string;
   bio: string;
+  gender: string;
+  city: string;
+  state: string;
   avatar_url: string | null;
+  is_creator: boolean;
+  connection: ConnectionState | null;
   role: "HOST" | "PARTICIPANT" | "HELD";
   joined_at: string;
 }

@@ -35,6 +35,7 @@ trailhunt/
 │   ├── checklists/       # shared items (carry assignment) + personal items + ticks
 │   ├── qa/               # questions + threaded replies
 │   ├── expenses/         # Splitwise-lite: equal/weights/exact, balances, simplify, CSV
+│   ├── connections/      # people profiles, connection requests, blocks, private chat between connections
 │   └── notifications/    # push subs + preferences + durable Notification ledger (Huey delivers)
 └── frontend/             # React SPA; .env + .env.sample
     └── src/{api,auth,components,pages/{workspace,organize},lib}
@@ -56,10 +57,15 @@ trailhunt/
 - **Reviews**: only participants of a host's treks; one per author/host; host replies
   once; images via media storage → served through read-time **presigned URLs** when
   `DJANGO_USE_S3=true` (`core.s3_urls` — in60z §3.0.1 pattern).
+- **Connections**: `connections/services.py` owns every rule. A profile
+  (`/people/<id>/`) opens only with a reason (`can_view`: shared trip, any
+  connection row, they host, or they asked to join your trip), else 404.
+  Connecting and private chat need a birth date of 18+ on both sides; the date
+  itself is encrypted and only its owner ever gets it, others get `age`.
 - **Rate limiting**: `core.throttling.RedisThrottle` classes — Valkey
   fixed-window counters (`REDIS_URL`), identifiers hashed into keys (no
   PII), fail open on store errors. Scoped via `throttle_scope` (register
-  10/h, auth 30/min, join 10/h, write 30/min).
+  10/h, auth 30/min, join 10/h, connect 30/h, chat 60/min, write 30/min).
 - **Background jobs**: Huey on Valkey (compose `huey` service, entrypoint
   arg `worker`). Notifications are durable DB rows first; the consumer
   delivers with retries and a 5-min sweep re-enqueues stuck/failed rows.
@@ -135,7 +141,8 @@ in DEBUG (loud warning); production refuses to start without them.
     patched into `admin.site.get_urls`). Also: template edits on the bind mount may
     not refresh a running gunicorn worker — `docker compose restart be` after
     dashboard template changes.
-16. **WSL clock drift**: if fresh logins bounce straight back to 401 or e2e runs
+16. **WSL clock drift**: `SIMPLE_JWT["LEEWAY"]` (60 s) absorbs the usual ~20 s jumps.
+    If fresh logins still bounce straight back to 401 or e2e runs
     flake, compare `date` on Windows with `wsl -e date`. When the WSL clock jumps,
     new JWTs look issued in the future and are rejected. `dmesg` shows
     "Time jumped backwards". It is the machine, not the code.

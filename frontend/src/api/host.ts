@@ -9,6 +9,9 @@ export type HostLinkKind =
   | "WEBSITE"
   | "INSTAGRAM"
   | "YOUTUBE"
+  | "FACEBOOK"
+  | "LINKEDIN"
+  | "TIKTOK"
   | "X"
   | "WHATSAPP"
   | "EMAIL"
@@ -52,7 +55,7 @@ export interface HostProfile {
 }
 
 export function getHostProfile(userId: number | string, page = 1) {
-  return api<HostProfile>(`/api/v1/hosts/${userId}/${page ? `?page=${page}` : ""}`, { auth: false });
+  return api<HostProfile>(`/api/v1/hosts/${userId}/${page ? `?page=${page}` : ""}`);
 }
 
 export function listMyLinks() {
@@ -71,6 +74,11 @@ export function createMyLink(link: HostLinkInput) {
 
 export function deleteMyLink(id: number) {
   return api<void>(`/api/v1/users/me/links/${id}/`, { method: "DELETE" });
+}
+
+/** One entry per site: a blank value removes it, sites left out stay as they are. */
+export function saveMySocials(socials: Partial<Record<HostLinkKind, string>>) {
+  return api<{ items: HostLink[] }>("/api/v1/users/me/socials/", { method: "PUT", body: socials });
 }
 
 export function createReview(

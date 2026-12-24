@@ -64,7 +64,7 @@ export function FeedbackButton() {
         type="button"
         aria-label="Send feedback"
         onClick={() => setOpen(true)}
-        className="press glass fixed right-0 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+88px)] z-30 flex h-11 w-9 items-center justify-center rounded-l-2xl text-accent md:right-5 md:rounded-2xl md:bottom-5 md:size-12"
+        className="feedback-fab press glass fixed right-0 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+88px)] z-30 flex h-11 w-9 items-center justify-center rounded-l-2xl text-accent md:right-5 md:rounded-2xl md:bottom-5 md:size-12"
       >
         <Bug size={22} />
       </button>

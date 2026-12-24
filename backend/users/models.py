@@ -9,12 +9,15 @@ Security notes:
   encrypted. Member-facing serializers never expose these fields.
 """
 
+from datetime import date
+
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+from django.utils import timezone
 
 from core.crypto import lookup_hash
 from core.fields import EncryptedTextField
@@ -70,6 +73,10 @@ class User(AbstractUser):
         return (self.email or "participant").split("@")[0]
 
 
+def years_between(born: date, today: date) -> int:
+    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
 class UserProfile(models.Model):
     """Trekker profile: public identity + encrypted safety fields."""
 
@@ -119,6 +126,11 @@ class UserProfile(models.Model):
 
     gender = models.CharField(max_length=8, blank=True, choices=Gender.choices, default="")
 
+    # ISO date, encrypted at rest. Only the owner ever sees it; others get
+    # the age, and only while show_age is on.
+    date_of_birth = EncryptedTextField(blank=True, default="")
+    show_age = models.BooleanField(default=True)
+
     # Safety / medical (encrypted at rest, host/admin-only)
     allergies = EncryptedTextField(blank=True, default="")
     medications = EncryptedTextField(blank=True, default="")
@@ -137,6 +149,13 @@ class UserProfile(models.Model):
 
     def __str__(self) -> str:
         return f"Profile of {self.user.display_name}"
+
+    @property
+    def age(self) -> int | None:
+        if not self.date_of_birth:
+            return None
+        born = date.fromisoformat(str(self.date_of_birth))
+        return years_between(born, timezone.localdate())
 
     @property
     def avatar_url(self) -> str | None:
@@ -162,6 +181,9 @@ class ProfileLink(models.Model):
         WEBSITE = "WEBSITE", "Website"
         INSTAGRAM = "INSTAGRAM", "Instagram"
         YOUTUBE = "YOUTUBE", "YouTube"
+        FACEBOOK = "FACEBOOK", "Facebook"
+        LINKEDIN = "LINKEDIN", "LinkedIn"
+        TIKTOK = "TIKTOK", "TikTok"
         X = "X", "X"
         WHATSAPP = "WHATSAPP", "WhatsApp"
         EMAIL = "EMAIL", "Email"

@@ -5,17 +5,34 @@ Whitelist rule (BACKEND.md 5): writable serializers list fields explicitly;
 """
 
 import logging
+from datetime import date
 
 from django.contrib.auth import password_validation
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.crypto import lookup_hash
 
-from .models import User, UserProfile
+from .models import User, UserProfile, years_between
 
 logger = logging.getLogger(__name__)
+
+
+MIN_AGE = 13
+
+
+def clean_date_of_birth(value: date | None) -> str:
+    """ISO text for the encrypted column; empty clears it."""
+    if value is None:
+        return ""
+    today = timezone.localdate()
+    if value > today or years_between(value, today) > 110:
+        raise serializers.ValidationError("Enter your real date of birth.")
+    if years_between(value, today) < MIN_AGE:
+        raise serializers.ValidationError(f"You must be at least {MIN_AGE} to use TrailHunt.")
+    return value.isoformat()
 
 
 def token_pair_for(user: User) -> dict:
@@ -59,6 +76,7 @@ class ProfilePrivateSerializer(serializers.ModelSerializer):
     """Owner-facing profile: includes the encrypted safety fields (plaintext)."""
 
     avatar_url = serializers.SerializerMethodField()
+    date_of_birth = serializers.DateField(required=False, allow_null=True)
 
     class Meta:
         model = UserProfile
@@ -74,6 +92,9 @@ class ProfilePrivateSerializer(serializers.ModelSerializer):
             "weight_kg",
             "trekking_experience",
             "fitness_ratings",
+            "date_of_birth",
+            "show_age",
+            "age",
             # Encrypted safety/medical (host/admin-only visibility).
             "allergies",
             "medications",
@@ -82,7 +103,7 @@ class ProfilePrivateSerializer(serializers.ModelSerializer):
             "emergency_contact",
             "blood_group",
         )
-        read_only_fields = ("avatar_url",)
+        read_only_fields = ("avatar_url", "age")
         extra_kwargs = {
             "avatar": {
                 "write_only": True,
@@ -95,6 +116,9 @@ class ProfilePrivateSerializer(serializers.ModelSerializer):
 
     def get_avatar_url(self, obj) -> str | None:
         return obj.avatar_url
+
+    def validate_date_of_birth(self, value):
+        return clean_date_of_birth(value)
 
     def validate_avatar(self, file):
         if not file:
@@ -135,6 +159,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     gender = serializers.ChoiceField(
         choices=UserProfile.Gender.choices, required=False, allow_blank=True, write_only=True
     )
+    date_of_birth = serializers.DateField(write_only=True)
 
     class Meta:
         model = User
@@ -146,11 +171,15 @@ class RegisterSerializer(serializers.ModelSerializer):
             "last_name",
             "display_name",
             "gender",
+            "date_of_birth",
         )
         extra_kwargs = {
             "first_name": {"required": False, "allow_blank": True, "max_length": 150},
             "last_name": {"required": False, "allow_blank": True, "max_length": 150},
         }
+
+    def validate_date_of_birth(self, value: date) -> str:
+        return clean_date_of_birth(value)
 
     def validate_email(self, value: str) -> str:
         email = value.strip().lower()
@@ -173,6 +202,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         validated_data.pop("password_confirm", None)
         display_name = validated_data.pop("display_name", "")
         gender = validated_data.pop("gender", "")
+        date_of_birth = validated_data.pop("date_of_birth")
         user = User.objects.create_user(
             email=validated_data["email"],
             password=validated_data["password"],
@@ -183,7 +213,8 @@ class RegisterSerializer(serializers.ModelSerializer):
         profile.display_name = (display_name or user.display_name)[:120]
         if gender:
             profile.gender = gender
-        profile.save(update_fields=["display_name", "gender", "updated_at"])
+        profile.date_of_birth = date_of_birth
+        profile.save(update_fields=["display_name", "gender", "date_of_birth", "updated_at"])
         return user
 
 

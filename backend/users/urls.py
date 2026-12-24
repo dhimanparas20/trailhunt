@@ -7,6 +7,7 @@ from .host_views import (
     create_review,
     delete_my_link,
     host_profile,
+    my_socials,
     reply_to_review,
     trek_reviews,
 )
@@ -21,6 +22,7 @@ urlpatterns = [
     path("hosts/<int:user_id>/", host_profile, name="host-profile"),
     path("hosts/<int:host_id>/reviews/", create_review, name="host-review-create"),
     path("reviews/<int:review_id>/reply/", reply_to_review, name="host-review-reply"),
+    path("users/me/socials/", my_socials, name="my-socials"),
     path("users/me/links/", MyHostLinksView.as_view(), name="my-host-links"),
     path("users/me/links/<int:pk>/", delete_my_link, name="my-host-link-delete"),
     # Trek-level reviews

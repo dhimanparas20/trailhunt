@@ -1,9 +1,9 @@
-/** Members: the crew — display identity only (no emails, ever).
+/** Members: the crew, each card opening a profile (never emails).
  * Hosts manage participants: promote to co-host, hold, activate, remove. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ArrowsClockwise, Crown, Heartbeat, PauseCircle, PlayCircle, Prohibit, ShieldCheck, Users, XCircle } from "@phosphor-icons/react";
+import { ArrowsClockwise, Crown, Heartbeat, MapPin, PauseCircle, PlayCircle, Prohibit, ShieldCheck, Users, XCircle } from "@phosphor-icons/react";
 
 import * as api from "../../api/auth";
 import { ApiError } from "../../api/client";
@@ -11,7 +11,8 @@ import { EXPERIENCE_LABELS, formatDate } from "../../lib/format";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { useWorkspace } from "./TrekWorkspace";
-import { Avatar, Badge, Button, ConfirmDialog, EmptyState, GlassCard, Skeleton } from "../../components/ui";
+import { ConnectButton, GenderTag, PersonAvatar, placeOf } from "../../components/people";
+import { Badge, Button, ConfirmDialog, EmptyState, GlassCard, Pagination, Skeleton } from "../../components/ui";
 import { Link } from "react-router-dom";
 
 export function MembersPage() {
@@ -23,9 +24,10 @@ export function MembersPage() {
   const [healthUserId, setHealthUserId] = useState<number | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
 
+  const [page, setPage] = useState(1);
   const { data, isLoading } = useQuery({
-    queryKey: ["members", slug],
-    queryFn: () => api.listMembers(slug),
+    queryKey: ["members", slug, page],
+    queryFn: () => api.listMembers(slug, page),
   });
 
   const refresh = () => {
@@ -100,26 +102,41 @@ export function MembersPage() {
         <div className="grid gap-3 sm:grid-cols-2">
           {data.items.map((member) => (
             <GlassCard key={member.user_id} className="flex flex-col gap-3">
-              <div className="flex items-start gap-3">
-                <Avatar name={member.display_name} url={member.avatar_url} size={46} />
+              <Link
+                to={`/people/${member.user_id}`}
+                aria-label={`Open ${member.display_name}'s profile`}
+                className="press flex flex-1 items-start gap-4 rounded-2xl"
+              >
+                <span className="pt-2.5 pl-0.5">
+                  <PersonAvatar person={member} size={54} host={member.role === "HOST"} />
+                </span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate font-semibold text-ink">{member.display_name}</p>
+                  <p className="truncate font-semibold text-ink">
+                    {member.display_name}
+                    {member.user_id === me?.id ? <span className="font-medium text-muted"> (you)</span> : null}
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {member.role === "HOST" ? (
-                      <Link to={`/host/${member.user_id}`}>
-                        <Badge tone="accent">
-                          <Crown size={11} weight="fill" /> Host · reviews
-                        </Badge>
-                      </Link>
+                      <Badge tone="warn">👑 {member.is_creator ? "Host" : "Co-host"}</Badge>
                     ) : member.role === "HELD" ? (
                       <Badge tone="warn">
                         <PauseCircle size={11} weight="fill" /> On hold
                       </Badge>
                     ) : null}
+                    <GenderTag gender={member.gender} />
                   </div>
+                  {placeOf(member) ? (
+                    <p className="mt-2 flex items-center gap-1 text-[13px] text-ink-2">
+                      <MapPin size={13} className="shrink-0 text-accent" />
+                      <span className="truncate">{placeOf(member)}</span>
+                    </p>
+                  ) : null}
                   {member.bio ? <p className="mt-1 line-clamp-2 text-sm text-ink-2">{member.bio}</p> : null}
                   <p className="mt-1.5 text-xs text-muted">Joined {formatDate(member.joined_at)}</p>
                 </div>
+              </Link>
+              <div className="flex flex-wrap gap-2 empty:hidden">
+                <ConnectButton person={member} state={member.connection} />
               </div>
 
               {canManage && member.user_id !== me?.id && member.role !== "HELD" ? (
@@ -234,7 +251,7 @@ export function MembersPage() {
         onCancel={() => setConfirmLeave(false)}
       />
 
-      {data.pages > 1 ? <p className="text-center text-xs text-muted">Showing page {data.page} of {data.pages}</p> : null}
+      <Pagination page={page} pages={data.pages} onPage={setPage} />
     </div>
   );
 }

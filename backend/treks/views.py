@@ -33,6 +33,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelViewSet
 
+from connections.services import announce_trip, states_for
 from core.filters import SafeOrderingFilter, SafeSearchFilter
 from core.pagination import StandardPagination
 from core.params import parse_bool, parse_int, parse_text
@@ -224,8 +225,11 @@ class TrekViewSet(ModelViewSet):
         instance = self.get_object()
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         before_status = instance.status
+        was_public = instance.is_public
         serializer.is_valid(raise_exception=True)
         self.perform_update(serializer)
+        if instance.is_public and not was_public:
+            announce_trip(instance)
         # Push: a status change (confirmed / cancelled / …) reaches everyone.
         if "status" in request.data and instance.status != before_status:
             participants = [
@@ -286,6 +290,7 @@ class TrekViewSet(ModelViewSet):
     def perform_create(self, serializer):
         trek = serializer.save()
         logger.info("Trek id=%s created by user_id=%s", trek.pk, self.request.user.pk)
+        announce_trip(trek)
 
     def create(self, request, *args, **kwargs):
         """Create returns the *detail* payload (write serializer has no slug)."""
@@ -407,7 +412,7 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
 
     def get_queryset(self):
         queryset = TrekMember.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
-            "user", "user__profile"
+            "user", "user__profile", "trek"
         )
         if self.action == "list":
             # The crew list; hosts can ask for the history with ?include_left=true.
@@ -415,6 +420,14 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             if not (wants_left and is_host_view(self.request.user, self)):
                 queryset = queryset.exclude(role=TrekMember.Role.LEFT)
         return queryset
+
+    def list(self, request, *args, **kwargs):
+        page = self.paginate_queryset(self.filter_queryset(self.get_queryset()))
+        context = {
+            **self.get_serializer_context(),
+            "connections": states_for(request.user, [membership.user for membership in page]),
+        }
+        return self.get_paginated_response(TrekMemberSerializer(page, many=True, context=context).data)
 
     def destroy(self, request, *args, **kwargs):
         """DELETE — host removes a participant; creator/superuser may remove co-hosts too."""

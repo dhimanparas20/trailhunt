@@ -19,6 +19,15 @@ export class ApiError extends Error {
   }
 }
 
+/** The API's message for one form field, also when it sits under "profile". */
+export function fieldError(error: unknown, field: string): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const nested = error.errors.profile as Record<string, unknown> | undefined;
+  const detail = error.errors[field] ?? nested?.[field];
+  const first = Array.isArray(detail) ? detail[0] : detail;
+  return first ? String(first) : undefined;
+}
+
 export const tokens = {
   get access() {
     return localStorage.getItem(ACCESS_KEY);

@@ -5,9 +5,11 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Compass, FlagBanner, MagnifyingGlass, Mountains, Moon, Plus, SignIn, SunDim, UserCircle, Warning } from "@phosphor-icons/react";
+import { Compass, FlagBanner, MagnifyingGlass, Mountains, Moon, Plus, SignIn, SunDim, UserCircle, UsersThree, Warning } from "@phosphor-icons/react";
 
+import { getSummary } from "../api/connections";
 import { useAuth } from "../auth/AuthContext";
 import { MONEY_SAFETY_NOTICE } from "../lib/format";
 import { applyTheme } from "../lib/theme";
@@ -41,6 +43,46 @@ function ThemeToggle() {
   );
 }
 
+/** Badge counts for the connections hub; one shared query, polled gently. */
+export function useConnectionSummary() {
+  const { user } = useAuth();
+  const { data } = useQuery({
+    queryKey: ["connections", "summary"],
+    queryFn: getSummary,
+    enabled: Boolean(user),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+  return data;
+}
+
+/** One icon for requests, chats and activity, so phones spend a single slot. */
+function ConnectionsLink() {
+  const summary = useConnectionSummary();
+  const total = summary ? summary.requests + summary.unread_messages + summary.unread_activity : 0;
+  // Land where the news is.
+  const tab = !summary || summary.unread_messages ? "" : summary.requests ? "?tab=requests" : summary.unread_activity ? "?tab=activity" : "";
+  return (
+    <NavLink
+      to={`/connections${tab}`}
+      aria-label={total ? `Connections, ${total} new` : "Connections"}
+      title="Connections"
+      className={({ isActive }) =>
+        `press relative flex size-10 shrink-0 items-center justify-center rounded-full bg-glass-2 hover:text-ink ${
+          isActive ? "text-accent" : "text-ink-2"
+        }`
+      }
+    >
+      <UsersThree size={19} />
+      {total ? (
+        <span className="tabular absolute -top-1 -right-1 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-accent px-1 text-[10.5px] font-bold text-on-accent">
+          {total > 99 ? "99+" : total}
+        </span>
+      ) : null}
+    </NavLink>
+  );
+}
+
 const NAV_LINKS = [
   { to: "/treks", label: "Browse trips", icon: <MagnifyingGlass size={17} /> },
   { to: "/dashboard", label: "My trips", icon: <Compass size={17} /> },
@@ -60,7 +102,11 @@ export function TopNav({ dock = true }: { dock?: boolean }) {
           <span className="btn-primary flex size-10 items-center justify-center rounded-[0.9rem]">
             <Mountains size={21} weight="fill" />
           </span>
-          <span className="hidden font-display text-[17px] font-bold tracking-tight text-ink min-[360px]:block">
+          <span
+            className={`hidden font-display text-[17px] font-bold tracking-tight text-ink ${
+              dock ? "min-[360px]:block" : "min-[430px]:block"
+            }`}
+          >
             TrailHunt
           </span>
         </Link>
@@ -87,10 +133,13 @@ export function TopNav({ dock = true }: { dock?: boolean }) {
         ) : null}
 
         {/* Quick theme toggle for everyone; the full panel is in Profile > Appearance. */}
-        <ThemeToggle />
+        <span className={dock ? "contents" : "max-sm:hidden"}>
+          <ThemeToggle />
+        </span>
 
         {user ? (
           <>
+            <ConnectionsLink />
             <Link
               to="/profile"
               className={`press items-center gap-2 rounded-full bg-glass-2 p-1 lg:pr-3.5 ${dock ? "hidden md:flex" : "flex"}`}
@@ -186,6 +235,7 @@ export function Shell({
   className = "",
   bleed = false,
   dock = true,
+  focus = false,
 }: {
   children: React.ReactNode;
   className?: string;
@@ -193,7 +243,19 @@ export function Shell({
   bleed?: boolean;
   /** Off inside a trip, where the trip's own dock takes the slot. */
   dock?: boolean;
+  /** One full-height screen (a chat): no footer, no dock, no page scroll. */
+  focus?: boolean;
 }) {
+  if (focus) {
+    return (
+      <div className="focus-page flex h-[100dvh] flex-col">
+        <TopNav dock={false} />
+        <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {children}
+        </main>
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-[100dvh] flex-col">
       <TopNav dock={dock} />
@@ -213,6 +275,7 @@ export function Shell({
           <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2 font-semibold text-ink-2">
             <Link to="/treks" className="hover:text-accent">Browse trips</Link>
             <Link to="/dashboard" className="hover:text-accent">My trips</Link>
+            <Link to="/connections" className="hover:text-accent">Connections</Link>
             <Link to="/organize/new" className="hover:text-accent">Start a trip</Link>
           </nav>
         </div>

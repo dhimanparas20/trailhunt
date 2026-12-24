@@ -28,6 +28,10 @@
   --color-danger-strong: #f43f5e;
   --color-warn: #fcd34d;
   --color-info: #7cc4f5;
+  /* Gender marks: always shown with an icon and a word. */
+  --color-male: #7db7ff;
+  --color-female: #f9a3cf;
+  --color-other: #c3b1fd;
   /* Text/icon color on accent-colored surfaces (buttons, badges). */
   --color-on-accent: #1f0d04;
   --font-sans: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -44,6 +48,7 @@
     --neu-lo: rgb(3 6 8 / 0.62);
     --neu-hi: rgb(150 190 200 / 0.065);
     --neu-edge: rgb(255 255 255 / 0.07);
+    --glass-float: rgb(24 33 37 / 0.985);
     --surface-from: rgb(255 255 255 / 0.05);
     --surface-to: rgb(255 255 255 / 0.012);
     --well-bg: rgb(0 0 0 / 0.2);
@@ -93,11 +98,15 @@
     --color-danger-strong: #9f1239;
     --color-warn: #855400;
     --color-info: #1d62a0;
+    --color-male: #1d58a8;
+    --color-female: #a52c69;
+    --color-other: #6340b0;
     --color-on-accent: #ffffff;
 
     --neu-lo: rgb(120 142 156 / 0.4);
     --neu-hi: rgb(255 255 255 / 0.92);
     --neu-edge: rgb(255 255 255 / 0.85);
+    --glass-float: rgb(244 248 250 / 0.985);
     --surface-from: rgb(255 255 255 / 0.62);
     --surface-to: rgb(255 255 255 / 0.16);
     --well-bg: rgb(35 55 65 / 0.045);
@@ -182,6 +191,19 @@
   [role="button"],
   summary {
     cursor: pointer;
+  }
+
+  /* iOS gives date inputs their own minimum width and centers the text. */
+  input[type="date"] {
+    appearance: none;
+    -webkit-appearance: none;
+    min-width: 0;
+    min-height: 3.125rem;
+    text-align: left;
+  }
+
+  input[type="date"]::-webkit-date-and-time-value {
+    text-align: left;
   }
 
   /* Checkboxes are small wells that fill with the accent when set. */
@@ -338,8 +360,10 @@
   box-shadow: var(--shadow-in);
 }
 
+/* Floats over page text. Nearly solid on purpose: some phones skip the blur,
+   and a thinner tint then lets the text behind show through. */
 @utility glass {
-  background: var(--color-glass);
+  background: var(--glass-float);
   backdrop-filter: blur(20px) saturate(1.5);
   -webkit-backdrop-filter: blur(20px) saturate(1.5);
   box-shadow: var(--shadow-glass);
@@ -528,5 +552,18 @@
 @media (prefers-reduced-motion: reduce) {
   .th-scene-layer {
     transform: none !important;
+  }
+}
+
+/* Full-height screens (a chat) keep the corner for their own controls.
+   Unlayered on purpose: it has to beat the button's own display utility. */
+body:has(.focus-page) .feedback-fab {
+  display: none;
+}
+
+/* On phones the notification banner sits where the feedback button does. */
+@media (max-width: 47.99rem) {
+  body:has(.notification-prompt) .feedback-fab {
+    display: none;
   }
 }

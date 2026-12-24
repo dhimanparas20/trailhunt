@@ -23,6 +23,7 @@ plus per-trek QR join codes.
 | `checklists` | shared items with carry assignments, per-person packing items, tick completions |
 | `qa` | questions + threaded replies (host answers highlighted) |
 | `expenses` | equal/weights/exact splits, balances, fewest-transfer settlement, CSV export |
+| `connections` | people profiles, connection requests, blocks, private chat between connections |
 | `interactions` | polls (anonymous, auto-close), host↔member direct chat, emoji reactions |
 | `notifications` | web-push subscriptions + preferences + **durable `Notification` ledger** (PENDING/SENT/FAILED/SKIPPED); Huey delivers with retries and a sweep recovers stuck rows |
 

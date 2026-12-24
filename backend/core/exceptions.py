@@ -13,6 +13,7 @@ import logging
 
 from rest_framework import exceptions
 from rest_framework.views import exception_handler as drf_exception_handler
+from rest_framework_simplejwt.exceptions import InvalidToken
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,13 @@ def _message_from_detail(detail) -> str:
     if isinstance(detail, dict):
         parts = []
         for field, errors in detail.items():
+            if isinstance(errors, dict):
+                # Nested serializer (profile.*): name the inner field.
+                parts.append(_message_from_detail(errors))
+                continue
+            if field == "detail":
+                parts.append(str(errors))
+                continue
             first = errors[0] if isinstance(errors, (list, tuple)) and errors else errors
             parts.append(f"{field}: {first}")
         return "; ".join(parts) or "Invalid request."
@@ -40,7 +48,9 @@ def api_exception_handler(exc, context):
         logger.exception("Unhandled API exception on %s: %s", context.get("view"), exc)
         return None
 
-    if isinstance(exc, exceptions.NotAuthenticated):
+    if isinstance(exc, InvalidToken):
+        message = "Your session has expired. Please sign in again."
+    elif isinstance(exc, exceptions.NotAuthenticated):
         message = "Sign in required."
     elif isinstance(exc, exceptions.PermissionDenied):
         message = "You do not have permission to do that."

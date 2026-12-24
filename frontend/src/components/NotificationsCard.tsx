@@ -1,6 +1,6 @@
 /**
- * Browser push notification settings: per-event toggles grouped by role
- * (hosting vs joined), a master switch, and the subscribe/unsubscribe flow
+ * Browser push notification settings: per-event toggles grouped by topic
+ * (connections, hosting, joined), a master switch, and the subscribe/unsubscribe flow
  * handled locally via the service worker.
  */
 
@@ -15,23 +15,11 @@ import { useToast } from "../components/Toast";
 import { ApiError } from "../api/client";
 import { Button, GlassCard, SectionTitle } from "../components/ui";
 
-const HOST_LABELS: Record<string, string> = {
-  join_request: "Someone requests to join your trip",
-  new_member: "Someone joins via your link or code",
-  host_question: "New question on your trip",
-  chat_message: "New private chat message",
-  new_review: "You receive a new review",
-};
-
-const PARTICIPANT_LABELS: Record<string, string> = {
-  request_approved: "Your join request is approved",
-  announcement: "Host posts an announcement",
-  chat_message: "New private chat message",
-  reply_on_my_question: "Someone answers your question",
-  new_poll: "New poll on a trip you're in",
-  new_expense: "New expense logged on your trip",
-  trip_update: "A trip you're in changes status",
-};
+const GROUPS = [
+  { key: "connection", title: "Your connections" },
+  { key: "host", title: "When you're hosting" },
+  { key: "participant", title: "When you've joined a trip" },
+] as const;
 
 function ToggleRow({
   label,
@@ -116,8 +104,6 @@ export function NotificationsCard() {
   const data = settings.data;
   const master = data?.master ?? true;
   const events = data?.events ?? {};
-  const hostEvents = data?.groups.host ?? Object.keys(HOST_LABELS);
-  const participantEvents = data?.groups.participant ?? Object.keys(PARTICIPANT_LABELS);
   const subscribed = Boolean(state?.supported && state.permission === "granted" && state.subscribed);
 
   return (
@@ -195,33 +181,20 @@ export function NotificationsCard() {
       />
 
       <div className={`flex flex-col gap-5 ${master ? "" : "pointer-events-none opacity-40"}`}>
-        {/* Host-oriented events */}
-        <div className="flex flex-col gap-2">
-          <p className="text-[12.5px] font-semibold text-ink-2">When you're hosting</p>
-          {hostEvents.map((event) => (
-            <ToggleRow
-              key={event}
-              label={HOST_LABELS[event] ?? event}
-              enabled={events[event] ?? true}
-              busy={patch.isPending}
-              onToggle={() => patch.mutate({ [event]: !(events[event] ?? true) })}
-            />
-          ))}
-        </div>
-
-        {/* Participant-oriented events */}
-        <div className="flex flex-col gap-2">
-          <p className="text-[12.5px] font-semibold text-ink-2">When you've joined a trip</p>
-          {participantEvents.map((event) => (
-            <ToggleRow
-              key={event}
-              label={PARTICIPANT_LABELS[event] ?? event}
-              enabled={events[event] ?? true}
-              busy={patch.isPending}
-              onToggle={() => patch.mutate({ [event]: !(events[event] ?? true) })}
-            />
-          ))}
-        </div>
+        {GROUPS.map((group) => (
+          <div key={group.key} className="flex flex-col gap-2">
+            <p className="text-[12.5px] font-semibold text-ink-2">{group.title}</p>
+            {(data?.groups[group.key] ?? []).map((event) => (
+              <ToggleRow
+                key={event}
+                label={data?.labels[event] ?? event}
+                enabled={events[event] ?? true}
+                busy={patch.isPending}
+                onToggle={() => patch.mutate({ [event]: !(events[event] ?? true) })}
+              />
+            ))}
+          </div>
+        ))}
       </div>
     </GlassCard>
   );

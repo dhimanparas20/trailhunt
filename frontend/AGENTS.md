@@ -68,6 +68,12 @@ SEO/AEO/GEO: static head + JSON-LD (WebSite, Organization, FAQPage) in
   TrekPreview with OG image = trip cover, HostProfile, Login, Register).
   og-image.png is generated deterministically: node scripts/make-og.mjs.
 
+People: every name in a crew, chat or join request opens /people/:userId
+(PersonProfile). /connections?tab=friends|requests|activity (default: chats) is
+the hub behind the one icon in the top bar; its badge is `useConnectionSummary`
+in layout.tsx. /connections/chat/:userId uses `<Shell focus>`: full height, no
+footer, dock or feedback button. "Friends" is the tab, "connect" the verb.
+
 Reviews: host reviews on /host/:userId (participants of that host only — the BE
   returns can_review), trek reviews on /treks/:slug (my_role === "PARTICIPANT"
   from the member detail query). Same reply endpoint for both.
@@ -125,6 +131,16 @@ Google button when empty), `VITE_PUBLIC_BASE_URL` (vite `base` for CDN-hosted
 builds). `import.meta.env` only — never `process.env` in FE code.
 
 ## Component cheatsheet
+
+- `components/people.tsx`: `GenderTag`, `PersonAvatar` (gender ring, crown for
+  hosts), `ConnectButton` (the only connect control: Connect, Requested,
+  Accept/Decline, Message; it asks for a missing birth date itself), `Dialog`.
+  After any connection change call `useRefreshConnections()`.
+- `components/EmojiPicker.tsx`: the chat emoji panel, a curated list with no dependency.
+- `glass` (dock, top bar, banner, toasts) is ~98% solid via `--glass-float`: some
+  phones skip `backdrop-filter`, so never rely on blur alone to hide text behind.
+- `components/SocialLinks.tsx`: `LINK_META` + `SocialLinks`, the one place that
+  turns a stored handle or link into an href.
 
 - `TrekCard.tsx` holds `TrekCard` (landing, browse, host profile) and
   `TrekCover` (photo or drawn ridgeline placeholder). `HeroScene.tsx` is the

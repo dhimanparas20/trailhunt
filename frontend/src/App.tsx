@@ -18,6 +18,9 @@ import { JoinLanding } from "./pages/JoinLanding";
 import { Dashboard } from "./pages/Dashboard";
 import { Profile } from "./pages/Profile";
 import { HostProfile } from "./pages/HostProfile";
+import { PersonProfile } from "./pages/PersonProfile";
+import { Connections } from "./pages/Connections";
+import { ConnectionChat } from "./pages/ConnectionChat";
 import { NotFound } from "./pages/NotFound";
 
 import { TrekWorkspace, TrekOverview } from "./pages/workspace/TrekWorkspace";
@@ -44,7 +47,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
     );
   }
   if (!user) {
-    return <Navigate to="/login" state={{ next: location.pathname }} replace />;
+    return <Navigate to="/login" state={{ next: location.pathname + location.search }} replace />;
   }
   return <>{children}</>;
 }
@@ -63,6 +66,9 @@ export function App() {
       <Route path="/dashboard" element={<RequireAuth><Shell><Dashboard /></Shell></RequireAuth>} />
       <Route path="/requests" element={<Navigate to="/dashboard?view=requests" replace />} />
       <Route path="/profile" element={<RequireAuth><Shell><Profile /></Shell></RequireAuth>} />
+      <Route path="/people/:userId" element={<RequireAuth><Shell><PersonProfile /></Shell></RequireAuth>} />
+      <Route path="/connections" element={<RequireAuth><Shell><Connections /></Shell></RequireAuth>} />
+      <Route path="/connections/chat/:userId" element={<RequireAuth><Shell focus><ConnectionChat /></Shell></RequireAuth>} />
       <Route path="/organize" element={<RequireAuth><Shell><OrganizeList /></Shell></RequireAuth>} />
       <Route path="/organize/new" element={<RequireAuth><Shell><TrekForm /></Shell></RequireAuth>} />
       <Route path="/organize/:slug/edit" element={<RequireAuth><Shell><TrekForm /></Shell></RequireAuth>} />

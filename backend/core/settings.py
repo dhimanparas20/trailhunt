@@ -97,6 +97,7 @@ INSTALLED_APPS = [
     "qa",
     "expenses",
     "interactions",
+    "connections",
     "notifications",
 ]
 
@@ -203,6 +204,8 @@ REST_FRAMEWORK = {
         "auth": "30/min",
         "write": "30/min",
         "join": "10/hour",
+        "connect": "30/hour",
+        "chat": "60/min",
         "upload": "20/min",
     },
     "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
@@ -218,6 +221,9 @@ SIMPLE_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
+    # Clocks drift (WSL jumps back ~20 s): without this, a token issued just
+    # before a jump is "from the future" and a fresh login is refused.
+    "LEEWAY": timedelta(seconds=60),
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 

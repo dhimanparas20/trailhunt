@@ -59,11 +59,11 @@ export function NotificationPrompt() {
   if (!checked || !show) return null;
 
   return (
-    <div className="rise glass fixed inset-x-3 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+5.25rem)] z-40 mx-auto flex max-w-2xl items-center gap-3 rounded-2xl border border-accent/30 px-4 py-3 shadow-lg md:bottom-6 md:right-6 md:left-auto md:max-w-md">
+    <div className="notification-prompt rise glass fixed inset-x-3 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+5.25rem)] z-40 mx-auto flex max-w-2xl items-center gap-3 rounded-2xl border border-accent/30 px-4 py-3 shadow-lg md:bottom-6 md:right-6 md:left-auto md:max-w-md">
       <BellSimpleRinging size={22} className="shrink-0 text-accent" weight="fill" />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-ink">Never miss a crew update</p>
-        <p className="text-xs text-muted">Chats, approvals, polls — right on your device.</p>
+        <p className="text-xs text-muted max-sm:hidden">Chats, approvals, polls — right on your device.</p>
       </div>
       <Button
         variant="primary"

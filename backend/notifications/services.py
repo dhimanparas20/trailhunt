@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 class EventSpec:
     key: str
     label: str
-    role: str  # "host" | "participant" — which settings group shows the toggle
+    role: str  # "host" | "participant" | "both" | "connection" — which settings group shows the toggle
 
 
 # Fixed event vocabulary — the FE settings UI reads this order/grouping.
@@ -50,6 +50,11 @@ EVENTS: dict[str, EventSpec] = {
         EventSpec("expense_settled", "Someone settled an expense with you", "participant"),
         EventSpec("new_link", "Host adds a shared link", "participant"),
         EventSpec("itinerary_updated", "The itinerary changed", "participant"),
+        EventSpec("connection_request", "Someone wants to connect with you", "connection"),
+        EventSpec("connection_accepted", "Your connection request is accepted", "connection"),
+        EventSpec("connection_rejected", "Your connection request is declined", "connection"),
+        EventSpec("connection_message", "New message from a connection", "connection"),
+        EventSpec("connection_new_trip", "A connection posts a new trip", "connection"),
     ]
 }
 
@@ -80,6 +85,9 @@ PARTICIPANT_EVENTS = [
     "new_link",
     "itinerary_updated",
 ]
+CONNECTION_EVENTS = [spec.key for spec in EVENTS.values() if spec.role == "connection"]
+# Chats have their own unread badges, so the Activity list leaves them out.
+_CHAT_EVENTS = ("chat_message", "connection_message")
 
 
 def vapid_keys() -> dict[str, str] | None:
@@ -142,6 +150,19 @@ def preferences_for(user) -> dict[str, bool]:
     result = {event: stored.get(event, True) for event in EVENTS}
     result[MASTER] = stored.get(MASTER, True)
     return result
+
+
+def activity_for(user):
+    """The user's in-app Activity: every notification except chats and muted events."""
+    muted = NotificationPreference.objects.filter(user=user, enabled=False).exclude(event=MASTER)
+    return Notification.objects.filter(user=user).exclude(event__in=_CHAT_EVENTS).exclude(
+        event__in=muted.values("event")
+    )
+
+
+def unread_activity(user) -> int:
+    """Connection requests are left out: they have their own badge."""
+    return activity_for(user).filter(read_at__isnull=True).exclude(event="connection_request").count()
 
 
 def _enabled_for(user_id: int, event: str) -> bool:

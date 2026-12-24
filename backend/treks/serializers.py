@@ -437,15 +437,39 @@ class TrekMemberSerializer(serializers.ModelSerializer):
     user_id = serializers.IntegerField(source="user.pk", read_only=True)
     display_name = serializers.CharField(source="user.display_name", read_only=True)
     bio = serializers.CharField(source="user.profile.bio", read_only=True)
+    gender = serializers.CharField(source="user.profile.gender", read_only=True)
+    city = serializers.CharField(source="user.profile.city", read_only=True)
+    state = serializers.CharField(source="user.profile.state", read_only=True)
     avatar_url = serializers.SerializerMethodField()
+    is_creator = serializers.SerializerMethodField()
+    # Between the viewer and this person; only the crew list fills it in.
+    connection = serializers.SerializerMethodField()
 
     class Meta:
         model = TrekMember
-        fields = ("user_id", "display_name", "bio", "avatar_url", "role", "joined_at")
+        fields = (
+            "user_id",
+            "display_name",
+            "bio",
+            "gender",
+            "city",
+            "state",
+            "avatar_url",
+            "role",
+            "is_creator",
+            "joined_at",
+            "connection",
+        )
         read_only_fields = fields
 
     def get_avatar_url(self, obj) -> str | None:
         return getattr(obj.user.profile, "avatar_url", None)
+
+    def get_is_creator(self, obj) -> bool:
+        return obj.trek.created_by_id == obj.user_id
+
+    def get_connection(self, obj) -> dict | None:
+        return self.context.get("connections", {}).get(obj.user_id)
 
 
 class JoinRequestSerializer(serializers.ModelSerializer):

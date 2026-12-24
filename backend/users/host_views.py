@@ -9,6 +9,8 @@
 """
 
 import logging
+import re
+from urllib.parse import urlsplit
 
 from django.db import transaction
 from django.db.models import Avg, Count, Q
@@ -35,6 +37,36 @@ MAX_REVIEW_IMAGES = 3
 MAX_IMAGE_MB = 5
 MAX_COMMENT_LENGTH = 5000
 _SCRIPT_SCHEMES = ("javascript:", "data:", "vbscript:")
+# Social kinds take a handle or a link on that site: a "LinkedIn" button must
+# never lead somewhere else.
+_SOCIAL_HOSTS = {
+    ProfileLink.Kind.INSTAGRAM: ("instagram.com",),
+    ProfileLink.Kind.YOUTUBE: ("youtube.com", "youtu.be"),
+    ProfileLink.Kind.FACEBOOK: ("facebook.com", "fb.com", "fb.me"),
+    ProfileLink.Kind.LINKEDIN: ("linkedin.com",),
+    ProfileLink.Kind.TIKTOK: ("tiktok.com",),
+    ProfileLink.Kind.X: ("x.com", "twitter.com"),
+}
+_HANDLE = re.compile(r"@?[\w.\-]{1,100}")
+
+
+def clean_social(kind: str, value: str) -> str:
+    """A handle, or an https link on one of the kind's own hosts."""
+    hosts = _SOCIAL_HOSTS[kind]
+    label = ProfileLink.Kind(kind).label
+    bare = re.sub(r"^https?://", "", value, flags=re.IGNORECASE)
+    if "/" not in bare and bare == value:
+        if _HANDLE.fullmatch(value):
+            return value
+        raise serializers.ValidationError(f"Enter your {label} username or a {hosts[0]} link.")
+    try:
+        host = (urlsplit(f"https://{bare}").hostname or "").lower()
+    except ValueError:
+        host = ""
+    # Browsers read "evil.com\\.site.com" as evil.com: plain host names only.
+    if not re.fullmatch(r"[\w.\-]+(:443)?", bare.split("/")[0].split("?")[0]) or not any(host == allowed or host.endswith(f".{allowed}") for allowed in hosts):
+        raise serializers.ValidationError(f"That isn't a {hosts[0]} link.")
+    return f"https://{bare}"
 
 
 def _review_input(request) -> tuple[dict, list]:
@@ -110,6 +142,14 @@ class HostLinkSerializer(serializers.ModelSerializer):
         if value not in ProfileLink.Kind.values:
             raise serializers.ValidationError("Unknown link kind.")
         return value
+
+    def validate(self, attrs: dict) -> dict:
+        if attrs.get("kind") in _SOCIAL_HOSTS and attrs.get("value"):
+            try:
+                attrs["value"] = clean_social(attrs["kind"], attrs["value"])
+            except serializers.ValidationError as exc:
+                raise serializers.ValidationError({"value": exc.detail}) from None
+        return attrs
 
     def to_representation(self, instance: ProfileLink) -> dict:
         # value is encrypted at rest; expose it only through the public
@@ -220,6 +260,38 @@ class MyHostLinksView(ListCreateAPIView):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+
+@api_view(["PUT"])
+def my_socials(request):
+    """PUT /api/v1/users/me/socials/ {INSTAGRAM: "handle or link", ...}.
+
+    One entry per site: updates the first link of that kind, creates it, or
+    removes it when blank. Kinds left out stay untouched.
+    """
+    cleaned, errors = {}, {}
+    for kind, raw in request.data.items():
+        if kind not in _SOCIAL_HOSTS:
+            raise serializers.ValidationError({kind: "Unknown social site."})
+        try:
+            value = parse_text(raw, kind, 300)
+            cleaned[kind] = clean_social(kind, value) if value else ""
+        except serializers.ValidationError as exc:
+            errors[kind] = exc.detail[kind] if isinstance(exc.detail, dict) else exc.detail
+    if errors:
+        raise serializers.ValidationError(errors)
+    with transaction.atomic():
+        for kind, value in cleaned.items():
+            link = request.user.public_links.filter(kind=kind).order_by("created_at", "pk").first()
+            if not value:
+                if link:
+                    link.delete()
+            elif link is None:
+                ProfileLink.objects.create(user=request.user, kind=kind, value=value)
+            elif link.value != value:
+                link.value = value
+                link.save(update_fields=["value"])
+    return Response({"items": [HostLinkSerializer(link).data for link in request.user.public_links.all()]})
 
 
 @api_view(["DELETE"])

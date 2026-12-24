@@ -1,13 +1,16 @@
 """Users tests: register, encryption at rest, auth, me, password, Google."""
 
+from datetime import date, timedelta
 from unittest import mock
 
 from django.db import connection
+from django.utils import timezone
+from rest_framework_simplejwt.tokens import AccessToken
 
 from core.crypto import lookup_hash
 from core.test_helpers import DEFAULT_PASSWORD, APITestBase, make_user
 
-from .models import User
+from .models import User, years_between
 
 
 def raw_column(table: str, column: str, pk: int) -> str:
@@ -26,6 +29,7 @@ class RegisterTests(APITestBase):
             "password_confirm": DEFAULT_PASSWORD,
             "first_name": "New",
             "display_name": "Newbie",
+            "date_of_birth": "1995-05-20",
         }
         response = self.client.post("/api/v1/auth/register/", payload)
         self.assertEqual(response.status_code, 201)
@@ -48,6 +52,7 @@ class RegisterTests(APITestBase):
             "password_confirm": DEFAULT_PASSWORD,
             "display_name": "G",
             "gender": "FEMALE",
+            "date_of_birth": "1995-05-20",
         }
         response = self.client.post("/api/v1/auth/register/", payload)
         self.assertEqual(response.status_code, 201)
@@ -57,6 +62,7 @@ class RegisterTests(APITestBase):
         # Still optional — blank/omitted stays UNSET.
         payload2 = {
             "email": "ungendered@example.com",
+            "date_of_birth": "1995-05-20",
             "password": DEFAULT_PASSWORD,
             "password_confirm": DEFAULT_PASSWORD,
         }
@@ -80,11 +86,21 @@ class RegisterTests(APITestBase):
     def test_register_duplicate_email_rejected(self):
         self.client.post(
             "/api/v1/auth/register/",
-            {"email": "dup@example.com", "password": DEFAULT_PASSWORD, "password_confirm": DEFAULT_PASSWORD},
+            {
+                "email": "dup@example.com",
+                "date_of_birth": "1995-05-20",
+                "password": DEFAULT_PASSWORD,
+                "password_confirm": DEFAULT_PASSWORD,
+            },
         )
         response = self.client.post(
             "/api/v1/auth/register/",
-            {"email": "DUP@example.com", "password": DEFAULT_PASSWORD, "password_confirm": DEFAULT_PASSWORD},
+            {
+                "email": "DUP@example.com",
+                "date_of_birth": "1995-05-20",
+                "password": DEFAULT_PASSWORD,
+                "password_confirm": DEFAULT_PASSWORD,
+            },
         )
         self.assertEqual(response.status_code, 400)
 
@@ -339,7 +355,8 @@ class SessionSecurityTests(APITestBase):
 
     def test_long_names_fit_the_display_name_column(self):
         response = self.client.post("/api/v1/auth/register/", {
-            "email": "long@example.com", "password": DEFAULT_PASSWORD, "password_confirm": DEFAULT_PASSWORD,
+            "email": "long@example.com", "date_of_birth": "1995-05-20",
+            "password": DEFAULT_PASSWORD, "password_confirm": DEFAULT_PASSWORD,
             "first_name": "a" * 150, "last_name": "b" * 150,
         })
         self.assertEqual(response.status_code, 201)
@@ -369,3 +386,112 @@ class UserAdminTests(APITestBase):
         self.assertIn("email", headers)
         self.assertNotIn("password", headers)
         self.assertNotIn("email_hash", headers)
+
+
+class AgeTests(APITestBase):
+    def _set(self, value):
+        return self.client.patch("/api/v1/users/me/", {"profile": {"date_of_birth": value}}, format="json")
+
+    def _years_ago(self, years):
+        today = timezone.localdate()
+        return today.replace(year=today.year - years, day=min(today.day, 28))
+
+    def test_register_needs_a_date_of_birth(self):
+        payload = {"email": "a@example.com", "password": DEFAULT_PASSWORD, "password_confirm": DEFAULT_PASSWORD}
+        response = self.client.post("/api/v1/auth/register/", payload)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("date_of_birth", response.json()["errors"])
+        response = self.client.post(
+            "/api/v1/auth/register/", {**payload, "date_of_birth": self._years_ago(30).isoformat()}
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["profile"]["age"], 30)
+
+    def test_google_users_add_it_later_and_can_clear_it(self):
+        self.authenticate(self.host)
+        self.assertIsNone(self.client.get("/api/v1/users/me/").json()["profile"]["age"])
+        response = self._set(self._years_ago(25).isoformat())
+        self.assertEqual(response.json()["profile"]["age"], 25)
+        stored = raw_column("users_userprofile", "date_of_birth", self.host.profile.pk)
+        self.assertNotIn(str(self._years_ago(25)), stored)
+        self.assertIsNone(self._set(None).json()["profile"]["age"])
+
+    def test_multipart_save_from_the_profile_form(self):
+        self.authenticate(self.host)
+        born = self._years_ago(25).isoformat()
+        data = {"profile.date_of_birth": born, "profile.show_age": "false"}
+        profile = self.client.patch("/api/v1/users/me/", data, format="multipart").json()["profile"]
+        self.assertEqual((profile["date_of_birth"], profile["show_age"]), (born, False))
+        cleared = self.client.patch("/api/v1/users/me/", {"profile.date_of_birth": ""}, format="multipart")
+        self.assertEqual(cleared.status_code, 200, cleared.content)
+        self.assertIsNone(cleared.json()["profile"]["date_of_birth"])
+
+    def test_impossible_and_underage_dates_rejected(self):
+        self.authenticate(self.host)
+        for value in ("2999-01-01", "1850-01-01", self._years_ago(10).isoformat(), "nonsense"):
+            with self.subTest(value):
+                response = self._set(value)
+                self.assertEqual(response.status_code, 400)
+                self.assertNotIn("ErrorDetail", response.json()["message"])
+
+    def test_birthday_boundary(self):
+        self.assertEqual(years_between(date(2000, 6, 15), date(2020, 6, 14)), 19)
+        self.assertEqual(years_between(date(2000, 6, 15), date(2020, 6, 15)), 20)
+        self.assertEqual(years_between(date(2000, 2, 29), date(2021, 2, 28)), 20)
+
+
+class SocialLinksTests(APITestBase):
+    URL = "/api/v1/users/me/socials/"
+
+    def setUp(self):
+        self.authenticate(self.host)
+
+    def _values(self):
+        return {link.kind: link.value for link in self.host.public_links.all()}
+
+    def test_put_creates_updates_and_removes(self):
+        response = self.client.put(self.URL, {"LINKEDIN": "https://www.linkedin.com/in/me", "TIKTOK": "@me"})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self._values(), {"LINKEDIN": "https://www.linkedin.com/in/me", "TIKTOK": "@me"})
+        self.client.put(self.URL, {"LINKEDIN": "", "TIKTOK": "tiktok.com/@you"})
+        self.assertEqual(self._values(), {"TIKTOK": "https://tiktok.com/@you"})
+
+    def test_links_must_stay_on_their_site(self):
+        for value in (
+            "https://evil.com/in/me",
+            "https://linkedin.com.evil.com/x",
+            "https://linkedin.com@evil.com/x",
+            "https://evil.com\\.linkedin.com/x",
+            "https://evil.com?.linkedin.com/",
+            "javascript:alert(1)",
+            "two words",
+        ):
+            with self.subTest(value):
+                response = self.client.put(self.URL, {"LINKEDIN": value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("LINKEDIN", response.json()["errors"])
+                single = self.client.post("/api/v1/users/me/links/", {"kind": "LINKEDIN", "value": value})
+                self.assertEqual(single.status_code, 400)
+        self.assertEqual(self._values(), {})
+
+    def test_unknown_site_rejected(self):
+        self.assertEqual(self.client.put(self.URL, {"PHONE": "123"}).status_code, 400)
+
+
+class ClockDriftTests(APITestBase):
+    """The server clock may step back between issuing a token and using it."""
+
+    def _me(self, issued_ahead_seconds):
+        token = AccessToken.for_user(self.host)
+        token["iat"] = int((timezone.now() + timedelta(seconds=issued_ahead_seconds)).timestamp())
+        return self.client.get("/api/v1/users/me/", headers={"Authorization": f"Bearer {token}"})
+
+    def test_small_jumps_keep_a_fresh_login_working(self):
+        self.assertEqual(self._me(25).status_code, 200)
+
+    def test_bad_tokens_get_a_readable_message(self):
+        response = self._me(600)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["message"], "Your session has expired. Please sign in again.")
+        wrong = self.client.post("/api/token/", {"email": "host@example.com", "password": "nope"})
+        self.assertFalse(wrong.json()["message"].startswith("detail"))

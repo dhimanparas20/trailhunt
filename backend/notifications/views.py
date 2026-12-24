@@ -4,18 +4,22 @@ All routes under /api/v1/notifications/. Anonymous access only for the
 public key; everything else is JWT + lightly throttled.
 """
 
+from django.utils import timezone
 from rest_framework import exceptions, permissions, serializers, status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.response import Response
 
+from core.pagination import StandardPagination
 from core.params import parse_bool
 from core.throttling import SCOPED_THROTTLES
 
 from .models import MASTER, NotificationPreference, PushSubscription
 from .services import (
+    CONNECTION_EVENTS,
     EVENTS,
     HOST_EVENTS,
     PARTICIPANT_EVENTS,
+    activity_for,
     ensure_vapid_keys,
     is_public_push_endpoint,
     preferences_for,
@@ -32,6 +36,31 @@ def public_key_view(request):
         ensure_vapid_keys()
     keys = vapid_keys() or {}
     return Response({"public_key": keys.get("public", "")})
+
+
+@api_view(["GET", "POST"])
+def activity_view(request):
+    """GET  /notifications/ → my in-app activity, newest first.
+    POST /notifications/ → mark everything as read."""
+    rows = activity_for(request.user)
+    if request.method == "POST":
+        return Response({"read": rows.filter(read_at__isnull=True).update(read_at=timezone.now())})
+    paginator = StandardPagination()
+    page = paginator.paginate_queryset(rows.order_by("-created_at", "-pk"), request)
+    return paginator.get_paginated_response(
+        [
+            {
+                "id": row.pk,
+                "event": row.event,
+                "title": row.title,
+                "body": row.body,
+                "url": row.url,
+                "read": row.read_at is not None,
+                "created_at": row.created_at,
+            }
+            for row in page
+        ]
+    )
 
 
 @api_view(["GET", "PATCH"])
@@ -56,7 +85,12 @@ def settings_view(request):
         {
             "master": preferences_for(user)[MASTER],
             "events": preferences_for(user),
-            "groups": {"host": HOST_EVENTS, "participant": PARTICIPANT_EVENTS},
+            "groups": {
+                "connection": CONNECTION_EVENTS,
+                "host": HOST_EVENTS,
+                "participant": PARTICIPANT_EVENTS,
+            },
+            "labels": {spec.key: spec.label for spec in EVENTS.values()},
         }
     )
 

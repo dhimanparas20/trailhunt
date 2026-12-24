@@ -401,7 +401,9 @@ export function ManageTrek() {
                     <Avatar name={request.display_name} url={request.avatar_url} size={42} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-semibold text-ink">{request.display_name}</p>
+                        <Link to={`/people/${request.user_id}`} className="font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:text-accent">
+                          {request.display_name}
+                        </Link>
                         <Badge tone={request.status === "WAITLISTED" ? "warn" : "accent"}>
                           {request.status === "WAITLISTED" ? "Waitlisted" : "Pending"}
                         </Badge>

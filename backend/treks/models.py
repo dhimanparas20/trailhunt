@@ -121,6 +121,8 @@ class Trek(models.Model):
     # Host analytics (fire-and-forget counters).
     view_count = models.PositiveIntegerField(default=0, db_index=True)
     share_count = models.PositiveIntegerField(default=0)
+    # Set when the creator's connections heard about it (once per trip).
+    announced_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -138,6 +140,11 @@ class Trek(models.Model):
             raise ValidationError("End date cannot be before the start date.")
         if self.max_participants is not None and self.max_participants < 1:
             raise ValidationError("Max participants must be at least 1.")
+
+    @property
+    def is_public(self) -> bool:
+        """Anyone can find it on the browse page."""
+        return self.is_listed and self.status not in (self.Status.DRAFT, self.Status.CANCELLED)
 
     @property
     def is_open_for_joining(self) -> bool:
