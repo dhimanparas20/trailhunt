@@ -145,6 +145,18 @@ class LoginGuardTests(FakeStoreCase):
         self.assertEqual(self.client.post("/admin/login/", body, format="multipart").status_code, 302)
         self.assertEqual(self.client.get("/admin/login/").status_code, 302)
 
+    def test_admin_can_vouch_for_an_email(self):
+        boss = make_user("boss@example.com", is_staff=True, is_superuser=True)
+        guest = make_user("guest@example.com")
+        self.client.force_login(boss)
+        body = {"action": "mark_email_verified", "_selected_action": [guest.pk], "index": 0}
+        response = self.client.post("/admin/users/user/", body, format="multipart", follow=True)
+        self.assertContains(response, "1 email(s) marked as verified.")
+        guest.refresh_from_db()
+        boss.refresh_from_db()
+        self.assertTrue(guest.email_verified)
+        self.assertFalse(boss.email_verified)
+
 
 class ImageTests(FakeStoreCase):
     def set_cover(self, data, name="IMG at home.jpg"):

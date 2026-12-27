@@ -1,5 +1,6 @@
 """Core tests: ping, pagination envelope, Redis throttling."""
 
+import threading
 from unittest import mock
 
 import requests
@@ -220,6 +221,7 @@ class UptimeTests(APITestBase):
     def setUp(self):
         self.redis = FakeRedis()
         self.enterContext(mock.patch("core.uptime.get_redis", return_value=self.redis))
+        self.enterContext(mock.patch("core.uptime.MEDIA_PAUSE_S", 0))
 
     def _get(self):
         response = self.client.get("/api/v1/uptime/")
@@ -257,6 +259,37 @@ class UptimeTests(APITestBase):
         data, _ = self._get()
         self.assertTrue(data["ok"])
         self.assertEqual([(row["part"], row["to"]) for row in data["problems"]], [("worker", "up"), ("worker", "down")])
+
+    def test_one_stuck_media_request_is_not_an_outage(self):
+        """The next try must not wait behind a request that hangs."""
+        type(self.trek).objects.filter(pk=self.trek.pk).update(cover_image="covers/x.jpg")
+        stuck = threading.Event()
+        self.addCleanup(stuck.set)
+        calls = []
+
+        def ask(name):
+            calls.append(name)
+            if len(calls) == 1:
+                stuck.wait(10)
+
+        with (
+            mock.patch("core.uptime._ask_media", side_effect=ask),
+            mock.patch("core.uptime.MEDIA_LIMIT_S", 0.2),
+            mock.patch("core.uptime.MEDIA_PAUSE_S", 0),
+        ):
+            self.assertEqual(self._get()[1]["media"], "up")
+        self.assertEqual(len(calls), 2)
+
+    def test_media_failure_logs_why_but_not_where(self):
+        type(self.trek).objects.filter(pk=self.trek.pk).update(cover_image="covers/x.jpg")
+        with (
+            mock.patch("core.uptime._ask_media", side_effect=OSError("secret-host refused")),
+            mock.patch("core.uptime.MEDIA_PAUSE_S", 0),
+            self.assertLogs("core.uptime", "WARNING") as logs,
+        ):
+            self.assertEqual(self._get()[1]["media"], "down")
+        self.assertIn("OSError, OSError, OSError", logs.output[0])
+        self.assertNotIn("secret-host", logs.output[0])
 
     def test_media_that_does_not_answer_is_down(self):
         type(self.trek).objects.filter(pk=self.trek.pk).update(cover_image="covers/x.jpg")

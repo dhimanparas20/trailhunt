@@ -11,8 +11,10 @@
 
 import json
 import logging
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as TookTooLong
 from datetime import timedelta
 
 import requests
@@ -43,6 +45,8 @@ MAX_LOG = 100
 # The worker beats every five minutes; two missed beats mean it is down.
 WORKER_LATE_S = 12 * 60
 MEDIA_LIMIT_S = 5
+MEDIA_TRIES = 3
+MEDIA_PAUSE_S = 1
 GITHUB_FRESH_S = 60
 
 _CHECKS, _LOG, _RELEASES = "uptime:checks", "uptime:log", "uptime:releases"
@@ -87,18 +91,35 @@ def _media_state() -> str:
         return "skipped"
     if not name:
         return "skipped"
-    pool = ThreadPoolExecutor(max_workers=1)
-    try:
-        for _ in range(2):  # one slow answer is not an outage
-            try:
-                pool.submit(_ask_media, name).result(timeout=MEDIA_LIMIT_S)
-                return "up"
-            except Exception:  # noqa: BLE001 — refused, unreachable or too slow
-                continue
-        logger.warning("Uptime: media storage did not answer")
-        return "down"
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+    reasons = []
+    for attempt in range(MEDIA_TRIES):  # one slow or lost answer is not an outage
+        if attempt:
+            time.sleep(MEDIA_PAUSE_S)
+        try:
+            _in_own_thread(_ask_media, name).result(timeout=MEDIA_LIMIT_S)
+            return "up"
+        except TookTooLong:
+            reasons.append("too slow")
+        except Exception as error:  # noqa: BLE001 — refused or unreachable
+            status = getattr(getattr(error, "response", None), "status_code", None)
+            reasons.append(f"{type(error).__name__} {status}" if status else type(error).__name__)
+    logger.warning("Uptime: media storage did not answer (%s)", ", ".join(reasons))
+    return "down"
+
+
+def _in_own_thread(call, *args) -> Future:
+    """Every try gets its own thread: a request can hang longer than its timeout
+    (name lookup, several addresses) and must not hold up the next try."""
+    future: Future = Future()
+
+    def run() -> None:
+        try:
+            future.set_result(call(*args))
+        except Exception as error:  # noqa: BLE001 — handed to the caller
+            future.set_exception(error)
+
+    threading.Thread(target=run, daemon=True).start()
+    return future
 
 
 def _ask_media(name: str) -> None:

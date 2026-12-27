@@ -48,12 +48,29 @@ class UserAdmin(DjangoUserAdmin, ExportActionMixin):
     add_fieldsets = (
         (None, {"classes": ("wide",), "fields": ("email", "password1", "password2")}),
     )
-    list_display = ("id", "email_display", "display_name_display", "is_staff", "is_active", "date_joined")
+    list_display = ("id", "email_display", "display_name_display", "email_ok", "is_staff", "is_active", "date_joined")
     list_filter = ("is_staff", "is_superuser", "is_active")
     search_fields = ("first_name", "last_name", "profile__display_name")
     ordering = ("-date_joined",)
     inlines = (ProfileInline,)
     filter_horizontal = ("groups", "user_permissions")
+
+    actions = ("mark_email_verified",)
+
+    @admin.display(description="Email verified", boolean=True)
+    def email_ok(self, obj: User) -> bool:
+        return obj.email_verified
+
+    @admin.action(description="Mark email as verified", permissions=["change"])
+    def mark_email_verified(self, request, queryset):
+        """For addresses an admin vouches for. Sends no mail."""
+        # Imported here: it loads the job queue, which needs the apps to be ready.
+        from .email_services import mark_verified
+
+        done = [user for user in queryset if mark_verified(user)]
+        for user in done:
+            self.log_change(request, user, "Marked the email as verified.")
+        self.message_user(request, f"{len(done)} email(s) marked as verified.")
 
     @admin.display(description="Email (decrypted)")
     def email_display(self, obj: User) -> str:
