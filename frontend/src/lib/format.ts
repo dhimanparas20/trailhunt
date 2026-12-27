@@ -32,10 +32,13 @@ export function formatMoney(amount?: string | number | null, _currency?: string)
   try {
     const value = typeof amount === "string" ? Number.parseFloat(amount) : amount;
     // India-first: always the rupee, regardless of any stored currency code.
+    // Paise only when there are some, so small balances never read as ₹0.
+    const digits = Math.round(Math.abs(value) * 100) % 100 === 0 ? 0 : 2;
     return new Intl.NumberFormat("en-IN", {
       style: "currency",
       currency: "INR",
-      maximumFractionDigits: 0,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
     }).format(value);
   } catch {
     return String(amount);

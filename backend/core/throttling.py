@@ -151,11 +151,12 @@ class RedisScopedRateThrottle(RedisThrottle):
     """Per-view budget via ``throttle_scope`` (e.g. register/join/upload/write).
 
     Scopes budget writes only: reads on the same view keep the default rates,
-    so listing join requests never spends the 10/h join budget.
+    so listing join requests never spends the 10/h join budget. A view whose
+    reads need the budget too sets ``throttle_safe_methods = True``.
     """
 
     def allow_request(self, request, view) -> bool:
-        if request.method in SAFE_METHODS:
+        if request.method in SAFE_METHODS and not getattr(view, "throttle_safe_methods", False):
             return True
         return super().allow_request(request, view)
 

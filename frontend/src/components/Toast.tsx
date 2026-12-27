@@ -3,7 +3,7 @@
  * (THEME.md 8.9: toasts instead of alert(); max a handful on screen.)
  */
 
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CheckCircle,
   Info,
@@ -60,11 +60,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [dismiss],
   );
 
-  const state: ToastState = {
-    push,
-    success: (message) => push("success", message),
-    error: (message) => push("error", message),
-  };
+  // Stable, so showing a toast does not re-run effects that depend on it.
+  const state = useMemo<ToastState>(
+    () => ({
+      push,
+      success: (message) => push("success", message),
+      error: (message) => push("error", message),
+    }),
+    [push],
+  );
 
   return (
     <ToastContext.Provider value={state}>

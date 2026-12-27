@@ -34,6 +34,29 @@ interface GoogleAccounts {
   };
 }
 
+let loading: Promise<GoogleAccounts> | null = null;
+
+/** Google's script, loaded once however often the sign-in pages open. */
+function loadGoogle(): Promise<GoogleAccounts> {
+  loading ??= new Promise<GoogleAccounts>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = () => {
+      const google = (window as { google?: GoogleAccounts }).google;
+      if (google) resolve(google);
+      else reject(new Error("Google sign-in did not load"));
+    };
+    script.onerror = () => {
+      script.remove();
+      loading = null; // The next visit tries again.
+      reject(new Error("Google sign-in did not load"));
+    };
+    document.head.appendChild(script);
+  });
+  return loading;
+}
+
 export function GoogleButton({ next = "/dashboard" }: { next?: string }) {
   const { loginWithGoogle } = useAuth();
   const navigate = useNavigate();
@@ -42,46 +65,48 @@ export function GoogleButton({ next = "/dashboard" }: { next?: string }) {
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
 
+  const signIn = useRef(async (_credential: string) => {});
+  useEffect(() => {
+    signIn.current = async (credential) => {
+      try {
+        await loginWithGoogle(credential);
+        navigate(next, { replace: true });
+      } catch (err) {
+        const message = err instanceof ApiError ? err.message : "Google sign-in failed.";
+        setError(message);
+        toast.error(message);
+      }
+    };
+  });
+
+  // Once per mount: rendering the button again would close an open sign-in.
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return;
-
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-
-    script.onload = () => {
-      const google = (window as { google?: GoogleAccounts }).google;
-      if (!google || !buttonRef.current) return;
-
-      google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: async (response: { credential: string }) => {
-          try {
-            await loginWithGoogle(response.credential);
-            navigate(next, { replace: true });
-          } catch (err) {
-            setError(err instanceof ApiError ? err.message : "Google sign-in failed.");
-            toast.error(err instanceof ApiError ? err.message : "Google sign-in failed.");
-          }
-        },
-      });
-
-      google.accounts.id.renderButton(buttonRef.current, {
-        theme: "filled_black",
-        size: "large",
-        shape: "pill",
-        text: "continue_with",
-        logo_alignment: "center",
-        width: 320,
-      });
-      setReady(true);
-    };
-
-    document.head.appendChild(script);
+    let gone = false;
+    loadGoogle().then(
+      (google) => {
+        if (gone || !buttonRef.current) return;
+        google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: (response) => void signIn.current(response.credential),
+        });
+        google.accounts.id.renderButton(buttonRef.current, {
+          theme: "filled_black",
+          size: "large",
+          shape: "pill",
+          text: "continue_with",
+          logo_alignment: "center",
+          // Google draws a fixed width: fit the card on narrow phones.
+          width: Math.max(200, Math.min(320, (buttonRef.current.parentElement?.clientWidth ?? 320) - 10)),
+        });
+        setReady(true);
+      },
+      () => {},
+    );
     return () => {
-      script.remove();
+      gone = true;
     };
-  }, [loginWithGoogle, navigate, next, toast]);
+  }, []);
 
   if (!GOOGLE_CLIENT_ID) return null;
 
@@ -96,7 +121,7 @@ export function GoogleButton({ next = "/dashboard" }: { next?: string }) {
         className="glass flex w-full items-center justify-center rounded-full border border-line px-1 py-1"
         style={{ opacity: ready ? 1 : 0, transition: "opacity 300ms" }}
       >
-        <div ref={buttonRef} className="scale-[0.92] sm:scale-100" />
+        <div ref={buttonRef} />
       </div>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
     </div>

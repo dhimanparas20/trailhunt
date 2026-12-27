@@ -6,7 +6,7 @@
  * refresh action so members never need a full page reload.
  */
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NavLink, Outlet, useLocation, useOutletContext, useParams } from "react-router-dom";
 import {
   CalendarDots,
@@ -32,6 +32,7 @@ import { Link as LinkIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 
 import * as api from "../../api/auth";
+import { ApiError } from "../../api/client";
 import { tripQueries, useSaveTripForOffline } from "../../lib/tripQueries";
 import { useOnline } from "../../lib/network";
 import { PageBoundary } from "../../components/PageBoundary";
@@ -39,7 +40,7 @@ import { DatePoll } from "../../components/DatePoll";
 import { formatDateRange, formatDateTime, formatMoney, KIND_LABELS, LINK_LABELS } from "../../lib/format";
 import { DownloadDialog } from "../../components/DownloadDialog";
 import { Shell } from "../../components/layout";
-import { Avatar, Badge, GlassCard, SectionTitle, Skeleton, STATUS_TONES } from "../../components/ui";
+import { Avatar, Badge, Dialog, GlassCard, LoadError, Pagination, SectionTitle, Skeleton, STATUS_TONES } from "../../components/ui";
 
 export interface WorkspaceContext {
   trek: api.TrekDetail;
@@ -71,7 +72,7 @@ export function TrekWorkspace() {
   const { slug = "" } = useParams();
   const queryClient = useQueryClient();
 
-  const { data: trek, isLoading, isError } = useQuery({
+  const { data: trek, isLoading, error, isFetching, refetch } = useQuery({
     ...tripQueries.trek(slug),
     retry: false,
   });
@@ -105,6 +106,7 @@ export function TrekWorkspace() {
       queryClient.invalidateQueries({ queryKey: ["trek", slug] }),
       queryClient.invalidateQueries({ queryKey: ["trek-summary", slug] }),
       queryClient.invalidateQueries({ queryKey: ["expenses", slug] }),
+      queryClient.invalidateQueries({ queryKey: ["expense-stats", slug] }),
       queryClient.invalidateQueries({ queryKey: ["balances", slug] }),
       queryClient.invalidateQueries({ queryKey: ["settlements", slug] }),
       queryClient.invalidateQueries({ queryKey: ["members", slug] }),
@@ -123,7 +125,15 @@ export function TrekWorkspace() {
     );
   }
 
-  if (isError || !trek) {
+  // Being turned away is an answer; a failed request is not.
+  if (!trek && online && !(error instanceof ApiError && [401, 403, 404].includes(error.status))) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 pt-10">
+        <LoadError title="Couldn't load this trip" busy={isFetching} onRetry={() => void refetch()} />
+      </div>
+    );
+  }
+  if (!trek) {
     return (
       <div className="mx-auto max-w-6xl px-4 pt-10 text-center">
         <p className="text-lg font-semibold text-ink-2">
@@ -259,28 +269,32 @@ const LINK_ICONS = {
 /** Auto-rotating carousel of the host's highlight images. */
 function HighlightsCarousel({ highlights }: { highlights: api.TripHighlight[] }) {
   const [slide, setSlide] = useState(0);
+  // Never move a slide someone is watching, touching or tabbing through.
+  const [auto, setAuto] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const stop = () => setAuto(false);
 
   useEffect(() => {
-    if (highlights.length < 2) return;
+    if (!auto || highlights.length < 2) return;
     const timer = window.setInterval(
       () => setSlide((current) => (current + 1) % highlights.length),
       5000,
     );
     return () => window.clearInterval(timer);
-  }, [highlights.length]);
+  }, [auto, highlights.length]);
 
   if (highlights.length === 0) return null;
   const current = highlights[slide % highlights.length];
 
   return (
     <GlassCard className="overflow-hidden p-0!">
-      <div key={current.id} className="rise relative">
+      <div key={current.id} className="rise relative" onPointerDown={stop} onFocus={stop}>
         {current.is_video && current.video_url ? (
           <video
             src={current.video_url}
             controls
             playsInline
             preload="metadata"
+            onPlay={stop}
             className="h-56 w-full bg-black object-cover sm:h-72"
           />
         ) : (
@@ -291,17 +305,23 @@ function HighlightsCarousel({ highlights }: { highlights: api.TripHighlight[] })
           />
         )}
         {highlights.length > 1 ? (
-          <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/70 to-transparent p-3">
+          <div className={`absolute inset-x-0 flex items-center justify-between gap-3 px-3 ${current.is_video ? "top-0 bg-gradient-to-b" : "bottom-0 bg-gradient-to-t"} from-black/70 to-transparent`}>
             {current.caption ? <p className="line-clamp-1 text-sm font-semibold text-white">{current.caption}</p> : <span />}
-            <div className="flex shrink-0 gap-1.5">
+            <div className="flex min-w-0 flex-wrap justify-end">
               {highlights.map((highlight, index) => (
                 <button
                   key={highlight.id}
                   type="button"
                   aria-label={`Show highlight ${index + 1}`}
-                  onClick={() => setSlide(index)}
-                  className={`size-2 rounded-full ${index === slide % highlights.length ? "bg-white" : "bg-white/40"}`}
-                />
+                  aria-current={index === slide % highlights.length}
+                  onClick={() => {
+                    stop();
+                    setSlide(index);
+                  }}
+                  className="flex h-11 w-6 items-center justify-center"
+                >
+                  <span className={`size-2 rounded-full ${index === slide % highlights.length ? "bg-white" : "bg-white/50"}`} />
+                </button>
               ))}
             </div>
           </div>
@@ -318,9 +338,11 @@ function HighlightsCarousel({ highlights }: { highlights: api.TripHighlight[] })
 export function TrekOverview() {
   const { trek, slug } = useWorkspace();
 
+  const [page, setPage] = useState(1);
   const announcements = useQuery({
-    queryKey: ["announcements", slug],
-    queryFn: () => api.listAnnouncements(slug, 1),
+    queryKey: ["announcements", slug, page],
+    queryFn: () => api.listAnnouncements(slug, page),
+    placeholderData: keepPreviousData,
   });
 
   return (
@@ -367,7 +389,10 @@ export function TrekOverview() {
               </li>
             ))}
           </ul>
+          <Pagination page={page} pages={announcements.data!.pages} onPage={setPage} />
         </GlassCard>
+      ) : announcements.isError ? (
+        <LoadError title="Couldn't load announcements" busy={announcements.isFetching} onRetry={() => void announcements.refetch()} />
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -526,16 +551,7 @@ function HighlightsGallery({ slug, highlights }: { slug: string; highlights: api
 
       {/* Full-screen viewer */}
       {viewing ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Highlight viewer"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setViewing(null);
-          }}
-        >
-          <div className="relative max-h-full w-full max-w-3xl">
+        <Dialog title="Highlight viewer" header={false} bare className="max-w-3xl" onClose={() => setViewing(null)}>
             {viewing.is_video && viewing.video_url ? (
               <video src={viewing.video_url} controls autoPlay className="max-h-[80vh] w-full rounded-2xl bg-black" />
             ) : (
@@ -553,7 +569,7 @@ function HighlightsGallery({ slug, highlights }: { slug: string; highlights: api
                 <button
                   type="button"
                   onClick={() => setDownloads([viewing])}
-                  className="press flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-4 py-2 text-[13px] font-semibold text-white hover:bg-white/20"
+                  className="press flex min-h-11 items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-4 py-2 text-[13px] font-semibold text-white hover:bg-white/20"
                 >
                   <DownloadSimple size={15} /> Download
                 </button>
@@ -561,14 +577,13 @@ function HighlightsGallery({ slug, highlights }: { slug: string; highlights: api
                   type="button"
                   aria-label="Close viewer"
                   onClick={() => setViewing(null)}
-                  className="press flex size-10 items-center justify-center rounded-full border border-white/30 bg-white/10 text-white hover:bg-white/20"
+                  className="press flex size-11 items-center justify-center rounded-full border border-white/30 bg-white/10 text-white hover:bg-white/20"
                 >
                   <X size={16} />
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+        </Dialog>
       ) : null}
     </>
   );

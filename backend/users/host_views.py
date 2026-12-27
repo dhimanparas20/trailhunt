@@ -13,7 +13,7 @@ import re
 from urllib.parse import urlsplit
 
 from django.db import transaction
-from django.db.models import Avg, Count, Q
+from django.db.models import Avg, Count
 from django.shortcuts import get_object_or_404
 from rest_framework import exceptions, permissions, serializers, status
 from rest_framework.decorators import api_view, permission_classes
@@ -220,7 +220,7 @@ def host_profile(request, user_id: int):
         Trek.objects.filter(
             pk__in=TrekMember.objects.filter(user=host, role=TrekMember.Role.HOST).values("trek_id")
         )
-        .filter(Q(is_listed=True) | Q(status__in=[Trek.Status.COMPLETED]))
+        .filter(is_listed=True)
         .exclude(status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED])
         .select_related("created_by", "created_by__profile")
         .order_by("-start_date", "-id")
@@ -357,11 +357,9 @@ def trek_reviews(request, slug: str):
     """
     trek = get_object_or_404(Trek, slug=slug)
     if request.method == "GET":
-        # Same audience as the trip itself: public trips and finished ones
-        # (host profiles show those) for everyone, the rest for members.
-        is_public = trek.status not in (Trek.Status.DRAFT, Trek.Status.CANCELLED) and (
-            trek.is_listed or trek.status == Trek.Status.COMPLETED
-        )
+        # Same audience as the trip itself: listed trips for everyone, the
+        # rest for members, also once the trip is over.
+        is_public = trek.is_listed and trek.status not in (Trek.Status.DRAFT, Trek.Status.CANCELLED)
         viewer = request.user
         if not is_public and not (
             viewer.is_authenticated and (viewer.is_superuser or _is_member(viewer, trek.slug))

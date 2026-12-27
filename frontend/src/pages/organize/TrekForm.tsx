@@ -2,7 +2,7 @@
  * with live preview, cost includes editor, ₹-only cost. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Image as ImageIcon, Mountains, Plus, X } from "@phosphor-icons/react";
 
@@ -10,32 +10,12 @@ import * as api from "../../api/auth";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
 import { TRIP_TYPES, INDIAN_STATES } from "../../lib/format";
-import { Button, GlassCard, Input, Select, Textarea } from "../../components/ui";
+import { Button, EmptyState, GlassCard, Input, LoadError, Select, Skeleton, Textarea } from "../../components/ui";
+import { useObjectUrl } from "../../lib/objectUrl";
+import { changedFields, EMPTY_DRAFT, toDraft, toPayload, type Draft, type TripFields as Form } from "../../lib/tripForm";
 import { lazyNamed } from "../../lib/lazy";
 
 const MapLocationPicker = lazyNamed(() => import("../../components/MapLocationPicker"), "MapLocationPicker");
-
-const EMPTY = {
-  title: "",
-  description: "",
-  location: "",
-  state: "",
-  meeting_point: "",
-  map_location: "",
-  start_date: "",
-  end_date: "",
-  kind: "TRIP" as "TRIP" | "TREK",
-  trip_type: "",
-  difficulty: "EASY",
-  status: "PLANNING",
-  is_listed: true,
-  auto_accept: false,
-  require_health_info: false,
-  require_personal_info: false,
-  gender_policy: "ANY",
-  max_participants: "",
-  cost_estimate: "",
-};
 
 export function TrekForm() {
   const { slug } = useParams<{ slug?: string }>();
@@ -44,82 +24,44 @@ export function TrekForm() {
   const toast = useToast();
   const queryClient = useQueryClient();
 
+  // Its own fetch, always fresh: filling the form from a remembered copy would
+  // save old values over what a co-host changed since.
   const existing = useQuery({
-    queryKey: ["trek", slug],
+    queryKey: ["trek-edit", slug],
     queryFn: () => api.getTrek(slug!),
     enabled: isEdit,
+    gcTime: 0,
+    staleTime: Infinity,
   });
 
-  const [form, setForm] = useState(EMPTY);
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  const [original, setOriginal] = useState<Draft | null>(null);
   const [coverImage, setCoverImage] = useState<File | null>(null);
-  const [costIncludes, setCostIncludes] = useState<string[]>([]);
-  const [hydrated, setHydrated] = useState(false);
-  const [datesTbd, setDatesTbd] = useState(false);
+  const coverPreview = useObjectUrl(coverImage);
 
-  if (isEdit && existing.data && !hydrated) {
-    const trek = existing.data;
-    setForm({
-      title: trek.title,
-      description: trek.description,
-      location: trek.location,
-      state: trek.state ?? "",
-      meeting_point: trek.meeting_point,
-      map_location: (trek as { map_location?: string }).map_location ?? "",
-      start_date: trek.start_date ?? "",
-      end_date: trek.end_date ?? "",
-      kind: trek.kind,
-      trip_type: trek.trip_type,
-      difficulty: trek.difficulty,
-      status: trek.status,
-      is_listed: trek.is_listed,
-      auto_accept: (trek as { auto_accept?: boolean }).auto_accept ?? false,
-      require_health_info: trek.require_health_info ?? false,
-      require_personal_info: trek.require_personal_info ?? false,
-      gender_policy: trek.gender_policy ?? "ANY",
-      max_participants: trek.max_participants ? String(trek.max_participants) : "",
-      cost_estimate: trek.cost_estimate ?? "",
-    });
-    setCostIncludes(trek.cost_includes ?? []);
-    setDatesTbd(!trek.start_date && !trek.end_date);
-    setHydrated(true);
+  if (existing.data && !original) {
+    const loaded = toDraft(existing.data);
+    setDraft(loaded);
+    setOriginal(loaded);
   }
 
-  const coverPreview = useMemo(
-    () => (coverImage ? URL.createObjectURL(coverImage) : null),
-    [coverImage],
-  );
+  const { form, costIncludes, datesTbd } = draft;
+  const setForm = (change: (current: Form) => Form) => setDraft((current) => ({ ...current, form: change(current.form) }));
+  const setCostIncludes = (change: (current: string[]) => string[]) =>
+    setDraft((current) => ({ ...current, costIncludes: change(current.costIncludes) }));
 
   const save = useMutation({
-    mutationFn: () => {
-      const payload: Record<string, unknown> = {
-        title: form.title.trim(),
-        description: form.description.trim(),
-        location: form.location.trim(),
-        state: form.state,
-        meeting_point: form.meeting_point.trim(),
-        map_location: form.map_location,
-        start_date: datesTbd ? null : form.start_date || null,
-        end_date: datesTbd ? null : form.end_date || null,
-        kind: form.kind,
-        trip_type: form.kind === "TRIP" ? form.trip_type.trim() : "",
-        difficulty: form.difficulty,
-        status: form.status,
-        is_listed: form.is_listed,
-        auto_accept: form.auto_accept,
-        require_health_info: form.require_health_info,
-        require_personal_info: form.require_personal_info,
-        gender_policy: form.gender_policy,
-        cost_estimate: form.cost_estimate ? form.cost_estimate : null,
-        cost_includes: costIncludes,
-      };
-      if (form.max_participants) payload.max_participants = Number(form.max_participants);
-      else if (isEdit) payload.max_participants = null;
-      if (!isEdit) return api.createTrek(payload as unknown as api.TrekWrite, coverImage);
-      return api.updateTrek(slug!, payload as Partial<api.TrekWrite>, coverImage ?? undefined);
+    mutationFn: async () => {
+      const payload = toPayload(draft);
+      if (!slug || !original) return api.createTrek(payload as unknown as api.TrekWrite, coverImage);
+      const patch = changedFields(toPayload(original), payload);
+      if (!coverImage && Object.keys(patch).length === 0) return existing.data!;
+      return api.updateTrek(slug, patch as Partial<api.TrekWrite>, coverImage);
     },
     onSuccess: (trek) => {
       toast.success(isEdit ? "Trip updated." : "Trip created.");
       void queryClient.invalidateQueries({ queryKey: ["trek", trek.slug] });
+      void queryClient.invalidateQueries({ queryKey: ["public-trek", trek.slug] });
       void queryClient.invalidateQueries({ queryKey: ["organized-treks"] });
       navigate(`/organize/${trek.slug}`, { replace: true });
     },
@@ -128,6 +70,22 @@ export function TrekForm() {
 
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm((current) => ({ ...current, [key]: event.target.value }));
+
+  if (isEdit && !original) {
+    if (!existing.isError) {
+      return (
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+          <Skeleton className="h-16" />
+          <Skeleton className="h-96" />
+        </div>
+      );
+    }
+    return existing.error instanceof ApiError && [403, 404].includes(existing.error.status) ? (
+      <EmptyState title="Trip not found" note="It doesn't exist, or you're not one of its hosts." />
+    ) : (
+      <LoadError title="Couldn't load this trip" busy={existing.isFetching} onRetry={() => void existing.refetch()} />
+    );
+  }
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
@@ -208,24 +166,6 @@ export function TrekForm() {
               <option value="HARD">Hard</option>
               <option value="EXTREME">Extreme</option>
             </Select>
-          ) : form.trip_type === "Other" || !TRIP_TYPES.some((entry) => entry.value === form.trip_type) ? (
-            <>
-              <Select label="Trip type" value={form.trip_type || "Other"} onChange={set("trip_type")}>
-                {TRIP_TYPES.map((entry) => (
-                  <option key={entry.value} value={entry.value}>
-                    {entry.label}
-                  </option>
-                ))}
-              </Select>
-              {form.trip_type === "Other" ? (
-                <Input
-                  label="Describe the trip type"
-                  placeholder="Photography tour, food crawl…"
-                  value={form.trip_type}
-                  onChange={set("trip_type")}
-                />
-              ) : null}
-            </>
           ) : (
             <Select label="Trip type" value={form.trip_type} onChange={set("trip_type")}>
               <option value="">Pick one (optional)</option>
@@ -236,6 +176,17 @@ export function TrekForm() {
               ))}
             </Select>
           )}
+          {form.kind === "TRIP" && form.trip_type === "Other" ? (
+            <div className="sm:col-span-2">
+              <Input
+                label="Describe the trip type"
+                placeholder="Photography tour, food crawl…"
+                maxLength={60}
+                value={form.custom_type}
+                onChange={set("custom_type")}
+              />
+            </div>
+          ) : null}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -262,7 +213,7 @@ export function TrekForm() {
             <input
               type="checkbox"
               checked={datesTbd}
-              onChange={(event) => setDatesTbd(event.target.checked)}
+              onChange={(event) => setDraft((current) => ({ ...current, datesTbd: event.target.checked }))}
               className="size-4 accent-accent"
             />
             <span className="flex-1 text-sm text-ink-2">

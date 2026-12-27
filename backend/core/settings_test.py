@@ -76,6 +76,10 @@ DRF_API_LOGGER_DATABASE = False
 # real delivery — call paths still execute, just without the fan-out.
 WEBPUSH_DISABLE = True
 
+PUSH_SERVICE_HOSTS = ["push.example.com"]
+# Failed logins would be counted in the shared store and leak between tests.
+LOGIN_GUARD = False
+
 # Tests never call GitHub, whatever backend/.env says.
 GITHUB_TOKEN = ""
 

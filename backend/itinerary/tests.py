@@ -150,7 +150,7 @@ class FileTests(_Base):
         self.authenticate(self.host)
         for name, kind in (("a.md", "MARKDOWN"), ("b.MARKDOWN", "MARKDOWN"), ("c.PDF", "PDF")):
             with self.subTest(name):
-                response = self.upload(name, b"12345")
+                response = self.upload(name, b"%PDF-")
                 self.assertEqual(response.status_code, 201, response.json())
                 data = response.json()
                 self.assertEqual((data["kind"], data["size_bytes"]), (kind, 5))

@@ -6,6 +6,7 @@ capacity checks, membership transitions, idempotent joins.
 
 import logging
 import secrets
+from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -14,7 +15,7 @@ from rest_framework import exceptions
 # Deferred import: treks is loaded early and notifications depends on it.
 from notifications.services import notify  # noqa: E402
 
-from .models import JoinRequest, Trek, TrekMember, TrekRemoval
+from .models import JoinRequest, Trek, TrekMember, TrekRemoval, ended_before
 from .requirements import check_gender, check_requirements
 
 logger = logging.getLogger(__name__)
@@ -96,6 +97,58 @@ def remove_member(membership: TrekMember, removed_by) -> None:
         TrekRemoval.objects.update_or_create(trek=trek, user=user, defaults={"removed_by": removed_by})
     membership.delete()
     logger.info("User id=%s removed from trek id=%s by user_id=%s", user.pk, trek.pk, removed_by.pk)
+
+
+@transaction.atomic
+def leave_trek(membership: TrekMember, reason: str) -> list[str]:
+    """Someone leaves on their own: the row stays as history, consent ends and
+    their share of the group gear needs a new carrier.
+
+    Returns the names of the unpacked items they were carrying.
+    """
+    from checklists.models import GeneralItem
+
+    trek = membership.trek
+    _lock_trek(pk=trek.pk)
+    membership.role = TrekMember.Role.LEFT
+    membership.left_at = timezone.now()
+    membership.leave_reason = reason
+    membership.save(update_fields=["role", "left_at", "leave_reason"])
+    revoke_consent(trek, membership.user)
+    carried = GeneralItem.objects.filter(trek=trek, assigned_to=membership)
+    names = list(carried.filter(done=False).values_list("name", flat=True))
+    carried.update(assigned_to=None)
+    # The reason is host-only (and often medical): never log it.
+    logger.info("User id=%s left trek id=%s", membership.user_id, trek.pk)
+    return names
+
+
+def complete_ended_trips() -> int:
+    """Mark active trips COMPLETED two days after their last day (the grace
+    covers late returns). Quiet: nobody is notified. Returns how many changed."""
+    ended = ended_before(timezone.localdate() - timedelta(days=1))
+    count = (
+        Trek.objects.filter(status__in=[Trek.Status.PLANNING, Trek.Status.CONFIRMED, Trek.Status.ONGOING])
+        .filter(ended)
+        .update(status=Trek.Status.COMPLETED, updated_at=timezone.now())
+    )
+    if count:
+        logger.info("Completed %s trips that have ended", count)
+    return count
+
+
+def withdraw_request(user, pk: int) -> bool:
+    """Close my own open request; False when it was decided in the meantime."""
+    return bool(
+        JoinRequest.objects.filter(
+            pk=pk, user=user, status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED]
+        ).update(
+            status=JoinRequest.Status.WITHDRAWN,
+            decided_at=timezone.now(),
+            share_health_info=False,
+            share_personal_info=False,
+        )
+    )
 
 
 def revoke_consent(trek: Trek, user) -> None:
@@ -239,7 +292,11 @@ def decide_join_request(join_request: JoinRequest, approve: bool, note: str = ""
         join_request.status = JoinRequest.Status.APPROVED if approve else JoinRequest.Status.REJECTED
         join_request.decided_note = note.strip()
         join_request.decided_at = timezone.now()
-        join_request.save(update_fields=["status", "decided_note", "decided_at"])
+        if not approve:
+            join_request.share_health_info = join_request.share_personal_info = False
+        join_request.save(
+            update_fields=["status", "decided_note", "decided_at", "share_health_info", "share_personal_info"]
+        )
     logger.info("Join request %s id=%s", join_request.status.lower(), join_request.pk)
     if approve:
         # Push: tell the new participant they're in.

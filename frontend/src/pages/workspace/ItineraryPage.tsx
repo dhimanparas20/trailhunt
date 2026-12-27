@@ -7,11 +7,12 @@ import { CalendarDots, FilePdf, FileText, TrashSimple } from "@phosphor-icons/re
 import * as content from "../../api/content";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
+import { downloadFile } from "../../lib/download";
 import { formatBytes, formatDate } from "../../lib/format";
 import { Markdown } from "../../components/Markdown";
 import { useWorkspace } from "./TrekWorkspace";
 import { tripQueries } from "../../lib/tripQueries";
-import { Button, EmptyState, GlassCard, SectionTitle, Skeleton } from "../../components/ui";
+import { Button, EmptyState, GlassCard, LoadError, SectionTitle, Skeleton } from "../../components/ui";
 
 export function ItineraryPage() {
   const { trek, slug } = useWorkspace();
@@ -24,6 +25,11 @@ export function ItineraryPage() {
   const markdown = useQuery({
     ...tripQueries.fileContent(slug, openFileId!),
     enabled: openFileId !== null,
+  });
+
+  const download = useMutation({
+    mutationFn: (file: content.ItineraryFile) => downloadFile(content.fileDownloadPath(slug, file.id), file.filename),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not download the file."),
   });
 
   const removeFile = useMutation({
@@ -46,13 +52,13 @@ export function ItineraryPage() {
               <Skeleton key={key} className="h-28" />
             ))}
           </div>
-        ) : days.isError ? (
-          <EmptyState title="Couldn't load the plan" note="Check your connection and try again." />
-        ) : (days.data?.items.length ?? 0) === 0 ? (
+        ) : !days.data ? (
+          <LoadError title="Couldn't load the plan" busy={days.isFetching} onRetry={() => void days.refetch()} />
+        ) : days.data.items.length === 0 ? (
           <EmptyState title="No itinerary days yet" note="The host is still shaping the plan." />
         ) : (
           <ol className="flex flex-col gap-3">
-            {days.data!.items.map((day) => (
+            {days.data.items.map((day) => (
               <li key={day.id}>
                 <GlassCard>
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -84,11 +90,13 @@ export function ItineraryPage() {
         <SectionTitle icon={<FileText size={20} />}>Plan files</SectionTitle>
         {files.isLoading ? (
           <Skeleton className="h-24" />
-        ) : (files.data?.items.length ?? 0) === 0 ? (
+        ) : !files.data ? (
+          <LoadError title="Couldn't load the plan files" busy={files.isFetching} onRetry={() => void files.refetch()} />
+        ) : files.data.items.length === 0 ? (
           <EmptyState title="No plan files yet" note="Markdown and PDF plans uploaded by the host appear here." />
         ) : (
           <div className="flex flex-col gap-3">
-            {files.data!.items.map((file) => (
+            {files.data.items.map((file) => (
               <GlassCard key={file.id} className="flex flex-wrap items-center gap-3">
                 <span className={`flex size-10 items-center justify-center rounded-xl ${file.kind === "PDF" ? "bg-danger/15 text-danger" : "bg-accent/15 text-accent"}`}>
                   {file.kind === "PDF" ? <FilePdf size={20} /> : <FileText size={20} />}
@@ -109,11 +117,14 @@ export function ItineraryPage() {
                       {openFileId === file.id ? "Hide" : "Read"}
                     </Button>
                   ) : null}
-                  <a href={content.fileDownloadUrl(slug, file.id)} target="_blank" rel="noopener noreferrer">
-                    <Button variant="secondary" className="min-h-9 px-3.5">
-                      Open
-                    </Button>
-                  </a>
+                  <Button
+                    className="min-h-9 px-3.5"
+                    aria-label={`Download ${file.title}`}
+                    busy={download.isPending && download.variables.id === file.id}
+                    onClick={() => download.mutate(file)}
+                  >
+                    Download
+                  </Button>
                   {trek.is_host ? (
                     <Button
                       variant="danger"

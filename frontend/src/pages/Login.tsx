@@ -86,7 +86,7 @@ export function Login() {
             </span>
           </label>
 
-          <Link to="/forgot-password" className="-mt-2 flex min-h-11 items-center self-end text-sm font-semibold text-accent hover:underline">
+          <Link to="/forgot-password" state={location.state} className="-mt-2 flex min-h-11 items-center self-end text-sm font-semibold text-accent hover:underline">
             Forgot password?
           </Link>
 
@@ -101,7 +101,7 @@ export function Login() {
 
         <p className="mt-6 border-t border-line pt-4 text-center text-sm text-ink-2">
           New here?{" "}
-          <Link to="/register" className="font-semibold text-accent hover:underline">
+          <Link to="/register" state={location.state} className="font-semibold text-accent hover:underline">
             Create an account
           </Link>
         </p>

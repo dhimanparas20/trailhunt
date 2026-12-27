@@ -9,10 +9,10 @@ set -e
 uv sync --frozen --no-dev --no-install-project
 
 if [ "$1" = "worker" ]; then
-    # -w 1: serial by default — push services rate-limit bursts (override
-    #       with HUEY_WORKERS); -c 30: health-check interval; -M 100: recycle
-    #       the worker (soft leaks); -f: flush stale Huey locks after a crash.
-    exec huey_consumer tasks.tasks.huey -k thread -w "${HUEY_WORKERS:-1}" -c 30 -M 100 -f
+    # -w 3: a long job (the nightly backup) must not hold up sign-in codes;
+    # -c 30: health-check interval; -f: flush stale Huey locks after a crash;
+    # -g TERM -t 30: `docker stop` lets running jobs finish (30 s at most).
+    exec huey_consumer tasks.tasks.huey -k thread -w "${HUEY_WORKERS:-3}" -c 30 -f -g TERM -t 30
 fi
 
 python manage.py migrate --noinput

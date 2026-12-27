@@ -12,7 +12,7 @@ import { ArrowRight, ArrowUUpLeft, Clock, Prohibit, SealCheck, XCircle } from "@
 import * as api from "../api/auth";
 import { ApiError } from "../api/client";
 import { formatDate } from "../lib/format";
-import { Button, ConfirmDialog, EmptyState, SectionTitle, Skeleton } from "../components/ui";
+import { Button, ConfirmDialog, EmptyState, LoadError, SectionTitle, Skeleton } from "../components/ui";
 import { useToast } from "../components/Toast";
 import { useAuth } from "../auth/AuthContext";
 
@@ -59,7 +59,11 @@ export function MyRequests({ embedded = false }: { embedded?: boolean }) {
     );
   }
 
-  const rows = requests.data?.items ?? [];
+  if (!requests.data) {
+    return <LoadError title="Couldn't load your requests" busy={requests.isFetching} onRetry={() => void requests.refetch()} />;
+  }
+
+  const rows = requests.data.items;
   const open = rows.filter((row) => row.status === "PENDING" || row.status === "WAITLISTED");
   const history = rows.filter((row) => row.status !== "PENDING" && row.status !== "WAITLISTED");
 

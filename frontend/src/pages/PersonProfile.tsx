@@ -8,9 +8,9 @@ import { ArrowLeft, DotsThree, MapPin, Mountains, PencilSimple, Prohibit, Star, 
 import { ApiError } from "../api/client";
 import * as people from "../api/connections";
 import { useToast } from "../components/Toast";
-import { ConnectButton, Dialog, GenderTag, PersonAvatar, placeOf, useRefreshConnections } from "../components/people";
+import { ConnectButton, GenderTag, PersonAvatar, placeOf, useRefreshConnections } from "../components/people";
 import { SocialLinks } from "../components/SocialLinks";
-import { Avatar, Badge, Button, ConfirmDialog, EmptyState, GlassCard, SectionTitle, Skeleton } from "../components/ui";
+import { Avatar, Badge, Button, ConfirmDialog, Dialog, EmptyState, GlassCard, LoadError, SectionTitle, Skeleton } from "../components/ui";
 import { EXPERIENCE_LABELS, formatDate } from "../lib/format";
 
 export function PersonProfile() {
@@ -20,7 +20,7 @@ export function PersonProfile() {
   const refresh = useRefreshConnections();
   const [dialog, setDialog] = useState<"menu" | "disconnect" | "block" | null>(null);
 
-  const { data: person, isLoading, error } = useQuery({
+  const { data: person, isLoading, error, isFetching, refetch } = useQuery({
     queryKey: ["person", userId],
     queryFn: () => people.getPerson(userId),
     retry: false,
@@ -58,15 +58,15 @@ export function PersonProfile() {
     const missing = error instanceof ApiError && error.status === 404;
     return (
       <div className="mx-auto max-w-3xl">
-        <EmptyState
-          icon={<UsersThree size={26} />}
-          title={missing ? "This profile isn't available" : "Could not load this profile"}
-          note={
-            missing
-              ? "Profiles open to people on the same trip, to connections, and to hosts they've asked to join."
-              : "Check your connection and try again."
-          }
-        />
+        {missing ? (
+          <EmptyState
+            icon={<UsersThree size={26} />}
+            title="This profile isn't available"
+            note="Profiles open to people on the same trip, to connections, and to hosts they've asked to join."
+          />
+        ) : (
+          <LoadError title="Couldn't load this profile" busy={isFetching} onRetry={() => void refetch()} />
+        )}
       </div>
     );
   }

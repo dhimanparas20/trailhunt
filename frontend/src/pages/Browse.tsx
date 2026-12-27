@@ -1,15 +1,14 @@
 /** Browse public trips: filters, search and sort live in the query string. */
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CaretDown, MagnifyingGlass, CheckCircle, SlidersHorizontal, X } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
 import { TrekCard } from "../components/TrekCard";
 import { TRIP_TYPES, INDIAN_STATES } from "../lib/format";
-import { Button, EmptyState, Input, Pagination, Select, Skeleton } from "../components/ui";
+import { Button, Dialog, EmptyState, Input, LoadError, Pagination, Select, Skeleton } from "../components/ui";
 
 import { setDocumentMeta } from "../lib/seo";
 
@@ -58,9 +57,18 @@ export function Browse() {
   const [searchInput, setSearchInput] = useState(q);
   // Phones: filters fold away so trips are on the first screen.
   const [showFilters, setShowFilters] = useState(false);
+  // Back, a link or "Reset" changed the address: the box follows. Our own
+  // writes are skipped, or letters typed meanwhile would be lost.
+  const written = useRef(q);
+  useEffect(() => {
+    if (q === written.current) return;
+    written.current = q;
+    setSearchInput(q);
+  }, [q]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (searchInput === q) return;
+      written.current = searchInput;
       const next = new URLSearchParams(params);
       if (searchInput) next.set("q", searchInput);
       else next.delete("q");
@@ -70,7 +78,7 @@ export function Browse() {
     return () => window.clearTimeout(timer);
   }, [searchInput, params, q, setParams]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["public-treks", q, kind, difficulty, tripType, status, states, budget, sort, page, showCompleted],
     queryFn: () =>
       api.listPublicTreks({
@@ -270,6 +278,7 @@ export function Browse() {
                 const next = new URLSearchParams(params);
                 if (event.target.checked) next.set("show_completed", "1");
                 else next.delete("show_completed");
+                next.delete("page");
                 setParams(next, { replace: true });
               }}
             />
@@ -309,7 +318,9 @@ export function Browse() {
             <Skeleton key={key} className="h-96" />
           ))}
         </div>
-      ) : (data?.items.length ?? 0) === 0 ? (
+      ) : !data ? (
+        <LoadError title="Couldn't load trips" busy={isFetching} onRetry={() => void refetch()} />
+      ) : data.items.length === 0 ? (
         <EmptyState
           icon={<MagnifyingGlass size={28} />}
           title="No trips match"
@@ -318,11 +329,18 @@ export function Browse() {
       ) : (
         <>
           <div className="grid gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
-            {data!.items.map((trek) => (
+            {data.items.map((trek) => (
               <TrekCard key={trek.slug} trek={trek} fromSearch={q !== ""} />
             ))}
           </div>
-          <Pagination page={data!.page} pages={data!.pages} onPage={(next) => update({ page: String(next) })} />
+          <Pagination
+            page={data.page}
+            pages={data.pages}
+            onPage={(next) => {
+              update({ page: String(next) });
+              window.scrollTo(0, 0);
+            }}
+          />
         </>
       )}
     </div>
@@ -354,13 +372,13 @@ function StateFilter({ states, onChange }: { states: string[]; onChange: (next: 
         : `${states.length} states selected`;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || phone) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, phone]);
 
   const panel = (
     <>
@@ -445,17 +463,9 @@ function StateFilter({ states, onChange }: { states: string[]; onChange: (next: 
 
       {open && phone
         ? // Phones: a bottom sheet, clear of the screen edge and the dock.
-          createPortal(
-            <div className="scrim" role="dialog" aria-modal="true" aria-label="Choose states" onClick={() => setOpen(false)}>
-              <div
-                className="surface rise flex h-[70dvh] w-full max-w-md flex-col gap-3 rounded-3xl p-4"
-                onClick={(event) => event.stopPropagation()}
-              >
-                {panel}
-              </div>
-            </div>,
-            document.body,
-          )
+          <Dialog title="Choose states" header={false} className="flex h-[70dvh] max-w-md flex-col gap-3" onClose={() => setOpen(false)}>
+            {panel}
+          </Dialog>
         : null}
       {open && !phone ? (
         <>

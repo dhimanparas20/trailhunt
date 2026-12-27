@@ -3,7 +3,8 @@
  * emails/phones; Identity lives in client.ts and is re-exported here).
  */
 
-import { api, query, tokens, type Identity, type Page } from "./client";
+import { currentSubscription } from "../lib/notifications";
+import { allPages, api, query, tokens, type Identity, type Page } from "./client";
 import type { ConnectionState } from "./connections";
 
 export type { Identity };
@@ -102,8 +103,27 @@ export function changePassword(payload: {
   });
 }
 
+/** Signs out here at once, then tells the API when it can be reached. */
 export function logout() {
+  const refresh = tokens.refresh;
   tokens.clear();
+  if (refresh) void endSession(refresh);
+}
+
+/** Revokes the session and stops push on this browser, for the next person using it. */
+async function endSession(refresh: string) {
+  const subscription = await currentSubscription().catch(() => null);
+  try {
+    await api<void>("/api/v1/auth/logout/", {
+      method: "POST",
+      body: { refresh, ...(subscription ? { push_endpoint: subscription.endpoint } : {}) },
+      auth: false,
+      keepalive: true,
+    });
+  } catch {
+    // The API still has this browser on file: cut push here instead.
+    if (!tokens.refresh) await subscription?.unsubscribe().catch(() => false);
+  }
 }
 
 /* --------------------------------- treks --------------------------------- */
@@ -274,7 +294,7 @@ export function listPopularTreks(limit: number) {
 }
 
 export function listMyTrekMemberships(params: { role?: string; state?: string }) {
-  return api<Page<MyTrek>>(`/api/v1/me/treks/${query(params)}`);
+  return allPages<MyTrek>(`/api/v1/me/treks/${query(params)}`);
 }
 
 /* ------------------------------ Leave / inquiries ------------------------ */
@@ -301,7 +321,7 @@ export interface TrekInquiry {
 }
 
 export function listInquiries(slug: string) {
-  return api<Page<TrekInquiry>>(`/api/v1/treks/${slug}/inquiries/?page_size=50`);
+  return allPages<TrekInquiry>(`/api/v1/treks/${slug}/inquiries/`);
 }
 
 export function createInquiry(slug: string, body: string) {
@@ -390,7 +410,7 @@ export function getTrekSummary(slug: string) {
 /* ------------------------------- highlights ------------------------------- */
 
 export function listHighlights(slug: string) {
-  return api<Page<TripHighlight>>(`/api/v1/treks/${slug}/highlights/`);
+  return allPages<TripHighlight>(`/api/v1/treks/${slug}/highlights/`);
 }
 
 export function createHighlight(slug: string, media: File, caption: string, isVideo = false) {
@@ -507,11 +527,11 @@ export function withdrawJoinRequest(requestId: number) {
 }
 
 export function listMyJoinRequests() {
-  return api<Page<JoinRequest>>("/api/v1/join-requests/");
+  return allPages<JoinRequest>("/api/v1/join-requests/");
 }
 
-export function listJoinRequests(slug: string) {
-  return api<Page<JoinRequest>>(`/api/v1/treks/${slug}/join-requests/`);
+export function listJoinRequests(slug: string, page = 1) {
+  return api<Page<JoinRequest>>(`/api/v1/treks/${slug}/join-requests/${query({ page })}`);
 }
 
 export function decideJoinRequest(
@@ -544,6 +564,11 @@ export interface TrekMemberRow {
 
 export function listMembers(slug: string, page = 1) {
   return api<Page<TrekMemberRow>>(`/api/v1/treks/${slug}/members/${query({ page })}`);
+}
+
+/** Everyone on the trip, for pickers. */
+export function listAllMembers(slug: string) {
+  return allPages<TrekMemberRow>(`/api/v1/treks/${slug}/members/`);
 }
 
 export function removeMember(slug: string, userId: number) {
@@ -591,7 +616,7 @@ export function activateMember(slug: string, userId: number) {
 /* ----------------------------- links & notices --------------------------- */
 
 export function listLinks(slug: string) {
-  return api<Page<TrekLink>>(`/api/v1/treks/${slug}/links/`);
+  return allPages<TrekLink>(`/api/v1/treks/${slug}/links/`);
 }
 
 export function createLink(slug: string, link: { kind: string; label: string; url: string; is_public?: boolean }) {

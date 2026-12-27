@@ -19,8 +19,7 @@ Endpoint map (all under /api/v1/):
 
 import logging
 
-from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Prefetch
+from django.db.models import Case, Count, Exists, OuterRef, Prefetch, Value, When
 from django.db.models import Q as ModelsQ
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
@@ -39,6 +38,7 @@ from core.pagination import StandardPagination
 from core.params import parse_bool, parse_int, parse_text
 from core.permissions import IsTrekHost, IsTrekMember, _is_member
 from core.throttling import SCOPED_THROTTLES
+from expenses.services import compute_balances
 from notifications.services import notify
 
 from .filters import PublicTrekFilter
@@ -52,7 +52,9 @@ from .models import (
     TrekMember,
     TrekRemoval,
     TripHighlight,
+    ended_before,
     with_card_stats,
+    with_workspace_stats,
 )
 from .popularity import rank_popular, record_visit
 from .requirements import gender_blocked, missing_fields, personal_details
@@ -70,11 +72,13 @@ from .serializers import (
 from .services import (
     decide_join_request,
     join_via_code,
+    leave_trek,
     remove_member,
     request_join,
-    revoke_consent,
     was_removed,
+    withdraw_request,
 )
+from .uploads import UploadThrottleMixin
 
 logger = logging.getLogger(__name__)
 
@@ -149,8 +153,7 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
     @action(detail=False, filter_backends=[], permission_classes=[permissions.AllowAny])
     def popular(self, request):
         """GET /treks/public/popular/ — upcoming treks by visits and searches this week."""
-        today = timezone.localdate()
-        upcoming = self.get_queryset().exclude(end_date__lt=today).exclude(end_date=None, start_date__lt=today)
+        upcoming = self.get_queryset().exclude(ended_before(timezone.localdate()))
         page = self.paginate_queryset(rank_popular(upcoming))
         return self.get_paginated_response(self.get_serializer(page, many=True).data)
 
@@ -171,7 +174,7 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
         return highlight_file_response(get_object_or_404(trek.highlights, pk=highlight_id))
 
     def get_queryset(self):
-        from django.db.models import F, Value
+        from django.db.models import F
         from django.db.models.functions import Coalesce
 
         return (
@@ -186,7 +189,7 @@ class PublicTrekViewSet(ReadOnlyModelViewSet):
         )
 
 
-class TrekViewSet(ModelViewSet):
+class TrekViewSet(UploadThrottleMixin, ModelViewSet):
     """Host manage + member detail for a single trek."""
 
     lookup_field = "slug"
@@ -201,12 +204,15 @@ class TrekViewSet(ModelViewSet):
         # Spectacular introspects views as anonymous (in60z pattern).
         if getattr(self, "swagger_fake_view", False):
             return Trek.objects.all()
+        if self.action in ("summary", "destroy"):  # no card to draw; summary is polled
+            return Trek.objects.all()
         queryset = with_card_stats(Trek.objects.select_related("created_by", "created_by__profile"))
         if self.action == "list":
             # Subquery, not a join: see with_card_stats.
             hosted = TrekMember.objects.filter(user=self.request.user, role=TrekMember.Role.HOST)
             return (
-                queryset.filter(pk__in=hosted.values("trek_id"))
+                with_workspace_stats(queryset, self.request.user)
+                .filter(pk__in=hosted.values("trek_id"))
                 .prefetch_related("links", "highlights")
                 .order_by("-created_at", "-id")
             )
@@ -263,6 +269,11 @@ class TrekViewSet(ModelViewSet):
         if trek.status == Trek.Status.CONFIRMED:
             raise exceptions.ValidationError(
                 {"status": "A confirmed trip cannot be deleted. Set it back to Planning (or Cancelled) first."}
+            )
+        # Deleting the trip deletes its ledger, and with it who owes whom.
+        if any(row["net"] for row in compute_balances(trek)):
+            raise exceptions.ValidationError(
+                "People still owe each other money on this trip. Settle every balance before deleting it."
             )
         return super().destroy(request, *args, **kwargs)
 
@@ -373,6 +384,8 @@ def join_requirements_view(request):
 
 
 join_requirements_view.cls.throttle_scope = "join_check"
+# A read, but one that tells whether a join code exists.
+join_requirements_view.cls.throttle_safe_methods = True
 
 
 class MyJoinRequestView(ListCreateAPIView):
@@ -397,9 +410,9 @@ class MyJoinRequestView(ListCreateAPIView):
                 JoinRequest, pk=pk, user=request.user,
                 status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED],
             )
-            request_obj.status = JoinRequest.Status.WITHDRAWN
-            request_obj.decided_at = timezone.now()
-            request_obj.save(update_fields=["status", "decided_at"])
+            if not withdraw_request(request.user, request_obj.pk):
+                raise exceptions.ValidationError("A host just decided this request. Reload to see their answer.")
+            request_obj.refresh_from_db()
             logger.info("Join request withdrawn id=%s by user_id=%s", request_obj.pk, request.user.pk)
             return Response(JoinRequestSerializer(request_obj, context={"request": request}).data)
 
@@ -456,7 +469,16 @@ class HostJoinRequestViewSet(ReadOnlyModelViewSet):
             .annotate(
                 was_removed=Exists(TrekRemoval.objects.filter(trek=OuterRef("trek"), user=OuterRef("user")))
             )
-            .order_by("status", "-created_at")
+            # What needs a decision first.
+            .order_by(
+                Case(
+                    When(status=JoinRequest.Status.PENDING, then=Value(0)),
+                    When(status=JoinRequest.Status.WAITLISTED, then=Value(1)),
+                    default=Value(2),
+                ),
+                "-created_at",
+                "-id",
+            )
         )
 
     @action(detail=True, methods=["post"])
@@ -475,11 +497,18 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
     """Member directory; hosts manage (kick, hold, promote to host)."""
 
     serializer_class = TrekMemberSerializer
+    throttle_classes = SCOPED_THROTTLES
+    throttle_scope = "write"
     permission_classes = [permissions.IsAuthenticated, IsTrekMember]
     pagination_class = StandardPagination
     # The URL carries the user id (/members/{user_pk}/…), not the membership pk.
     lookup_field = "user__pk"
     lookup_url_kwarg = "pk"
+
+    def get_permissions(self):
+        if self.action == "leave":  # also for people on hold; the action checks the rest
+            return [permissions.IsAuthenticated()]
+        return super().get_permissions()
 
     def get_queryset(self):
         queryset = TrekMember.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
@@ -542,7 +571,7 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="leave")
     def leave(self, request, **kwargs):
-        """POST /treks/{slug}/members/leave/ — a participant leaves voluntarily.
+        """POST /treks/{slug}/members/leave/ — anyone but the creator leaves voluntarily.
 
         The membership is kept as LEFT (history for the host), an optional
         reason goes host-only, and every host gets a chat message + push.
@@ -553,18 +582,15 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
             raise exceptions.ValidationError(
                 "The trip creator cannot leave their own trip — cancel or delete it instead."
             )
-        if not membership or membership.role not in (TrekMember.Role.PARTICIPANT, TrekMember.Role.HELD):
-            raise exceptions.ValidationError("You are not a participant on this trip.")
+        if not membership or membership.role == TrekMember.Role.LEFT:
+            raise exceptions.PermissionDenied("You are not a participant on this trip.")
 
-        reason = str(request.data.get("reason", "")).strip()[:400]
-        membership.role = TrekMember.Role.LEFT
-        membership.left_at = timezone.now()
-        membership.leave_reason = reason
-        with transaction.atomic():
-            membership.save(update_fields=["role", "left_at", "leave_reason"])
-            revoke_consent(trek, request.user)
-        # The reason is host-only (and often medical): never log it.
-        logger.info("User id=%s left trek id=%s", request.user.pk, trek.pk)
+        reason = parse_text(request.data.get("reason"), "reason", 400)
+        carried = leave_trek(membership, reason)
+        gear = ""
+        if carried:
+            extra = f" and {len(carried) - 5} more" if len(carried) > 5 else ""
+            gear = f"Needs a new carrier: {', '.join(name[:60] for name in carried[:5])}{extra}."
         # Notify every host via DM + push so it shows in the chat.
         hosts = [m.user for m in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)]
         from interactions.models import DirectMessage
@@ -574,13 +600,16 @@ class TrekMemberViewSet(ReadOnlyModelViewSet):
                 trek=trek,
                 sender=request.user,
                 recipient=host,
-                body=f"↩ {request.user.display_name} left the trip" + (f" — {reason[:200]}" if reason else ""),
+                body=f"↩ {request.user.display_name} left the trip" + (f" — {reason[:200]}" if reason else "")
+                + (f"\n🎒 {gear}" if gear else ""),
             )
         notify(
             hosts,
             "member_left",
             title=f"{request.user.display_name} left {trek.title}",
-            body=reason[:160] or "They left the trip voluntarily. See the chat for details.",
+            body=" ".join(
+                filter(None, [reason[:160] or "They left the trip voluntarily. See the chat for details.", gear])
+            ),
             url=f"/trek/{trek.slug}/members",
             trek_title=trek.title,
         )
@@ -724,7 +753,7 @@ class TrekLinkViewSet(ModelViewSet):
         )
 
 
-class TripHighlightViewSet(ModelViewSet):
+class TripHighlightViewSet(UploadThrottleMixin, ModelViewSet):
     """Trip highlights: members read (and can download the files);
     hosts manage. Up to 7 images (50 MB) + 3 videos (100 MB) per trip."""
 
@@ -850,8 +879,8 @@ class TrekInquiryViewSet(
         if not is_host and not request.user.is_superuser:
             raise exceptions.PermissionDenied("Only the host can reply to inquiries.")
         inquiry = self.get_object()
-        reply_text = str(request.data.get("host_reply", "")).strip()
-        if not reply_text or len(reply_text) > 600:
+        reply_text = parse_text(request.data.get("host_reply"), "host_reply", 600)
+        if not reply_text:
             raise exceptions.ValidationError({"host_reply": "Write a reply (up to 600 characters)."})
 
         inquiry.host_reply = reply_text
@@ -874,6 +903,8 @@ class AnnouncementViewSet(ModelViewSet):
     """Announcements: members read, hosts create/remove."""
 
     serializer_class = AnnouncementSerializer
+    throttle_classes = SCOPED_THROTTLES
+    throttle_scope = "write"
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, SafeOrderingFilter]
     ordering_fields = ("created_at",)
@@ -940,8 +971,13 @@ class MeTreksView(ListAPIView):
         if role in ("HOST", "PARTICIPANT"):
             queryset = queryset.filter(role=role)
         state = self.request.query_params.get("state", "").strip().lower()
+        active = ModelsQ(trek__status__in=["PLANNING", "CONFIRMED", "ONGOING"])
+        # The status can lag behind: complete_ended_trips waits two days.
+        ended = ended_before(timezone.localdate(), "trek__")
         if state == "upcoming":
-            queryset = queryset.filter(trek__status__in=["PLANNING", "CONFIRMED", "ONGOING"])
+            queryset = queryset.filter(active).exclude(ended)
         elif state == "past":
-            queryset = queryset.filter(trek__status__in=["COMPLETED", "CANCELLED"])
+            queryset = queryset.filter(
+                ModelsQ(trek__status__in=["COMPLETED", "CANCELLED"]) | (active & ended)
+            )
         return queryset

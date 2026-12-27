@@ -89,6 +89,8 @@ class SettlementSerializer(serializers.ModelSerializer):
 
 
 class SettlementCreateSerializer(serializers.Serializer):
+    # Who paid; the caller unless a host or the person paid records it for them.
+    from_user = serializers.IntegerField(required=False, allow_null=True)
     to_user = serializers.IntegerField()
     amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
     note = serializers.CharField(max_length=240, required=False, allow_blank=True, default="")

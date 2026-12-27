@@ -492,8 +492,7 @@ class TripReminderTests(MailTestCase):
 
     def test_a_failed_send_is_retried_next_run(self):
         with mock.patch("notifications.reminders.notify", side_effect=RuntimeError):
-            with self.assertRaises(RuntimeError):
-                send_trip_reminders()
+            self.assertEqual(send_trip_reminders(), 0)
         self.assertEqual(TripReminder.objects.count(), 0)
 
 

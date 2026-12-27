@@ -33,12 +33,18 @@ core/                # NOT a plain settings folder — it is an installed app
 ├── jobs.py          # /admin/tasks/ Huey dashboard (queue, controls, ledger)
 ├── uptime.py        # GET /uptime/: status checks, history, GitHub results
 ├── version.py       # the app version + image build time
+├── images.py        # re-encodes every uploaded image (no metadata, random name)
+├── files.py         # deletes a stored file when its row goes or gets another file
+├── storage.py       # S3 media storage: content type from the extension only
+├── login_guard.py   # failed-login limits per account and address (API + /admin/)
+├── maintenance.py   # nightly pruning: API log, tokens, sessions, old rows
+├── checks.py        # boot warning when a once-published secret is in use
 ├── encrypt_columns.py  # migration helper: encrypt existing rows
 ├── logging_filters.py  # drops successful /ping/ access lines
 └── gunicorn.conf.py    # prod config (also wires the ping filter)
 
 tasks/               # Huey background jobs (in60z tasks/ pattern, plain package)
-├── huey_app.py      # shared RedisHuey instance (REDIS_URL; django.setup() safe)
+├── huey_app.py      # shared RedisExpireHuey instance (results expire after a day) (REDIS_URL; django.setup() safe)
 ├── notifications_tasks.py # send_notification (retries) + 5-min sweep (requeue/prune)
 ├── controls.py      # admin pause gate (Redis flag; stops NEW jobs, drains rest)
 ├── executing.py     # in-flight job tracker (Redis hash + pre/post hooks)
@@ -66,6 +72,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `POST /users/me/email/verify/send/`, `…/verify/` | JWT | mail myself a code / `{code}`; `users/me` carries `email_verified`, `email_available` |
 | `POST /auth/google/` | anon | verifies Google ID token (fail-closed, email_verified required) |
 | `POST /api/token/`, `/refresh/`, `/verify/` | anon | SimpleJWT, rotation + blacklist |
+| `POST /auth/logout/` | anon | `{refresh, push_endpoint?}` → 204; blacklists that refresh token and stops alerts to that browser |
 | `GET/PATCH /users/me/`, `POST /users/me/password/` | JWT | own profile (avatar multipart); a password change signs out other sessions |
 | `GET/POST/DELETE /users/me/links/` | JWT | public host links (values encrypted at rest) |
 | `PUT /users/me/socials/` | JWT | `{INSTAGRAM: "handle or link", …}`: one link per site, blank removes, omitted kinds untouched; links must be on the site's own domain (`clean_social`) |
@@ -77,12 +84,12 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `GET /treks/public/popular/` | anon | open upcoming treks ranked by unique visits + 3x search opens over 7 days (`treks/popularity.py`; detail takes `?via=search`) |
 | `GET /treks/public/` + `/<slug>/` | anon | listed non-draft; filters: difficulty, status, state, min_cost, max_cost; `q` also matches host display_name |
 | `POST /treks/` | JWT | creator becomes HOST (response = detail serializer) |
-| `GET /treks/`, `GET/PATCH/DELETE /treks/{slug}/` | JWT | host list; retrieve = members only; edit = host; delete = creator |
+| `GET /treks/`, `GET/PATCH/DELETE /treks/{slug}/` | JWT | host list; retrieve = members only; edit = host (saves only the sent fields); delete = creator, 400 while CONFIRMED or while any balance is open |
 | `POST /join/<code>/` `{share_health_info?, share_personal_info?}` | JWT | auto-join, capacity- and requirement-checked, idempotent |
 | `GET /join-requirements/?code=` or `?trek=` | JWT | what the host requires + my `missing` profile fields (`treks/requirements.py`) |
 | `POST /join-requests/` | JWT | listed treks by `trek`; WAITLISTED automatically when full. `code` instead of `trek` lets a removed member ask on a private trek |
-| `GET /treks/{slug}/join-requests/` + `POST .../{pk}/decide/` | host | approve/reject + optional note |
-| `GET /treks/{slug}/members/` + `DELETE /{user_id}/` | member/host | display identity only; LEFT rows only for hosts with `?include_left=true` |
+| `GET /treks/{slug}/join-requests/` + `POST .../{pk}/decide/` | host | approve/reject + optional note; open requests listed first; `personal` only while open or approved |
+| `GET /treks/{slug}/members/` + `DELETE /{user_id}/` | member/host | display identity only; LEFT rows only for hosts with `?include_left=true`; `POST /leave/` works for everyone but the creator and frees the gear they carried |
 | `POST /treks/{slug}/members/{user_pk}/promote\|demote\|hold\|activate/` | host (demote = creator) | HELD members lose workspace access until reactivated |
 | `GET /treks/{slug}/summary/` | member | badge counters: unread_messages, open_polls, newest_poll_at, (hosts) pending_requests |
 | `GET /treks/{slug}/highlights/{id}/download/`, `GET /treks/public/{slug}/highlights/{id}/download/` | member / anon while `show_highlights` | attachment stream; the CDN has no CORS, so the SPA cannot save from `image_url` |
@@ -97,7 +104,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | CRUD `/treks/{slug}/general-items/` (assignee may toggle `done`) | read member / write host | |
 | CRUD `/treks/{slug}/personal-items/` | member read/create own **private** items; hosts manage templates | members' private items are invisible to hosts (a host sees only their own) |
 | GET/POST `/treks/{slug}/questions/` + `/questions/{pk}/replies/` | member | host replies auto `is_answer`; `reply_policy=HOSTS_ONLY` blocks member replies; hosts toggle `is_hidden`/`is_answer` but cannot edit others' text |
-| GET/POST `/treks/{slug}/expenses/` + `PATCH /{pk}/` (payer or host) + DELETE (host) · `/settlements/` (delete = creator or host) | member | equal/weights/exact; PATCH only (no PUT), re-splits when the split changes |
+| GET/POST `/treks/{slug}/expenses/` + `PATCH /{pk}/` (payer or host) + DELETE (host) · `/settlements/` (`from_user` optional: a host or the person paid may record it, also for people who left; delete = creator or host) | member | equal/weights/exact; PATCH only (no PUT), re-splits when the split changes |
 | GET `/treks/{slug}/expenses/balances/` · `/stats/` · `/export/` (host) | member/host | balances + fewest-transfers; by member/category/date; CSV |
 | `GET /people/<id>/` | JWT | profile + my connection state; 404 unless `connections.services.can_view`; phone/WhatsApp/email links only for connections or hosts |
 | `POST/DELETE /people/<id>/connect/` | JWT | ask (accepts if they already asked) / withdraw or disconnect; 30-day wait after a decline |
@@ -107,7 +114,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | GET/POST `/notifications/` | JWT | in-app Activity (no chats, no muted events) / mark all read |
 | GET `/notifications/public-key/` | anon | VAPID key for `pushManager.subscribe` (generated on first ask) |
 | GET/PATCH `/notifications/settings/` | JWT | push (`master`, `events`) and email (`email_master`, `email_events`) maps; PATCH: top-level keys are push, `email: {…}` is email |
-| POST/DELETE `/notifications/subscriptions/` | JWT | register/unregister a browser push subscription; endpoint must be a public https host |
+| POST/DELETE `/notifications/subscriptions/` | JWT | register/unregister a browser push subscription; endpoint must be a browser push service (`PUSH_SERVICE_HOSTS`); newest 10 per person |
 
 **Background jobs (Huey + Valkey, compose `huey` service):** every
 `notify()` call persists one `Notification` row (PENDING) per recipient,
@@ -159,6 +166,9 @@ stops new jobs; running work drains). Throttles now live in Valkey too
    `treks.models.active_users()`. The trek detail endpoint still answers
    HELD/LEFT members, with workspace data blanked (the FE needs `my_role`).
    Leaving or removal withdraws health-info consent.
+   Every new way out of a trip (leave, reject, withdraw) must end consent.
+   Trips stop accepting people after their last day (`Trek.has_ended`);
+   `services.complete_ended_trips()` sets COMPLETED two days later.
 5c. **Never public**: private packing items and items addressed to one member.
    DMs are visible to their two parties only — that covers quotes
    (`reply_to`), reactions and previews (use `DirectMessage.visible_body`).
@@ -166,13 +176,29 @@ stops new jobs; running work drains). Throttles now live in Valkey too
    by largest remainder (`_allocate`) and store the result in `exact_amount`,
    so `share_amount()` is authoritative and nets sum to zero. Equal splits
    skip LEFT members. PATCH re-splits only when amount, type or shares
-   change. Balances include removed members who are still in the ledger.
+   change, and a corrected equal split stays with its original people. Balances include removed members who are still in the ledger.
 7. **Annotations with multiple reverse joins need `distinct=True`** on every
    `Count(...)` — otherwise counts multiply across the joined rows. For trek
    cards use `treks.models.with_card_stats()`, and never on a queryset
    filtered through `members__…` (the count shrinks to the matched rows).
+   Host lists add `with_workspace_stats()` (role and section counts as
+   subqueries). Reactions come from the `reactions` GenericRelation: prefetch
+   it in every list. `interactions/test_batching.py` and
+   `treks/test_lifecycle.py` pin the query counts.
+7b. **Uploads** (`treks/uploads.py`): the first bytes of videos and plan files
+   are checked, not only the extension. Views that take files use
+   `UploadThrottleMixin` (multipart = `upload` scope). Plan files get random
+   stored names (`itinerary.models.random_path`) with the real name in
+   `original_name`; never put a plan file URL in a response.
+7c. **Sessions** (`users/tokens.py`): end them with `revoke_sessions(user)`. It
+   blacklists refresh tokens and also refuses older access tokens.
+7d. **Files**: `core/files.py` deletes files through model signals. After a
+   queryset `update()` of a file column call `delete_unused({old_name})`.
+7e. **Logs** hold ids, never names, trip titles, addresses or file keys. New
+   request fields with private text go into `DRF_API_LOGGER_EXCLUDE_KEYS`.
 8. **Migrations**: run `makemigrations` on the host after model edits; the BE
-   container entry point applies them on every boot (idempotent).
+   container entry point applies them on every boot (idempotent). Old containers keep
+   writing during a release, so a new required column needs a `db_default`.
 9. **Read-time presign**: review images etc. store plain file names; serve URLs
    only via `core.s3_urls.sign_media_url` (django-storages does the presigning
    when `DJANGO_USE_S3=true`; local dev falls back to plain media URLs).
@@ -196,7 +222,7 @@ Email, alerts and reminders: see `../AGENTS.md` and `.env.sample`
 ## Testing
 
 `DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test`
-(265 tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
+(540+ tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
 forces DEBUG=false), SQLite `:memory:`, throttles off, `WEBPUSH_DISABLE=True`
 (notify is a no-op; task/delivery paths are unit-tested directly in
 `notifications/tests.py` with a mocked `pywebpush`). Test factories live in

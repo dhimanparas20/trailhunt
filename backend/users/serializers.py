@@ -10,13 +10,13 @@ from datetime import date
 from django.contrib.auth import password_validation
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core import mail
 from core.crypto import lookup_hash
 
 from .models import User, UserProfile, years_between
+from .tokens import revoke_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +40,6 @@ def token_pair_for(user: User) -> dict:
     """Fresh JWT pair (register/google responses include tokens)."""
     refresh = RefreshToken.for_user(user)
     return {"refresh": str(refresh), "access": str(refresh.access_token)}
-
-
-def revoke_refresh_tokens(user: User) -> None:
-    """Blacklist every refresh token issued to ``user`` so far."""
-    for token in OutstandingToken.objects.filter(user=user, blacklistedtoken=None):
-        BlacklistedToken.objects.get_or_create(token=token)
 
 
 class ProfilePublicSerializer(serializers.ModelSerializer):
@@ -271,7 +265,7 @@ class ChangePasswordSerializer(serializers.Serializer):
         user = self.context["request"].user
         user.set_password(self.validated_data["new_password"])
         user.save(update_fields=["password"])
-        revoke_refresh_tokens(user)
+        revoke_sessions(user)
         logger.info("Password changed for user id=%s", user.pk)
         return user
 
@@ -299,3 +293,8 @@ class GoogleAuthSerializer(serializers.Serializer):
             raise serializers.ValidationError({"credential": "Google account has no email address."})
         attrs["google_user"] = info
         return attrs
+
+
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField()
+    push_endpoint = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)

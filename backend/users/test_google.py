@@ -57,6 +57,8 @@ class GetOrCreateTests(APITestBase):
 
     def test_existing_account_is_reused_whatever_the_case_and_left_alone(self):
         existing = make_user("g.person@example.com", first_name="Old")
+        existing.verified_email_hash = existing.email_hash
+        existing.save()
         user, created = get_or_create_google_user({**CLAIMS, "email": "G.PERSON@example.com"})
         self.assertFalse(created)
         self.assertEqual(user.pk, existing.pk)

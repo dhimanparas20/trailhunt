@@ -4,21 +4,38 @@
 # This file builds BOTH production images from their Dockerfiles and runs
 # the whole site on one box:
 #
-#   fe-prod  -> nginx static SPA      (trailhunt.in, port 80)
-#   be-prod  -> gunicorn Django API   (api.trailhunt.in, port 8001)
+#   fe-prod  -> nginx static SPA      (trailhunt.in, 127.0.0.1:8080)
+#   be-prod  -> gunicorn Django API   (api.trailhunt.in, 127.0.0.1:8001)
 #   huey     -> background worker     (web push + notification sweeps)
 #   postgres -> DB (internal only)
+#   valkey   -> job queue + rate limits (internal only)
 #
 # Usage:
 #   cp backend/.env.sample backend/.env   # then fill REAL secrets + PROD_ENV=true
 #   docker compose -f compose.prod.yml up -d --build
 #
+# Both ports listen on this machine only: anyone who could skip the proxy could
+# forge X-Forwarded-For and dodge the rate limits.
 # TLS: terminate in front of this (host nginx/Caddy with certs for both
 # domains), or extend this file with a caddy service later.
 
 name: trailhunt-prod
 
 services:
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    # noeviction + AOF: it holds queued jobs, not only a cache.
+    command: valkey-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    volumes:
+      - valkey_data:/data
+    # No ports: internal only.
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -38,18 +55,22 @@ services:
     build:
       context: ./backend
     restart: unless-stopped
+    stop_grace_period: 40s
     env_file: ./backend/.env
     environment:
       DJANGO_USE_EXTERNAL_DB: "true"
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
+      REDIS_URL: redis://valkey:6379/0
       TZ: Asia/Kolkata
     volumes:
       - be_media:/workspace/media
     ports:
-      - "8001:8000" # host nginx proxies api.trailhunt.in -> here
+      - "127.0.0.1:8001:8000" # host nginx proxies api.trailhunt.in -> here
     depends_on:
       postgres:
+        condition: service_healthy
+      valkey:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ping/', timeout=3)"]
@@ -59,23 +80,26 @@ services:
       start_period: 20s
 
   huey:
-    # Background worker (web push + notification sweeps). REDIS_URL must
-    # point at the box's existing valkey/redis instance via backend/.env.
+    # Background worker (web push, email, reminders, nightly backup).
     build:
       context: ./backend
     restart: unless-stopped
+    stop_grace_period: 40s
     command: ["worker"]  # entrypoint arg → huey_consumer
     env_file: ./backend/.env
     environment:
       DJANGO_USE_EXTERNAL_DB: "true"
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
+      REDIS_URL: redis://valkey:6379/0
       TZ: Asia/Kolkata
     depends_on:
       postgres:
         condition: service_healthy
+      valkey:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import os, redis; redis.from_url(os.environ['REDIS_URL']).ping()"]
+      test: ["CMD", "python", "docker-worker-health.py"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -90,10 +114,11 @@ services:
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
     ports:
-      - "8080:80" # host nginx proxies trailhunt.in -> here
+      - "127.0.0.1:8080:80" # host nginx proxies trailhunt.in -> here
     depends_on:
       - be
 
 volumes:
   pgdata:
   be_media:
+  valkey_data:

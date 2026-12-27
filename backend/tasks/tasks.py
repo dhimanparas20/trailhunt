@@ -16,7 +16,14 @@ from huey.constants import EmptyData
 from huey.utils import Error
 
 # Side-effect imports: register periodic tasks on the shared instance.
-from tasks import alert_hooks, backup_tasks, email_tasks, image_tasks, reminder_tasks  # noqa: F401
+from tasks import (  # noqa: F401
+    alert_hooks,
+    backup_tasks,
+    email_tasks,
+    image_tasks,
+    maintenance_tasks,
+    reminder_tasks,
+)
 from tasks.executing import get_executing, list_executing, register_hooks
 from tasks.huey_app import huey
 from tasks.notifications_tasks import (  # noqa: F401

@@ -3,14 +3,13 @@
 Trips the person hosts alone go with them. In trips that carry on, money records
 (expenses, shares, settlements) must stay or everyone else's balances would stop
 adding up, so such an account is emptied and renamed "Deleted traveller" instead
-of removed. Everything else is deleted either way.
+of removed. Everything else is deleted either way, stored files included
+(core.files).
 """
 
 import logging
 import secrets
 
-from django.apps import apps
-from django.core.files.storage import default_storage
 from django.db import models, transaction
 from django.db.models import Count, Q
 
@@ -39,43 +38,6 @@ def preview(user) -> dict:
     }
 
 
-def _file_fields():
-    for model in apps.get_models():
-        for field in model._meta.concrete_fields:
-            if isinstance(field, models.FileField):
-                yield model, field.name
-
-
-def _files_of(queryset) -> set[str]:
-    names = [f.name for f in queryset.model._meta.concrete_fields if isinstance(f, models.FileField)]
-    return {value for row in queryset.values_list(*names) for value in row if value} if names else set()
-
-
-def _delete_unused_files(names: set[str]) -> None:
-    for name in names:
-        if any(model._base_manager.filter(**{field: name}).exists() for model, field in _file_fields()):
-            continue
-        try:
-            default_storage.delete(name)
-        except Exception:  # the account is gone already; a stray file is only logged
-            logger.warning("Could not delete an uploaded file", exc_info=True)
-
-
-def _trek_files(treks) -> set[str]:
-    from itinerary.models import ItineraryDay, ItineraryFile
-    from treks.models import TripHighlight
-    from users.models import HostReviewImage
-
-    ids = list(treks.values_list("pk", flat=True))
-    return (
-        _files_of(Trek.objects.filter(pk__in=ids))
-        | _files_of(TripHighlight.objects.filter(trek_id__in=ids))
-        | _files_of(ItineraryDay.objects.filter(trek_id__in=ids))
-        | _files_of(ItineraryFile.objects.filter(trek_id__in=ids))
-        | _files_of(HostReviewImage.objects.filter(review__trek_id__in=ids))
-    )
-
-
 def _relations():
     """Every foreign key that points at a user, including the unnamed ones."""
     for rel in User._meta.get_fields(include_hidden=True):
@@ -85,13 +47,8 @@ def _relations():
 
 @transaction.atomic
 def delete_account(user) -> None:
-    from users.models import HostReviewImage
-
     user = User.objects.select_for_update().get(pk=user.pk)
     doomed = sole_hosted_treks(user)
-    files = _trek_files(doomed)
-    files |= _files_of(UserProfile.objects.filter(user=user))
-    files |= _files_of(HostReviewImage.objects.filter(Q(review__author=user) | Q(review__host=user)))
     Trek.objects.filter(pk__in=list(doomed.values_list("pk", flat=True))).delete()
 
     # Trips that carry on pass to another host, or "created_by" would delete them.
@@ -111,7 +68,6 @@ def delete_account(user) -> None:
         _empty(user)
     else:
         user.delete()
-    transaction.on_commit(lambda: _delete_unused_files(files))
 
 
 def _empty(user: User) -> None:

@@ -8,6 +8,7 @@ listed treks, by a request the hosts approve.
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from core.fields import EncryptedTextField
@@ -170,8 +171,13 @@ class Trek(models.Model):
 
     @property
     def is_open_for_joining(self) -> bool:
-        """Join links work while the trek is still ahead of the group."""
-        return self.status in (self.Status.PLANNING, self.Status.CONFIRMED)
+        """Join links work until the last day; trips without dates stay open."""
+        return self.status in (self.Status.PLANNING, self.Status.CONFIRMED) and not self.has_ended
+
+    @property
+    def has_ended(self) -> bool:
+        last_day = self.end_date or self.start_date
+        return bool(last_day and last_day < timezone.localdate())
 
     @property
     def member_count(self) -> int:
@@ -262,6 +268,13 @@ class TrekMember(models.Model):
         return f"{self.user.display_name} @ {self.trek.title} ({self.role})"
 
 
+def ended_before(day, prefix: str = "") -> models.Q:
+    """Trips whose last day was before ``day``; trips without dates never match."""
+    return models.Q(**{f"{prefix}end_date__lt": day}) | models.Q(
+        **{f"{prefix}end_date__isnull": True, f"{prefix}start_date__lt": day}
+    )
+
+
 GENDER_KEYS = ("male", "female", "other")
 
 
@@ -297,6 +310,27 @@ def with_card_stats(queryset):
         **_gender_counts("members__"),
         avg_rating_ann=models.Avg("reviews__rating"),
         review_count_ann=models.Count("reviews", distinct=True),
+    )
+
+
+WORKSPACE_COUNTS = {"days": {}, "general_items": {}, "questions": {"is_hidden": False}, "expenses": {}}
+
+
+def with_workspace_stats(queryset, user):
+    """Annotate what ``TrekDetailSerializer`` otherwise asks per trek: the
+    viewer's role and the section counts. Subqueries, so ``with_card_stats``
+    joins are not multiplied."""
+
+    def count(relation: str, filters: dict):
+        rows = Trek._meta.get_field(relation).related_model.objects.filter(trek=models.OuterRef("pk"), **filters)
+        grouped = rows.order_by().values("trek").annotate(total=models.Count("pk")).values("total")
+        return Coalesce(models.Subquery(grouped), 0)
+
+    return queryset.annotate(
+        my_role_ann=models.Subquery(
+            TrekMember.objects.filter(trek=models.OuterRef("pk"), user=user).values("role")[:1]
+        ),
+        **{f"{name}_total_ann": count(name, filters) for name, filters in WORKSPACE_COUNTS.items()},
     )
 
 

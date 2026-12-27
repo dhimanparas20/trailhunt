@@ -8,6 +8,7 @@ import hashlib
 import logging
 
 from django.conf import settings
+from django.utils import timezone
 
 from tasks.huey_app import huey
 
@@ -15,8 +16,11 @@ logger = logging.getLogger(__name__)
 
 RETRIES = 3
 RETRY_DELAY = 30
-# One chat alert mail per conversation in this window.
-CHAT_QUIET_SECONDS = 900
+# The same alert (for chats: the same conversation) is mailed once per window.
+QUIET_SECONDS = 900
+# Asking, withdrawing and asking again must not fill somebody's inbox.
+REQUEST_QUIET_SECONDS = 24 * 3600
+ALERTS_PER_USER_PER_DAY = 40
 
 
 def enqueue(task, *args) -> None:
@@ -77,25 +81,51 @@ def send_alert_email(user_id: int, event: str, title: str, detail: str, url: str
     user = _user(pk=user_id)
     if user is None or not mail.available() or not email_recipients([user_id], event):
         return
-    if event in CHAT_EVENTS:
-        thread = hashlib.sha256(f"{user_id}|{event}|{url}".encode()).hexdigest()[:24]
-        try:
-            if not get_redis().set(f"mail:chat:{thread}", "1", ex=CHAT_QUIET_SECONDS, nx=True):
-                return
-        except Exception:  # noqa: BLE001 — without the store, skip rather than flood
+    # Chats: one mail per conversation. Others: not the same news twice.
+    subject = "" if event in CHAT_EVENTS else f"{title}|{detail}"
+    quiet = REQUEST_QUIET_SECONDS if event == "connection_request" else QUIET_SECONDS
+    digest = hashlib.sha256(f"{user_id}|{event}|{url}|{subject}".encode()).hexdigest()[:24]
+    sent_key = f"mail:sent:{digest}"
+    try:
+        store = get_redis()
+        if not store.set(sent_key, "1", ex=quiet, nx=True):
             return
-    mail.deliver(
-        "notice",
-        to=user.email,
-        subject=title,
-        context={
-            "heading": title,
-            "label": EVENTS[event].label,
-            "detail": detail,
-            "trek_title": trek_title,
-            "action_url": mail.app_url(url),
-        },
-    )
+        if not _within_daily_limits(store, user_id):
+            logger.warning("Daily email limit reached; skipped an alert for user_id=%s", user_id)
+            return
+    except Exception:  # noqa: BLE001 — without the store, skip rather than flood
+        return
+    try:
+        mail.deliver(
+            "notice",
+            to=user.email,
+            subject=title,
+            context={
+                "heading": title,
+                "label": EVENTS[event].label,
+                "detail": detail,
+                "trek_title": trek_title,
+                "action_url": mail.app_url(url),
+            },
+        )
+    except Exception:
+        store.delete(sent_key)  # or the retry would think it was sent
+        raise
+
+
+def _within_daily_limits(store, user_id: int) -> bool:
+    """Count one alert. The mail account has a daily quota, and codes for
+    sign-up and password reset must always fit in it."""
+    day = timezone.localdate().isoformat()
+    for key, limit in (
+        (f"mail:day:{day}:user:{user_id}", ALERTS_PER_USER_PER_DAY),
+        (f"mail:day:{day}:all", settings.ALERT_EMAILS_PER_DAY),
+    ):
+        count = store.incr(key)
+        store.expire(key, 2 * 86400)
+        if count > limit:
+            return False
+    return True
 
 
 @huey.task(retries=2, retry_delay=60)

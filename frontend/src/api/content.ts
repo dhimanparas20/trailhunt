@@ -2,7 +2,7 @@
  * Itinerary, checklist, Q&A and expenses endpoints.
  */
 
-import { api, query, type Identity, type Page } from "./client";
+import { allPages, api, query, type Identity, type Page } from "./client";
 /* -------------------------------- itinerary ------------------------------- */
 
 export interface ItineraryDay {
@@ -30,7 +30,7 @@ export interface ItineraryFile {
 }
 
 export function listDays(slug: string) {
-  return api<Page<ItineraryDay>>(`/api/v1/treks/${slug}/itinerary/days/?page_size=100`);
+  return allPages<ItineraryDay>(`/api/v1/treks/${slug}/itinerary/days/`);
 }
 
 export function createDay(slug: string, day: Omit<ItineraryDay, "id" | "image_url">) {
@@ -57,7 +57,7 @@ export function deleteDay(slug: string, id: number) {
 }
 
 export function listFiles(slug: string) {
-  return api<Page<ItineraryFile>>(`/api/v1/treks/${slug}/itinerary/files/?page_size=100`);
+  return allPages<ItineraryFile>(`/api/v1/treks/${slug}/itinerary/files/`);
 }
 
 export function uploadFile(slug: string, title: string, file: File) {
@@ -77,9 +77,9 @@ export function fetchFileContent(slug: string, id: number) {
   );
 }
 
-export function fileDownloadUrl(slug: string, id: number) {
-  const base = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
-  return `${base}/api/v1/treks/${slug}/itinerary/files/${id}/download/`;
+/** Members only: fetch it with downloadFile(), a plain link would be refused. */
+export function fileDownloadPath(slug: string, id: number) {
+  return `/api/v1/treks/${slug}/itinerary/files/${id}/download/`;
 }
 
 /* -------------------------------- checklist ------------------------------- */
@@ -137,7 +137,7 @@ export function toggleChecklistItem(slug: string, id: number, checked: boolean) 
 }
 
 export function listGeneralItems(slug: string) {
-  return api<Page<GeneralItem>>(`/api/v1/treks/${slug}/general-items/?page_size=100`);
+  return allPages<GeneralItem>(`/api/v1/treks/${slug}/general-items/`);
 }
 
 export function createGeneralItem(slug: string, item: Record<string, unknown>) {
@@ -165,7 +165,7 @@ export interface PersonalItem {
 }
 
 export function listPersonalItems(slug: string) {
-  return api<Page<PersonalItem>>(`/api/v1/treks/${slug}/personal-items/?page_size=100`);
+  return allPages<PersonalItem>(`/api/v1/treks/${slug}/personal-items/`);
 }
 
 export function createPersonalItem(slug: string, item: Record<string, unknown>) {
@@ -297,6 +297,8 @@ export interface BalanceRow {
 }
 
 export interface SuggestedTransfer {
+  from_user_id: number;
+  to_user_id: number;
   from_user: string;
   to_user: string;
   amount: string;
@@ -355,11 +357,15 @@ export function getBalances(slug: string) {
   return api<Balances>(`/api/v1/treks/${slug}/expenses/balances/`);
 }
 
-export function listSettlements(slug: string, page = 1) {
-  return api<Page<SettlementRow>>(`/api/v1/treks/${slug}/settlements/${query({ page })}`);
+export function listSettlements(slug: string) {
+  return allPages<SettlementRow>(`/api/v1/treks/${slug}/settlements/`);
 }
 
-export function createSettlement(slug: string, settlement: { to_user: number; amount: string; note?: string }) {
+/** `from_user` is who paid, when that is not you: hosts and the person repaid may record it. */
+export function createSettlement(
+  slug: string,
+  settlement: { to_user: number; from_user?: number; amount: string; note?: string },
+) {
   return api<SettlementRow>(`/api/v1/treks/${slug}/settlements/`, { method: "POST", body: settlement });
 }
 
@@ -367,7 +373,7 @@ export function deleteSettlement(slug: string, id: number) {
   return api<void>(`/api/v1/treks/${slug}/settlements/${id}/`, { method: "DELETE" });
 }
 
-export function expenseExportUrl(slug: string) {
-  const base = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
-  return `${base}/api/v1/treks/${slug}/expenses/export/`;
+/** Hosts only: fetch it with downloadFile(). */
+export function expenseExportPath(slug: string) {
+  return `/api/v1/treks/${slug}/expenses/export/`;
 }

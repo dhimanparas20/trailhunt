@@ -150,6 +150,7 @@ if env_bool("DJANGO_USE_EXTERNAL_DB", False):
             "HOST": env_str("POSTGRES_HOST", "postgres"),
             "PORT": env_str("POSTGRES_PORT", "5432"),
             "CONN_MAX_AGE": env_int("POSTGRES_CONN_MAX_AGE", 60),
+            "CONN_HEALTH_CHECKS": True,
             "OPTIONS": {"connect_timeout": 10},
         }
     }
@@ -181,7 +182,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # DRF / API
 # --------------------------------------------------------------------------- #
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ("rest_framework_simplejwt.authentication.JWTAuthentication",),
+    "DEFAULT_AUTHENTICATION_CLASSES": ("users.tokens.RevocableJWTAuthentication",),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_PAGINATION_CLASS": "core.pagination.StandardPagination",
     "PAGE_SIZE": 20,
@@ -201,7 +202,7 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_THROTTLE_RATES": {
         "anon": "60/min",
-        "user": "120/min",
+        "user": "300/min",  # one trip page asks for about ten things
         "register": "10/hour",
         "auth": "30/min",
         "write": "30/min",
@@ -230,6 +231,7 @@ SIMPLE_JWT = {
     # before a jump is "from the future" and a fresh login is refused.
     "LEEWAY": timedelta(seconds=60),
     "AUTH_HEADER_TYPES": ("Bearer",),
+    "TOKEN_REFRESH_SERIALIZER": "users.tokens.RefreshSerializer",
 }
 
 SPECTACULAR_SETTINGS = {
@@ -237,23 +239,28 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "Trekking portal API: treks, itineraries, checklists, Q&A and expense splits.",
     "VERSION": __version__,
     "SERVE_INCLUDE_SCHEMA": False,
+    # Open during development; in production only for people signed in to /admin/.
+    "SERVE_PERMISSIONS": [
+        "rest_framework.permissions.IsAdminUser" if PROD_ENV else "rest_framework.permissions.AllowAny"
+    ],
+    "SERVE_AUTHENTICATION": ["rest_framework.authentication.SessionAuthentication"],
     "COMPONENT_SPLIT_REQUEST": True,
     # Same field name ("category"/"kind"/"status") on different models →
     # name the enums explicitly so /api/schema/ renders warning-free.
     "ENUM_NAME_OVERRIDES": {
-        "TrekKindEnum": "treks.models.Trek.Kind.choices",
-        "TrekStatusEnum": "treks.models.Trek.Status.choices",
-        "JoinRequestStatusEnum": "treks.models.JoinRequest.Status.choices",
-        "TrekLinkKindEnum": "treks.models.TrekLink.Kind.choices",
-        "ProfileLinkKindEnum": "users.models.ProfileLink.Kind.choices",
-        "ItineraryFileKindEnum": "itinerary.models.ItineraryFile.Kind.choices",
-        "ExpenseCategoryEnum": "expenses.models.Expense.Category.choices",
-        "ChecklistCategoryEnum": "checklists.models.GeneralItem.Category.choices",
-        "PersonalItemCategoryEnum": "checklists.models.PersonalItem.Category.choices",
+        "TrekKindEnum": "treks.models.Trek.Kind",
+        "TrekStatusEnum": "treks.models.Trek.Status",
+        "JoinRequestStatusEnum": "treks.models.JoinRequest.Status",
+        "TrekLinkKindEnum": "treks.models.TrekLink.Kind",
+        "ProfileLinkKindEnum": "users.models.ProfileLink.Kind",
+        "ItineraryFileKindEnum": "itinerary.models.ItineraryFile.Kind",
+        "ExpenseCategoryEnum": "expenses.models.Expense.Category",
+        "ChecklistCategoryEnum": "checklists.models.GeneralItem.Category",
+        "PersonalItemCategoryEnum": "checklists.models.PersonalItem.Category",
     },
 }
 
-# drf-api-logger: admin-visible access logs; bodies masked, admin + ping skipped.
+# drf-api-logger: admin-visible log of changes; bodies masked, kept 14 days (core.maintenance).
 DRF_API_LOGGER_DATABASE = True
 DRF_API_LOGGER_SIGNAL = False
 DRF_API_LOGGER_EXCLUDE_KEYS = [
@@ -298,11 +305,21 @@ DRF_API_LOGGER_EXCLUDE_KEYS = [
     "endpoint",
     "p256dh",
     "auth",
+    "push_endpoint",
+    # What people write to one person, and what they share to join a trip.
+    "note",
+    "host_reply",
+    "personal",
+    "full_name",
+    "age",
 ]
 DRF_API_LOGGER_SKIP_NAMESPACE = ["admin"]
-DRF_API_LOGGER_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+# The join route has the code in its path; the others are only noise.
+DRF_API_LOGGER_SKIP_URL_NAME = ["join-via-code", "ping", "uptime"]
+# Changes only. Reads were most of the rows; failed ones are in the access log.
+DRF_API_LOGGER_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
 DRF_API_LOGGER_MAX_REQUEST_BODY_SIZE = 32768
-DRF_API_LOGGER_MAX_RESPONSE_BODY_SIZE = 65536
+DRF_API_LOGGER_MAX_RESPONSE_BODY_SIZE = 16384
 DRF_LOGGER_QUEUE_MAX_SIZE = 50
 DRF_LOGGER_INTERVAL = 10
 
@@ -355,6 +372,8 @@ DEFAULT_FROM_EMAIL = env_str("DEFAULT_FROM_EMAIL", f"TrailHunt <{EMAIL_HOST_USER
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 # Comma-separated; unhandled errors are mailed here (core.alerts).
 ADMIN_ALERT_EMAIL = env_list("ADMIN_ALERT_EMAIL")
+# Alert mails a day over all users. Gmail allows 500; the rest is for codes.
+ALERT_EMAILS_PER_DAY = env_int("ALERT_EMAILS_PER_DAY", 350)
 # Trip reminders go out when a trip starts within this many days.
 TRIP_REMINDER_DAYS = max(env_int("TRIP_REMINDER_DAYS", 3), 1)
 
@@ -362,6 +381,13 @@ TRIP_REMINDER_DAYS = max(env_int("TRIP_REMINDER_DAYS", 3), 1)
 # results from GitHub. Empty = that part of the page is left out.
 GITHUB_TOKEN = env_str("GITHUB_TOKEN")
 GITHUB_REPO = env_str("GITHUB_REPO", "dhimanparas20/trailhunt")
+
+# Lock out password guessing (core.login_guard).
+LOGIN_GUARD = True
+
+# The only hosts pushes are sent to, subdomains included: Chrome and Edge,
+# Firefox, Windows, Safari.
+PUSH_SERVICE_HOSTS = ["googleapis.com", "google.com", "push.services.mozilla.com", "notify.windows.com", "push.apple.com"]
 
 # Web push (notifications app). WEBPUSH_DISABLE is for the test suite only;
 # VAPID keys are optional — the first send generates + caches a DB pair.
@@ -388,7 +414,8 @@ MEDIA_ROOT = Path(env_str("MEDIA_ROOT", str(BASE_DIR / "media")))
 # --------------------------------------------------------------------------- #
 DJANGO_USE_S3 = env_bool("DJANGO_USE_S3", False)
 
-# Nightly database backup (core.backups): a private bucket, never the media one.
+# Nightly database backup (core.backups). It may share the media bucket, in a
+# folder of its own that the CDN must not serve.
 BACKUP_S3_BUCKET = env_str("BACKUP_S3_BUCKET")
 BACKUP_S3_PREFIX = env_str("BACKUP_S3_PREFIX", "backups/trailhunt")
 BACKUP_S3_REGION = env_str("BACKUP_S3_REGION", env_str("AWS_S3_REGION_NAME", "ap-south-1"))
@@ -430,6 +457,8 @@ if DJANGO_USE_S3:
         AWS_S3_PRESIGN_EXPIRE_SECONDS_DEBUG if DEBUG else AWS_S3_PRESIGN_EXPIRE_SECONDS
     )
     AWS_S3_FILE_OVERWRITE = env_bool("AWS_S3_FILE_OVERWRITE", True)
+    # Larger files go through a temporary file instead of memory.
+    AWS_S3_MAX_MEMORY_SIZE = 5 * 1024 * 1024
     AWS_DEFAULT_ACL = None  # bucket-owner enforced; no object ACLs
 
     _s3_base = (
@@ -440,7 +469,7 @@ if DJANGO_USE_S3:
     STATIC_URL = f"{_s3_base}/{AWS_LOCATION}/static/"
     MEDIA_URL = f"{_s3_base}/{AWS_LOCATION}/media/"
     STORAGES["staticfiles"]["BACKEND"] = "storages.backends.s3.S3StaticStorage"
-    STORAGES["default"]["BACKEND"] = "storages.backends.s3.S3Storage"
+    STORAGES["default"]["BACKEND"] = "core.storage.MediaStorage"
     # Uploads keep the user's file name: overwriting would let two people's
     # "IMG_0001.jpg" replace each other. Only static files may overwrite.
     STORAGES["default"]["OPTIONS"] = {"file_overwrite": False}
@@ -504,6 +533,9 @@ TIME_ZONE = "Asia/Kolkata"
 USE_I18N = True
 USE_TZ = True
 
+# Spreadsheet programs run cells that start with "=".
+IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT = True
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # --------------------------------------------------------------------------- #
@@ -525,6 +557,9 @@ LOGGING = {
         },
     },
     "root": {"handlers": ["console"], "level": env_str("LOG_LEVEL", "INFO")},
+    # The consumer adds its own handler to this logger; passing records on to
+    # the root as well printed every line twice.
+    "loggers": {"huey": {"level": "INFO", "propagate": False}},
 }
 
 # Silence successful /ping/ healthchecks in gunicorn's access log. The dev

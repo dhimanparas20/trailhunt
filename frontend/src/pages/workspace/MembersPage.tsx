@@ -12,7 +12,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { useWorkspace } from "./TrekWorkspace";
 import { GenderCounts, ConnectButton, GenderTag, PersonAvatar, placeOf } from "../../components/people";
-import { Badge, Button, ConfirmDialog, EmptyState, GlassCard, Pagination, Skeleton } from "../../components/ui";
+import { Badge, Button, ConfirmDialog, Dialog, EmptyState, GlassCard, LoadError, Pagination, Skeleton } from "../../components/ui";
 import { Link } from "react-router-dom";
 
 export function MembersPage() {
@@ -25,7 +25,7 @@ export function MembersPage() {
   const [confirmLeave, setConfirmLeave] = useState(false);
 
   const [page, setPage] = useState(1);
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["members", slug, page],
     queryFn: () => api.listMembers(slug, page),
   });
@@ -83,9 +83,11 @@ export function MembersPage() {
       </div>
     );
   }
-  if (!data) return null;
+  if (!data) return <LoadError title="Couldn't load the crew" busy={isFetching} onRetry={() => void refetch()} />;
 
   const canManage = trek.is_host || trek.is_platform_admin;
+  // The creator runs the trip and cannot leave it; co-hosts can.
+  const canLeave = trek.my_role === "PARTICIPANT" || (trek.my_role === "HOST" && trek.host_id !== me?.id);
   const busy =
     promote.isPending || demote.isPending || hold.isPending || activate.isPending || remove.isPending;
 
@@ -215,8 +217,7 @@ export function MembersPage() {
       {/* Host-only safety card: opens the consented member's details. */}
       {healthUserId !== null ? <SafetyCard slug={slug} userId={healthUserId} onClose={() => setHealthUserId(null)} /> : null}
 
-      {/* Participants can leave the trip (hosts/creator cannot). */}
-      {trek.my_role === "PARTICIPANT" ? (
+      {canLeave ? (
         <GlassCard className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-ink">Your membership</p>
@@ -296,19 +297,11 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
     retry: false,
   });
 
-  const denied = health.isError;
+  // Only a refusal says something about the member; anything else is our failure.
+  const denied = health.error instanceof ApiError && health.error.status === 403;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Shared details"
-      className="scrim"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <GlassCard className="rise w-full max-w-md">
+    <Dialog title="Shared details" header={false} className="max-w-md" onClose={onClose}>
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="flex items-center gap-2 text-lg font-bold text-ink">
@@ -318,7 +311,7 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
               {health.data?.display_name ?? "…"} · shared with you at join time
             </p>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="press rounded-lg p-1.5 text-muted hover:text-ink">
+          <button type="button" aria-label="Close" onClick={onClose} className="press -mt-2 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-xl text-muted hover:text-ink">
             <XCircle size={16} />
           </button>
         </div>
@@ -332,7 +325,11 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
               You only see details people agreed to share when they joined.
             </p>
           </div>
-        ) : health.data ? (
+        ) : !health.data ? (
+          <div className="mt-5">
+            <LoadError title="Couldn't load the details" busy={health.isFetching} onRetry={() => void health.refetch()} />
+          </div>
+        ) : (
           <div className="mt-5 flex flex-col gap-3">
             {health.data.personal ? (
               <>
@@ -375,13 +372,12 @@ function SafetyCard({ slug, userId, onClose }: { slug: string; userId: number; o
               <DetailRow label="Build" value={`${health.data.height_cm} cm · ${health.data.weight_kg} kg`} />
             ) : null}
           </div>
-        ) : null}
+        )}
 
         <div className="mt-5 flex justify-end">
           <Button onClick={onClose}>Close</Button>
         </div>
-      </GlassCard>
-    </div>
+    </Dialog>
   );
 }
 

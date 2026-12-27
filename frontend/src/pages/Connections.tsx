@@ -13,7 +13,7 @@ import * as people from "../api/connections";
 import { useToast } from "../components/Toast";
 import { useConnectionSummary } from "../components/layout";
 import { ConnectButton, PersonAvatar, placeOf, useRefreshConnections } from "../components/people";
-import { Avatar, Button, EmptyState, GlassCard, Input, Pagination, Skeleton } from "../components/ui";
+import { Avatar, Button, EmptyState, GlassCard, Input, LoadError, Pagination, Skeleton } from "../components/ui";
 import { formatDate, formatDateTime } from "../lib/format";
 
 const BOXES: { key: people.RequestBox; label: string }[] = [
@@ -98,15 +98,6 @@ function Rows() {
   );
 }
 
-function LoadError({ retry }: { retry: () => void }) {
-  return (
-    <GlassCard className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-ink-2">Could not load this list.</p>
-      <Button onClick={retry}>Try again</Button>
-    </GlassCard>
-  );
-}
-
 /** A person row: the identity links to their profile, actions sit beside it. */
 function PersonRow({
   person,
@@ -142,7 +133,7 @@ function Chats() {
   });
 
   if (chats.isLoading) return <Rows />;
-  if (!chats.data) return <LoadError retry={() => void chats.refetch()} />;
+  if (!chats.data) return <LoadError title="Couldn't load this list" busy={chats.isFetching} onRetry={() => void chats.refetch()} />;
   if (chats.data.items.length === 0) {
     return (
       <div className="flex flex-col gap-5">
@@ -213,7 +204,7 @@ function Friends() {
   });
 
   if (friends.isLoading) return <Rows />;
-  if (!friends.data) return <LoadError retry={() => void friends.refetch()} />;
+  if (!friends.data) return <LoadError title="Couldn't load this list" busy={friends.isFetching} onRetry={() => void friends.refetch()} />;
   const { items, pages } = friends.data;
   const none = items.length === 0 && !q;
 
@@ -346,7 +337,7 @@ function Requests() {
       {requests.isLoading ? (
         <Rows />
       ) : !requests.data ? (
-        <LoadError retry={() => void requests.refetch()} />
+        <LoadError title="Couldn't load this list" busy={requests.isFetching} onRetry={() => void requests.refetch()} />
       ) : requests.data.items.length === 0 ? (
         <EmptyState icon={<HandWaving size={26} />} title={EMPTY_BOX[box][0]} note={EMPTY_BOX[box][1]} />
       ) : (
@@ -393,7 +384,7 @@ function Activity() {
   }, [loaded, queryClient]);
 
   if (activity.isLoading) return <Rows />;
-  if (!activity.data) return <LoadError retry={() => void activity.refetch()} />;
+  if (!activity.data) return <LoadError title="Couldn't load this list" busy={activity.isFetching} onRetry={() => void activity.refetch()} />;
   if (activity.data.items.length === 0) {
     return (
       <EmptyState

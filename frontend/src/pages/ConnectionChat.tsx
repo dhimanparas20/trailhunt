@@ -9,11 +9,12 @@ import { ApiError } from "../api/client";
 import * as people from "../api/connections";
 import { EmojiPicker } from "../components/EmojiPicker";
 import { useToast } from "../components/Toast";
-import { Avatar, Button, EmptyState, Skeleton } from "../components/ui";
+import { Avatar, Button, EmptyState, LoadError, Skeleton } from "../components/ui";
 import { formatDate } from "../lib/format";
 
 const PAGE = 50;
 const POLL_MS = 5_000;
+const RETRY_MS = 15_000;
 
 /** One to three emojis and nothing else: shown large, without a bubble. */
 const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*\s*){1,3}$/u;
@@ -41,7 +42,11 @@ function Chat({ userId }: { userId: string }) {
   const chat = useQuery({
     queryKey: ["chat", userId, limit],
     queryFn: () => people.getChat(userId, limit),
-    refetchInterval: (query) => (query.state.status === "error" ? false : POLL_MS),
+    // A dropped signal only slows polling down; a refused chat stops it.
+    refetchInterval: ({ state }) => {
+      if (state.status !== "error") return POLL_MS;
+      return state.error instanceof ApiError && [403, 404].includes(state.error.status) ? false : RETRY_MS;
+    },
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -130,10 +135,11 @@ function Chat({ userId }: { userId: string }) {
     const missing = chat.error instanceof ApiError && chat.error.status === 404;
     return (
       <div className="flex flex-col gap-4">
-        <EmptyState
-          title={missing ? "This chat isn't available" : "Could not load this chat"}
-          note={missing ? "You can message people once you're connected with them." : "Check your connection and try again."}
-        />
+        {missing ? (
+          <EmptyState title="This chat isn't available" note="You can message people once you're connected with them." />
+        ) : (
+          <LoadError title="Couldn't load this chat" busy={chat.isFetching} onRetry={() => void chat.refetch()} />
+        )}
         <Link to="/connections" className="flex min-h-11 items-center justify-center font-semibold text-accent">
           Back to your chats
         </Link>

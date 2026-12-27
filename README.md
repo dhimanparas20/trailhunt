@@ -39,7 +39,7 @@ docker compose exec be python manage.py shell -c 'exec(open("/workspace/seed_pro
   analytics dashboard at **/admin/analytics/** (users, trips by status, signups chart,
   pending join requests) and per-trip QR join codes.
 
-Rich-demo logins (password `TrailHunt@2026`): `paras@trailhunt.in` (hosts 3 trips),
+Rich-demo logins (password: your `SEED_PASSWORD`, or the random one the seed prints): `paras@trailhunt.in` (hosts 3 trips),
 `meera@trailhunt.in` (host + poll/DM demos), `rahul@trailhunt.in` (co-host on Spiti),
 `dev@trailhunt.in` (on hold on Goa), plus kavya / sanjay / isha / arjun.
 

@@ -13,6 +13,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from checklists.models import GeneralItem, ItemCompletion, PersonalItem
+from core import alerts
 from expenses.services import compute_balances
 from treks.models import Trek, active_users
 
@@ -49,31 +50,41 @@ def send_trip_reminders(today=None) -> int:
     )
     sent = 0
     for trek in treks:
-        owed = {row["user_id"]: -row["net"] for row in compute_balances(trek) if row["net"] < 0}
-        done = set(TripReminder.objects.filter(trek=trek).values_list("user_id", flat=True))
-        days = (trek.start_date - today).days
-        for user in active_users(trek):
-            if user.pk in done or not user.is_active:
-                continue
-            unpacked, debt = unpacked_count(trek, user), owed.get(user.pk)
-            if not (unpacked or debt):
-                continue
-            # Claim first: two overlapping runs cannot both send.
-            claim, created = TripReminder.objects.get_or_create(trek=trek, user=user)
-            if not created:
-                continue
-            try:
-                notify(
-                    [user],
-                    "trip_reminder",
-                    title=f"⏰ {trek.title} starts {'tomorrow' if days == 1 else f'in {days} days'}",
-                    body=_body(unpacked, debt, trek.currency),
-                    url=f"/trek/{trek.slug}/{'checklist' if unpacked else 'expenses'}",
-                    trek_title=trek.title,
-                )
-            except Exception:
-                claim.delete()
-                raise
-            sent += 1
+        try:
+            sent += _remind(trek, today)
+        except Exception as exc:  # one broken trip must not silence the others
+            logger.exception("Reminders failed for trek_id=%s", trek.pk)
+            alerts.report(exc, where="trip reminders")
     logger.info("Trip reminders sent=%s", sent)
+    return sent
+
+
+def _remind(trek, today) -> int:
+    sent = 0
+    owed = {row["user_id"]: -row["net"] for row in compute_balances(trek) if row["net"] < 0}
+    done = set(TripReminder.objects.filter(trek=trek).values_list("user_id", flat=True))
+    days = (trek.start_date - today).days
+    for user in active_users(trek):
+        if user.pk in done or not user.is_active:
+            continue
+        unpacked, debt = unpacked_count(trek, user), owed.get(user.pk)
+        if not (unpacked or debt):
+            continue
+        # Claim first: two overlapping runs cannot both send.
+        claim, created = TripReminder.objects.get_or_create(trek=trek, user=user)
+        if not created:
+            continue
+        try:
+            notify(
+                [user],
+                "trip_reminder",
+                title=f"⏰ {trek.title} starts {'tomorrow' if days == 1 else f'in {days} days'}",
+                body=_body(unpacked, debt, trek.currency),
+                url=f"/trek/{trek.slug}/{'checklist' if unpacked else 'expenses'}",
+                trek_title=trek.title,
+            )
+        except Exception:
+            claim.delete()
+            raise
+        sent += 1
     return sent

@@ -12,15 +12,19 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.parsers import JSONObjectParser
 from core.throttling import SCOPED_THROTTLES, RedisScopedRateThrottle
+from notifications.models import PushSubscription
 from users import account
 
 from .email_services import mark_verified, send_signup_code, welcome
 from .serializers import (
     ChangePasswordSerializer,
     GoogleAuthSerializer,
+    LogoutSerializer,
     RegisterSerializer,
     UserMeSerializer,
     token_pair_for,
@@ -60,14 +64,14 @@ class GoogleAuthView(APIView):
         request=GoogleAuthSerializer,
         # User fields + access/refresh; documented inline to keep the
         # serializer module free of a one-off response type.
-        responses={
+        responses={(200, "application/json"): {
             "type": "object",
             "properties": {
                 "access": {"type": "string"},
                 "refresh": {"type": "string"},
             },
             "additionalProperties": True,
-        },
+        }},
     )
     def post(self, request):
         serializer = GoogleAuthSerializer(data=request.data)
@@ -83,6 +87,33 @@ class GoogleAuthView(APIView):
         payload = UserMeSerializer(user, context={"request": request}).data
         payload.update(token_pair_for(user))
         return Response(payload, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class LogoutView(APIView):
+    """POST /api/v1/auth/logout/ {refresh, push_endpoint?} → 204.
+
+    The refresh token is the proof, so this works after the access token ran
+    out. Ends that session and stops alerts to that browser.
+    """
+
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [RedisScopedRateThrottle]
+    throttle_scope = "auth"
+
+    @extend_schema(request=LogoutSerializer, responses={204: None})
+    def post(self, request):
+        serializer = LogoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            token = RefreshToken(serializer.validated_data["refresh"])
+            token.blacklist()
+        except TokenError:  # already ended: the caller is signed out either way
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        endpoint = serializer.validated_data["push_endpoint"]
+        if endpoint:
+            PushSubscription.objects.filter(user_id=token["user_id"], endpoint=endpoint).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class MeView(generics.RetrieveUpdateAPIView):

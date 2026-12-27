@@ -13,6 +13,8 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from django.db import close_old_connections
+
 from core.redis_util import get_redis
 from tasks.huey_app import huey
 
@@ -164,6 +166,13 @@ def _safe_hdel(*task_ids: str) -> None:
         pass
 
 
+def _fresh_connection() -> None:
+    """Worker threads live long: drop a database connection that is too old or
+    broken, or every later job would fail on it."""
+    if not huey.immediate:
+        close_old_connections()
+
+
 def register_hooks() -> None:
     """Register Huey pre/post_execute hooks once (idempotent per process)."""
     global _hooks_registered
@@ -172,11 +181,13 @@ def register_hooks() -> None:
 
     @huey.pre_execute(name="track_executing_start")
     def _track_executing_start(task: Any) -> None:
+        _fresh_connection()
         mark_started(task)
 
     @huey.post_execute(name="track_executing_end")
     def _track_executing_end(task: Any, task_value: Any, exc: BaseException | None) -> None:
         del task_value, exc
         mark_finished(task)
+        _fresh_connection()
 
     _hooks_registered = True

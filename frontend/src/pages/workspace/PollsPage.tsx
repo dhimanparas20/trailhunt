@@ -13,7 +13,7 @@ import { ApiError } from "../../api/client";
 import { formatDateTime } from "../../lib/format";
 import { useToast } from "../../components/Toast";
 import { useWorkspace } from "./TrekWorkspace";
-import { Avatar, Badge, Button, EmptyState, GlassCard, Input, SectionTitle, Skeleton, Textarea } from "../../components/ui";
+import { Avatar, Badge, Button, EmptyState, GlassCard, Input, LoadError, SectionTitle, Skeleton, Textarea } from "../../components/ui";
 
 export function PollsPage() {
   const { slug, trek } = useWorkspace();
@@ -67,10 +67,12 @@ export function PollsPage() {
 
       {polls.isLoading ? (
         <Skeleton className="h-40" />
-      ) : (polls.data?.items.length ?? 0) === 0 ? (
+      ) : !polls.data ? (
+        <LoadError title="Couldn't load polls" busy={polls.isFetching} onRetry={() => void polls.refetch()} />
+      ) : polls.data.items.length === 0 ? (
         <EmptyState title="No polls yet" note={canCreate ? "Create the first one. Everyone on this trip can vote." : "The host creates polls on this trip. They show up here for you to vote."} />
       ) : (
-        (polls.data?.items ?? []).map((poll) => (
+        polls.data.items.map((poll) => (
           <PollCard
             key={poll.id}
             slug={slug}
@@ -229,7 +231,10 @@ function PollCard({
       toast.success("Vote saved.");
       onChanged();
     },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not save the vote."),
+    onError: (error) => {
+      setSelected(poll.my_votes);
+      toast.error(error instanceof ApiError ? error.message : "Could not save the vote.");
+    },
   });
 
   const close = useMutation({

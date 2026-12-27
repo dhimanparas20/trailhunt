@@ -2,6 +2,8 @@
 
 from rest_framework import serializers
 
+from treks.uploads import check_plan_file
+
 from .models import ItineraryDay, ItineraryFile
 
 MAX_FILE_MB = 10
@@ -86,7 +88,7 @@ class ItineraryFileSerializer(serializers.ModelSerializer):
         lowered = (file.name or "").lower()
         if not lowered.endswith((".md", ".markdown", ".mdown", ".pdf")):
             raise serializers.ValidationError("Only .md and .pdf files are supported.")
-        return file
+        return check_plan_file(file)
 
     def validate(self, attrs):
         # Cap: up to 10 plan documents per trek (hosts asked for a hard limit).

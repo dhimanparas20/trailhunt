@@ -9,6 +9,8 @@ const BUILD = { version: "dev", files: [] };
 
 const SHELL = `th-shell-${BUILD.version}`;
 const FONTS = "th-fonts";
+// Built files carry a hash of their content: a saved one is never out of date.
+const HASHED = /^\/assets\//;
 const PRECACHE = new Set(BUILD.files.map((file) => new URL(file, self.location.origin).href));
 const INDEX = new URL("/index.html", self.location.origin).href;
 
@@ -19,9 +21,15 @@ self.addEventListener("install", (event) => {
 async function precache() {
   if (!PRECACHE.size) return;
   const cache = await caches.open(SHELL);
+  const older = (await caches.keys()).filter((name) => name.startsWith("th-shell-") && name !== SHELL);
   await Promise.all(
     [...PRECACHE].map(async (url) => {
       try {
+        // A release changes a few files; the rest are copied, not downloaded.
+        for (const name of HASHED.test(new URL(url).pathname) ? older : []) {
+          const saved = await caches.match(url, { cacheName: name, ignoreVary: true });
+          if (saved) return await cache.put(url, saved);
+        }
         const response = await fetch(url, { cache: "reload" });
         if (!response.ok) throw new Error(`${response.status} for ${url}`);
         await cache.put(url, response);
@@ -52,7 +60,8 @@ self.addEventListener("fetch", (event) => {
     if (url.origin === self.location.origin && !/^\/(api|admin|media|static|sitemap\.xml)/.test(url.pathname)) {
       event.respondWith(page(request));
     }
-  } else if (PRECACHE.has(url.href)) {
+  } else if (PRECACHE.has(url.href) || (url.origin === self.location.origin && HASHED.test(url.pathname))) {
+    // Large extras such as the map are saved the first time they are used.
     event.respondWith(fromCacheFirst(request, SHELL));
   }
 });

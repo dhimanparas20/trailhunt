@@ -199,7 +199,7 @@ export function Uptime() {
           </li>
           {/* The first entry is the live one shown above. */}
           {report?.releases.slice(1).map((release) => (
-            <li key={release.t} className={ROW}>
+            <li key={`${release.version} ${release.t}`} className={ROW}>
               <span>Version {release.version}</span>
               <span className="text-sm text-muted">{formatDateTime(release.t)}</span>
             </li>

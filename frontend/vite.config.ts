@@ -8,7 +8,10 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 /** Public files the installed app needs without signal. */
 const SHELL_FILES = ["manifest.webmanifest", "favicon.svg", "contours.svg", "icons/icon-192.png"];
 
-/** Writes the list of built files into dist/sw.js, so it can cache them all. */
+/** Large extras that need a signal anyway: saved on first use, not on install. */
+const ON_DEMAND = /node_modules\/(leaflet|react-leaflet|@react-leaflet|qrcode)\//;
+
+/** Writes the list of built files into dist/sw.js, so it can cache them. */
 function precacheList(): Plugin {
   let outDir = "";
   let base = "/";
@@ -20,11 +23,17 @@ function precacheList(): Plugin {
       base = config.base;
     },
     writeBundle(_options, bundle) {
+      const skipped = new Set<string>();
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk" || chunk.isEntry || !chunk.moduleIds.some((id) => ON_DEMAND.test(id))) continue;
+        skipped.add(chunk.fileName);
+        for (const css of chunk.viteMetadata?.importedCss ?? []) skipped.add(css);
+      }
       const files = [
         "/index.html",
         ...SHELL_FILES.map((file) => `/${file}`),
         ...Object.keys(bundle)
-          .filter((file) => file !== "index.html" && !file.endsWith(".map"))
+          .filter((file) => file !== "index.html" && !file.endsWith(".map") && !skipped.has(file))
           .sort()
           .map((file) => `${base}${file}`),
       ];

@@ -1,7 +1,8 @@
 /**
  * Offline copy of the trips I have opened: trip header, checklist, itinerary,
  * plus the ticks made without signal. It lives in localStorage, belongs to one
- * user id, and is wiped on logout. Nothing is read or written unless the stored
+ * user id, and is wiped on logout. When a session merely expires, only the
+ * unsent ticks stay, for the same person's next sign-in. Nothing is read or written unless the stored
  * owner matches the signed-in user. Never put auth or chat data in here.
  */
 
@@ -23,7 +24,8 @@ export interface Tick {
 
 interface Store {
   owner: number;
-  me: Me;
+  /** null once the session expired. */
+  me: Me | null;
   trips: Record<string, Record<string, unknown>>;
   queue: Tick[];
 }
@@ -79,6 +81,14 @@ export function wipeOffline() {
   emit();
 }
 
+/** The session ended by itself: drop the trips, keep what was never sent. */
+export function expireOffline() {
+  const store = load();
+  if (!store?.queue.length) return wipeOffline();
+  owner = null;
+  save({ owner: store.owner, me: null, trips: {}, queue: store.queue });
+}
+
 /** Who was last signed in here, for starting up without signal. */
 export function savedMe(): Me | null {
   return load()?.me ?? null;
@@ -99,6 +109,13 @@ export function dropTrip(slug: string) {
   save(store);
 }
 
+function dropPart(slug: string, key: string) {
+  const store = mine();
+  if (!store || store.trips[slug]?.[key] === undefined) return;
+  delete store.trips[slug][key];
+  save(store);
+}
+
 function timeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new TypeError("Timed out")), ms);
@@ -107,8 +124,9 @@ function timeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * Network first, saved copy when the API cannot be reached. A 403 or 404 means
- * the trip is no longer mine, so its copy goes.
+ * Network first, saved copy when the API cannot be reached. A 403 or 404 for the
+ * trip itself means it is no longer mine, so all of it goes; for one part of it
+ * (a deleted file) only that part does.
  */
 export async function offlineFirst<T>(
   slug: string,
@@ -128,7 +146,10 @@ export async function offlineFirst<T>(
     }
     return overlay(fresh);
   } catch (error) {
-    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) dropTrip(slug);
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+      if (key === "trek") dropTrip(slug);
+      else dropPart(slug, key);
+    }
     const rejected = error instanceof ApiError && error.status < 500 && error.status !== 429;
     if (rejected || cached === undefined || askedBy !== owner || !mine()) throw error;
     return overlay(cached);

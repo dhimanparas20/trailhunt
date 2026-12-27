@@ -4,13 +4,12 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { DownloadSimple } from "@phosphor-icons/react";
 
 import type { TripHighlight } from "../api/auth";
 import { canShareFiles, fetchHighlight, saveFiles } from "../lib/download";
 import { useToast } from "./Toast";
-import { Button, GlassCard } from "./ui";
+import { Button, Dialog } from "./ui";
 
 export function DownloadDialog({ slug, items, isPublic = false, onClose }: {
   slug: string;
@@ -24,26 +23,16 @@ export function DownloadDialog({ slug, items, isPublic = false, onClose }: {
   const [phase, setPhase] = useState<"ask" | "fetching" | "ready">("ask");
   const [files, setFiles] = useState<File[]>([]);
   const closed = useRef(false);
-  const firstButton = useRef<HTMLButtonElement>(null);
 
   const noun = items.some((item) => item.is_video) ? "file" : "photo";
   const count = (n: number) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
   useEffect(() => {
     closed.current = false;
-    firstButton.current?.focus();
     return () => {
       closed.current = true;
     };
   }, []);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const start = async () => {
     setPhase("fetching");
@@ -86,9 +75,8 @@ export function DownloadDialog({ slug, items, isPublic = false, onClose }: {
 
   const title = phase === "ready" ? `${count(files.length)} ready` : `Download ${count(items.length)}?`;
 
-  return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={title} onClick={onClose} className="scrim">
-      <GlassCard className="rise w-full max-w-sm" onClick={(event) => event.stopPropagation()}>
+  return (
+    <Dialog title={title} header={false} onClose={onClose}>
         <p className="text-lg font-bold text-ink">{title}</p>
         <p className="mt-2 text-sm text-ink-2" aria-live="polite">
           {phase === "ask"
@@ -108,7 +96,7 @@ export function DownloadDialog({ slug, items, isPublic = false, onClose }: {
           </div>
         ) : null}
         <div className="mt-5 flex gap-3">
-          <Button ref={firstButton} full onClick={onClose}>
+          <Button data-autofocus full onClick={onClose}>
             Cancel
           </Button>
           <Button
@@ -120,8 +108,6 @@ export function DownloadDialog({ slug, items, isPublic = false, onClose }: {
             <DownloadSimple size={16} /> {phase === "ready" ? "Save" : "Download"}
           </Button>
         </div>
-      </GlassCard>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }

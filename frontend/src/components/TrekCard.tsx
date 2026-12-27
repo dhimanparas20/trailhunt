@@ -38,7 +38,7 @@ export function TrekCover({ trek, className = "" }: { trek: api.TrekPublic; clas
 
 function PhotoChip({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <span className={`glass-photo inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold ${className}`}>
+    <span className={`photo-chip inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold ${className}`}>
       {children}
     </span>
   );

@@ -1,6 +1,6 @@
 import { expect, request, test, APIRequestContext } from "@playwright/test";
 
-const PASSWORD = "TrailHunt@2026";
+const PASSWORD = process.env.SEED_PASSWORD ?? "";
 
 /** Resolve slugs at runtime — seed runs regenerate the random suffixes. */
 async function hostedTrekSlug(request: APIRequestContext, email: string, title: string): Promise<string> {

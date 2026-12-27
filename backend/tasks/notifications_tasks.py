@@ -35,6 +35,8 @@ def send_notification(notification_pk: int) -> dict:
     failure, FAILED once ``MAX_ATTEMPTS`` is exhausted. Idempotent for rows
     that are already SENT/SKIPPED, so double-enqueued messages are harmless.
     """
+    from django.utils import timezone
+
     from notifications.models import Notification
     from notifications.services import deliver_notification
 
@@ -45,16 +47,19 @@ def send_notification(notification_pk: int) -> dict:
         return {"notification": row.pk, "status": row.status}
 
     def _label() -> str:
-        """'event (trip) → recipient [id]' for logs."""
-        return f"{row.event} ({row.trek_title or 'no trip'}) -> {row.user.display_name} [id={row.pk}]"
+        """Ids only: no names or trip titles in the logs."""
+        return f"{row.event} -> user_id={row.user_id} [id={row.pk}]"
 
-    Notification.objects.filter(pk=row.pk).update(attempts=row.attempts + 1)
+    # Several workers run: whoever counts this attempt up is the one to send.
+    claimed = Notification.objects.filter(pk=row.pk, attempts=row.attempts, status=row.status).update(
+        attempts=row.attempts + 1, updated_at=timezone.now()
+    )
+    if not claimed:
+        return {"notification": row.pk, "status": "taken"}
     row.refresh_from_db()
 
     status, detail = deliver_notification(row)
     if status == Notification.Status.SENT:
-        from django.utils import timezone
-
         Notification.objects.filter(pk=row.pk).update(
             status=Notification.Status.SENT,
             delivered=int(detail or 0),

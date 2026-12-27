@@ -182,6 +182,14 @@ in DEBUG (loud warning); production refuses to start without them.
     keep-alive connections held all 4 and froze local requests and e2e runs for ~4 s.
 21. **CI checks missing migrations for our apps only**: test settings disable
     `drf_api_logger`, so a bare `makemigrations --check` fails there.
+22. **The site sends a strict Content-Security-Policy** (built in `frontend/Dockerfile`,
+    production image only, so `npm run dev` never shows a problem). A new outside host
+    for scripts, API calls, frames or media must be added there. `MEDIA_ORIGIN` is where
+    uploads are served from. Security headers are included in every nginx `location`.
+23. **Worker healthcheck** (`backend/docker-worker-health.py`): unhealthy when the
+    five-minute job has not run for 15 min, not only when Valkey is gone.
+24. **A job needs its own database connection**: `tasks/executing.py` drops stale ones
+    before and after each job. Tests that run real jobs patch `close_old_connections`.
 
 ## Email, codes, alerts, reminders
 
@@ -213,11 +221,13 @@ in DEBUG (loud warning); production refuses to start without them.
 ## Uploads, previews, backups
 
 - Every uploaded image passes `core/images.py` (upright, size-capped, metadata such as
-  GPS removed). Cards use `cover_thumbnail_url`.
+  GPS removed, random name); a file it cannot re-encode is refused, never stored as sent.
+  An hourly job does the same for images from before this rule. Cards use `cover_thumbnail_url`.
 - Chat-app crawlers on `/treks/<slug>` are sent by the frontend nginx to
   `/share/trips/<slug>/` (`treks/share.py`); the React app never sees them.
 - `core/backups.py` uploads the nightly dump. It deletes only files matching its own
-  name pattern, and refuses the media bucket.
+  name pattern. It may share the media bucket, but only outside the public folder. A
+  second task at 08:00 mails the admins when the newest dump is older than 26 h.
 - Nothing derived from an email may be public: no Gravatar, no email-based names.
 
 - Date poll (`treks/date_poll.py`): only for trips without dates. Hosts propose and
@@ -238,7 +248,8 @@ Release only a commit whose whole CI run is green; the deploy does not check it.
 | `postgres` | the same tests on Postgres, as in production (`TEST_DB=postgres`) |
 | `frontend` | types and production build |
 | `images` | both production images, run with `PROD_ENV=true` (`scripts/ci-smoke.sh`): boot, migrations, worker, deep links, `/sitemap.xml` through nginx |
-| `e2e` | Playwright against the running app with `seed_prod_treks.py` data |
+| `e2e` | Playwright against the running app with `seed_prod_treks.py` data (`SEED_PASSWORD` signs in the demo users) |
+| `scan` | known holes in Python and npm packages, secrets in the git history |
 
 A new rule that matters (permissions, privacy, money, join rules) gets a test in the
 same change. `sh scripts/ci-smoke.sh` runs locally in WSL.

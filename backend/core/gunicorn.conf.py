@@ -9,7 +9,8 @@ import os
 
 bind = "0.0.0.0:8000"
 workers = int(os.getenv("GUNICORN_WORKERS", "2"))
-threads = int(os.getenv("GUNICORN_THREADS", "4"))
+# Threads mostly wait on the network (slow phones uploading photos, storage).
+threads = int(os.getenv("GUNICORN_THREADS", "16"))
 timeout = int(os.getenv("GUNICORN_TIMEOUT", "60"))
 graceful_timeout = 30
 max_requests = int(os.getenv("GUNICORN_MAX_REQUESTS", "1000"))

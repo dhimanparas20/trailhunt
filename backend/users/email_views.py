@@ -15,7 +15,7 @@ from core.throttling import SCOPED_THROTTLES
 
 from .email_services import BAD_CODE, confirm_verification, mark_verified, request_code
 from .models import User
-from .serializers import revoke_refresh_tokens
+from .tokens import revoke_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,9 @@ def password_reset_confirm(request):
         raise _bad_code()
     user.set_password(password)
     user.save(update_fields=["password"])
-    revoke_refresh_tokens(user)
+    revoke_sessions(user)
+    # Browsers signed in by whoever had the old password get no more alerts.
+    user.push_subscriptions.all().delete()
     mark_verified(user)  # the code proved the address
     logger.info("Password reset for user_id=%s", user.pk)
     return Response({"message": "Password updated. Sign in with the new one."})

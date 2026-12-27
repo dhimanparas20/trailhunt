@@ -3,6 +3,7 @@
 Run: uv run python manage.py test --settings=core.settings_test
 """
 
+import io
 import re
 import tempfile
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.test import override_settings
 from django.urls import URLResolver, get_resolver
+from PIL import Image
 from rest_framework.test import APITestCase
 
 from checklists.models import GeneralItem, PersonalItem
@@ -41,6 +43,12 @@ DEFAULT_PASSWORD = "TestPass!1234"
 
 def make_user(email: str = "participant@example.com", password: str = DEFAULT_PASSWORD, **extra) -> User:
     return User.objects.create_user(email=email, password=password, **extra)
+
+
+def png_bytes(size=(8, 8)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, "teal").save(out, "PNG")
+    return out.getvalue()
 
 
 class APITestBase(APITestCase):
@@ -95,6 +103,15 @@ class FakeRedis:
 
     def delete(self, *keys):
         return sum(1 for key in keys if self.store.pop(key, None) is not None)
+
+    def mget(self, keys):
+        return [self.store.get(key) for key in keys]
+
+    def sadd(self, key, *values):
+        self.store.setdefault(key, set()).update(values)
+
+    def smembers(self, key):
+        return set(self.store.get(key, set()))
 
     def exists(self, key):
         return int(key in self.store)
@@ -294,7 +311,7 @@ class TripWorld:
         )
         self.highlight = TripHighlight.objects.create(
             trek=trek,
-            image=ContentFile(b"not really a png", "view.png"),
+            image=ContentFile(png_bytes(), "view.png"),
             caption=f"{SECRET} caption",
             created_by=host,
         )

@@ -39,6 +39,7 @@ import {
   type ThemeChoice,
 } from "../lib/theme";
 import { Badge, Button, GlassCard, Input, SectionTitle, Select, Textarea, Avatar } from "../components/ui";
+import { useObjectUrl } from "../lib/objectUrl";
 import { FITNESS_RATINGS, INDIAN_STATES } from "../lib/format";
 
 const EXPERIENCE_OPTIONS = [
@@ -211,6 +212,8 @@ export function Profile() {
     toast.success("Avatar ready — click Save to apply.");
   };
 
+  const avatarPreview = useObjectUrl(avatarFile);
+
   if (!user) return null;
 
   const set = (key: keyof typeof form) => (
@@ -224,9 +227,7 @@ export function Profile() {
     setSearchParams(next, { replace: true });
   };
 
-  const avatarUrl = avatarFile
-    ? URL.createObjectURL(avatarFile)
-    : user.profile.avatar_url;
+  const avatarUrl = avatarPreview ?? user.profile.avatar_url;
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">

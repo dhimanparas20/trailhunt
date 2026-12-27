@@ -17,7 +17,10 @@ describe("formatting", () => {
   });
 
   it("shows money in rupees with Indian grouping", () => {
-    expect(formatMoney("125000.50")).toBe("₹1,25,001");
+    expect(formatMoney("125000.00")).toBe("₹1,25,000");
+    expect(formatMoney("125000.50")).toBe("₹1,25,000.50");
+    expect(formatMoney("-0.01")).toBe("-₹0.01");
+    expect(formatMoney(1.999)).toBe("₹2");
     expect(formatMoney(0, "USD")).toBe("₹0");
     expect(formatMoney("")).toBe("—");
   });

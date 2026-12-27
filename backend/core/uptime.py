@@ -89,13 +89,27 @@ def _media_state() -> str:
         return "skipped"
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        pool.submit(default_storage.exists, name).result(timeout=MEDIA_LIMIT_S)
-        return "up"
-    except Exception:  # noqa: BLE001 — refused, unreachable or too slow
+        for _ in range(2):  # one slow answer is not an outage
+            try:
+                pool.submit(_ask_media, name).result(timeout=MEDIA_LIMIT_S)
+                return "up"
+            except Exception:  # noqa: BLE001 — refused, unreachable or too slow
+                continue
         logger.warning("Uptime: media storage did not answer")
         return "down"
     finally:
-        pool.shutdown(wait=False)
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _ask_media(name: str) -> None:
+    """Fetch a file the way a visitor does; on local disk just look for it."""
+    url = default_storage.url(name)
+    if not url.startswith("http"):
+        default_storage.exists(name)
+        return
+    with requests.get(url, timeout=MEDIA_LIMIT_S - 1, stream=True) as response:
+        if response.status_code != 404:  # a missing file is still an answer
+            response.raise_for_status()
 
 
 def _changes(before: dict | None, now: dict) -> list[dict]:

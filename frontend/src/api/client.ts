@@ -47,6 +47,19 @@ export const tokens = {
   },
 };
 
+/** Whose token this is; null when it cannot be read. */
+export function tokenUser(token: string | null): string | null {
+  try {
+    const claims = JSON.parse(atob(token!.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { user_id?: unknown };
+    return claims.user_id == null ? null : String(claims.user_id);
+  } catch {
+    return null;
+  }
+}
+
+/** The storage key other tabs watch to notice a sign-out or a new account. */
+export const SESSION_KEY = REFRESH_KEY;
+
 let onAuthFailure: (() => void) | null = null;
 /** AuthContext registers itself here so a dead refresh token logs the user out. */
 export function setAuthFailureHandler(handler: (() => void) | null) {
@@ -70,30 +83,43 @@ type Refresh = "ok" | "rejected" | "unreachable";
 
 let refreshing: Promise<Refresh> | null = null;
 
-/** One refresh at a time, shared by every request that hit a 401. */
-function refreshAccessToken(): Promise<Refresh> {
-  refreshing ??= (async (): Promise<Refresh> => {
+/** Tabs share the stored tokens, and a refresh token works only once. */
+function acrossTabs<T>(work: () => Promise<T>): Promise<T> {
+  return navigator.locks ? (navigator.locks.request("trailhunt-refresh", work) as Promise<T>) : work();
+}
+
+/**
+ * One refresh at a time, shared by every request that hit a 401. `used` is the
+ * access token that was refused: when the stored one differs, another request or
+ * tab has already refreshed it.
+ */
+function refreshAccessToken(used: string | null): Promise<Refresh> {
+  refreshing ??= acrossTabs(async (): Promise<Refresh> => {
     const refresh = tokens.refresh;
     if (!refresh) return "rejected";
+    /** Signed out or switched account meanwhile: never repeat the request as someone else. */
+    const replaced = (): Refresh =>
+      tokens.refresh && tokenUser(tokens.access) === tokenUser(used) ? "ok" : "unreachable";
+    if (tokens.access !== used) return replaced();
     try {
       const response = await reach(`${API_BASE}/api/token/refresh/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refresh }),
       });
-      if (response.status >= 500 || response.status === 429) return "unreachable";
-      if (!response.ok) return "rejected";
+      // Browsers without locks: another tab may have used this token first.
+      if (tokens.refresh !== refresh) return replaced();
+      if (response.status === 400 || response.status === 401) return "rejected";
+      if (!response.ok) return "unreachable";
       const data = await response.json();
-      if (!data?.access) return "rejected";
-      // Signed out or switched account meanwhile: do not bring the old one back.
-      if (tokens.refresh !== refresh) return "unreachable";
+      if (!data?.access || tokens.refresh !== refresh) return "unreachable";
       localStorage.setItem(ACCESS_KEY, data.access);
       if (data.refresh) localStorage.setItem(REFRESH_KEY, data.refresh);
       return "ok";
     } catch {
       return "unreachable";
     }
-  })().finally(() => {
+  }).finally(() => {
     refreshing = null;
   });
   return refreshing;
@@ -105,15 +131,18 @@ interface RequestOptions {
   /** FormData bodies are passed through untouched. */
   formData?: FormData;
   auth?: boolean;
+  /** Finish even when the page is closed meanwhile. */
+  keepalive?: boolean;
 }
 
 /** Fetch with the access token, refreshing it once on a 401. */
 async function send(path: string, options: RequestOptions): Promise<Response> {
-  const { method = "GET", body, formData, auth = true } = options;
+  const { method = "GET", body, formData, auth = true, keepalive } = options;
 
   const doFetch = () =>
     reach(`${API_BASE}${path}`, {
       method,
+      ...(keepalive ? { keepalive } : {}),
       headers: {
         ...(auth && tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {}),
         ...(!formData && body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -121,11 +150,12 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
       body: formData ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
 
+  const used = tokens.access;
   let response = await doFetch();
 
   // One refresh + retry when the access token expired.
   if (response.status === 401 && auth && tokens.refresh) {
-    const refreshed = await refreshAccessToken();
+    const refreshed = await refreshAccessToken(used);
     if (refreshed === "ok") {
       response = await doFetch();
     } else if (refreshed === "rejected") {
@@ -157,7 +187,8 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   try {
     payload = (await response.json()) as Record<string, unknown>;
   } catch {
-    /* empty body (CSV downloads etc.) */
+    // A Wi-Fi login page or a broken proxy answers 200 with HTML: that is not the API.
+    if (response.ok) throw new TypeError("Unexpected answer from the server");
   }
 
   if (!response.ok) {
@@ -187,6 +218,14 @@ export interface Identity {
   user_id: number;
   display_name: string;
   avatar_url: string | null;
+}
+
+/** Every page of a list, as one page: for pickers and lists shown whole. */
+export async function allPages<T>(path: string): Promise<Page<T>> {
+  const at = (page: number) => api<Page<T>>(`${path}${path.includes("?") ? "&" : "?"}page_size=100&page=${page}`);
+  const first = await at(1);
+  const rest = await Promise.all(Array.from({ length: Math.max(0, first.pages - 1) }, (_, index) => at(index + 2)));
+  return { ...first, items: [first, ...rest].flatMap((page) => page.items), pages: 1, next: null };
 }
 
 export function query(params: Record<string, string | number | boolean | undefined | null>): string {

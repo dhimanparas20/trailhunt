@@ -1,7 +1,6 @@
-"""Thumbnails for covers uploaded before thumbnails existed, a few at a time."""
+"""Catch up on images stored before thumbnails or metadata removal existed."""
 
 import logging
-from pathlib import PurePosixPath
 
 from django.db.models import Q
 from huey import crontab
@@ -25,9 +24,16 @@ def backfill_thumbnails_task(limit: int = 20) -> int:
     for trek in pending:
         try:
             with trek.cover_image.open("rb") as source:
-                if make_thumbnail(trek, source, PurePosixPath(trek.cover_image.name).name):
+                if make_thumbnail(trek, source):
                     Trek.objects.filter(pk=trek.pk).update(cover_thumbnail=trek.cover_thumbnail.name)
                     done += 1
         except Exception:
             logger.warning("Could not make a thumbnail for trek %s", trek.pk, exc_info=True)
     return done
+
+
+@huey.periodic_task(crontab(minute="47"))
+def clean_old_images_task(limit: int = 20) -> int:
+    from core.images import clean_old_images
+
+    return clean_old_images(limit)

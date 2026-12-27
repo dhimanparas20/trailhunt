@@ -1,4 +1,4 @@
-"""Production/local seed: 5 treks + 5 general trips with full realistic data.
+"""Local and CI seed: 5 treks + 5 general trips with full realistic data.
 
 Wipes ALL trip content and the 8 demo users, then rebuilds everything:
 members (incl. a co-host + a held member to demo those), itineraries,
@@ -7,14 +7,18 @@ splits), Q&A, join requests, reviews, settlements, cover images (picsum)
 and avatars.
 
 Run inside the Django shell:  exec(open("seed_prod_treks.py").read())
-Demo password for every user: TrailHunt@2026
+The demo users get the password in SEED_PASSWORD, or a random one that is printed.
+Refuses to run in production.
 """
 
+import os
 import random
+import secrets
 import urllib.request
 from datetime import date, timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.files.base import ContentFile
 
 from checklists.models import GeneralItem, ItemCompletion, PersonalItem
@@ -26,6 +30,10 @@ from qa.models import Question, Reply
 from treks.models import Announcement, JoinRequest, Trek, TrekLink, TrekMember, TripHighlight
 from treks.services import generate_join_code, generate_slug
 from users.models import HostReview, User
+
+if settings.PROD_ENV:
+    raise SystemExit("This wipes every trip and adds demo users: it never runs in production.")
+PASSWORD = os.getenv("SEED_PASSWORD") or secrets.token_urlsafe(12)
 
 random.seed(42)
 today = date.today()
@@ -73,7 +81,7 @@ def set_avatar(user, word):
 
 
 def create_user(email, first_name, display_name, bio, city, state, exp, ratings, seed):
-    user = User.objects.create_user(email=email, password="TrailHunt@2026", first_name=first_name)
+    user = User.objects.create_user(email=email, password=PASSWORD, first_name=first_name)
     profile = user.profile
     profile.display_name = display_name
     profile.bio = bio
@@ -597,4 +605,4 @@ print(f"   Days: {ItineraryDay.objects.count()} | Expenses: {Expense.objects.cou
 print(f"   Settlements: {Settlement.objects.count()} | Reviews: {HostReview.objects.count()} | Q&A: {Question.objects.count()}")
 print(f"   Covers: {Trek.objects.exclude(cover_image='').count()} | Avatars: {sum(1 for u in User.objects.all() if u.profile.avatar)}")
 print(f"   Join requests: {JoinRequest.objects.count()}")
-print("   All passwords: TrailHunt@2026")
+print(f"   All passwords: {PASSWORD}")

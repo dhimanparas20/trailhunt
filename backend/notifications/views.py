@@ -19,11 +19,12 @@ from .services import (
     CONNECTION_EVENTS,
     EVENTS,
     HOST_EVENTS,
+    MAX_SUBSCRIPTIONS,
     PARTICIPANT_EVENTS,
     activity_for,
     email_preferences_for,
     ensure_vapid_keys,
-    is_public_push_endpoint,
+    is_push_service,
     preferences_for,
     vapid_keys,
 )
@@ -135,7 +136,7 @@ def subscriptions_view(request):
         raise serializers.ValidationError({"keys": "Send {p256dh, auth}."})
     p256dh = str(keys.get("p256dh") or "")
     auth_key = str(keys.get("auth") or "")
-    if not (is_public_push_endpoint(endpoint) and p256dh and auth_key):
+    if not (is_push_service(endpoint) and p256dh and auth_key):
         raise serializers.ValidationError({"subscription": "Malformed push subscription."})
     if len(endpoint) > 500:
         raise serializers.ValidationError({"endpoint": "Endpoint too long."})
@@ -148,6 +149,8 @@ def subscriptions_view(request):
             "user_agent": str(request.META.get("HTTP_USER_AGENT", ""))[:300],
         },
     )
+    newest = PushSubscription.objects.filter(user=user).order_by("-created_at", "-pk")
+    PushSubscription.objects.filter(pk__in=list(newest.values_list("pk", flat=True)[MAX_SUBSCRIPTIONS:])).delete()
     return Response(
         {"id": subscription.pk, "created": created, "settings": preferences_for(user)},
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,

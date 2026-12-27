@@ -6,9 +6,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { ApiError, setAuthFailureHandler, tokens } from "../api/client";
+import { ApiError, SESSION_KEY, setAuthFailureHandler, tokens, tokenUser } from "../api/client";
 import * as api from "../api/auth";
-import { openOffline, savedMe, wipeOffline } from "../lib/offline";
+import { resumePush } from "../lib/notifications";
+import { expireOffline, openOffline, savedMe, wipeOffline } from "../lib/offline";
 import { applyEffectiveTheme, hasStoredTheme } from "../lib/theme";
 
 interface AuthState {
@@ -38,32 +39,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOfflineSession(false);
   }, []);
 
-  /** Drop everything cached for the previous account. */
-  const forget = useCallback(() => {
-    wipeOffline();
+  /** The session is over without the person asking for it. */
+  const expire = useCallback(() => {
+    expireOffline();
     queryClient.clear();
     setOfflineSession(false);
+    setUser(null);
   }, [queryClient]);
 
   const logout = useCallback(() => {
     api.logout();
-    setUser(null);
-    forget();
-  }, [forget]);
+    expire();
+    wipeOffline();
+  }, [expire]);
 
   useEffect(() => {
-    setAuthFailureHandler(() => {
-      setUser(null);
-      forget();
-    });
+    setAuthFailureHandler(expire);
     return () => setAuthFailureHandler(null);
-  }, [forget]);
+  }, [expire]);
+
+  // Another tab signed out, or signed in as someone else.
+  const userId = user?.id;
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== SESSION_KEY && event.key !== null) return;
+      if (!tokens.refresh) return expire();
+      if (userId === undefined) return void api.fetchMe().then(signedIn, () => {});
+      const next = tokenUser(tokens.refresh);
+      if (next !== null && next !== String(userId)) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [expire, signedIn, userId]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       if (!tokens.access && !tokens.refresh) {
-        wipeOffline();
+        expireOffline();
         setReady(true);
         return;
       }
@@ -83,9 +96,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled) signedIn(me);
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
-          api.logout();
-          setUser(null);
-          forget();
+          tokens.clear();
+          expire();
         } else if (!cancelled && saved && !(error instanceof ApiError && error.status < 500 && error.status !== 429)) {
           openOffline(saved);
           setUser(saved);
@@ -99,7 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [forget, signedIn]);
+  }, [expire, signedIn]);
 
   // Back in range: swap the saved identity for the real account.
   useEffect(() => {
@@ -121,26 +133,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     applyEffectiveTheme(Boolean(user));
   }, [ready, user]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const pair = await api.login(email, password);
-    forget();
+  /** Nothing of the previous account stays, except unsent ticks if it is the same one. */
+  const start = useCallback(async (pair: { access: string; refresh: string }) => {
+    expireOffline();
+    queryClient.clear();
+    setOfflineSession(false);
     tokens.set(pair.access, pair.refresh);
     signedIn(await api.fetchMe());
-  }, [forget, signedIn]);
+    void resumePush();
+  }, [queryClient, signedIn]);
 
-  const register = useCallback(async (payload: Parameters<typeof api.register>[0]) => {
-    const result = await api.register(payload);
-    forget();
-    tokens.set(result.access, result.refresh);
-    signedIn(await api.fetchMe());
-  }, [forget, signedIn]);
+  const login = useCallback(
+    async (email: string, password: string) => start(await api.login(email, password)),
+    [start],
+  );
 
-  const loginWithGoogle = useCallback(async (credential: string) => {
-    const result = await api.loginWithGoogle(credential);
-    forget();
-    tokens.set(result.access, result.refresh);
-    signedIn(await api.fetchMe());
-  }, [forget, signedIn]);
+  const register = useCallback(
+    async (payload: Parameters<typeof api.register>[0]) => start(await api.register(payload)),
+    [start],
+  );
+
+  const loginWithGoogle = useCallback(
+    async (credential: string) => start(await api.loginWithGoogle(credential)),
+    [start],
+  );
 
   const refreshUser = useCallback(async () => {
     signedIn(await api.fetchMe());

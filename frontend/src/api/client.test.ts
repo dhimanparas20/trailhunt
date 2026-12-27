@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fakeFetch, json } from "../test/fakes";
 import { isOnline } from "../lib/network";
-import { api, ApiError, apiBlob, fieldError, query, setAuthFailureHandler, tokens } from "./client";
+import { allPages, api, ApiError, apiBlob, fieldError, query, setAuthFailureHandler, tokens } from "./client";
 import { updateDay, uploadFile } from "./content";
 
 const bearer = (init: RequestInit) => (init.headers as Record<string, string>).Authorization;
@@ -51,6 +51,37 @@ describe("token refresh", () => {
     expect(tokens.refresh).toBe("good");
   });
 
+  it("uses the tokens another tab refreshed first", async () => {
+    const token = (user: number, n: number) => `x.${btoa(JSON.stringify({ user_id: user, n }))}.x`;
+    tokens.set(token(1, 1), "refresh-1");
+    const signedOut = vi.fn();
+    setAuthFailureHandler(signedOut);
+    fakeFetch((url, init) => {
+      if (url.endsWith("/refresh/")) {
+        tokens.set(token(1, 2), "refresh-2");
+        return json(401);
+      }
+      return bearer(init) === `Bearer ${token(1, 2)}` ? json(200, { ok: true }) : json(401);
+    });
+
+    await expect(api("/a")).resolves.toEqual({ ok: true });
+    expect(signedOut).not.toHaveBeenCalled();
+    expect(tokens.refresh).toBe("refresh-2");
+  });
+
+  it("does not repeat a request as the account another tab signed in with", async () => {
+    const token = (user: number) => `x.${btoa(JSON.stringify({ user_id: user }))}.x`;
+    tokens.set(token(1), "refresh-1");
+    const fetch = fakeFetch((url) => {
+      if (url.endsWith("/refresh/")) tokens.set(token(2), "refresh-2");
+      return json(401);
+    });
+
+    await expect(api("/a", { method: "POST", body: {} })).rejects.toBeInstanceOf(TypeError);
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith("/a"))).toHaveLength(1);
+    expect(tokens.refresh).toBe("refresh-2");
+  });
+
   it("does not restore a session that ended while refreshing", async () => {
     tokens.set("old", "good");
     fakeFetch((url) => {
@@ -89,6 +120,19 @@ describe("requests", () => {
     await expect(api("/a", { method: "DELETE" })).resolves.toBeUndefined();
     fakeFetch(() => json(404));
     await expect(apiBlob("/file")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("treats a Wi-Fi login page as no connection", async () => {
+    fakeFetch(() => new Response("<html>", { status: 200 }));
+    await expect(api("/a")).rejects.toBeInstanceOf(TypeError);
+  });
+
+  it("collects every page of a list", async () => {
+    fakeFetch((url) => {
+      const page = Number(new URL(url).searchParams.get("page"));
+      return json(200, { items: [page], page, pages: 3, total: 3 });
+    });
+    await expect(allPages("/list/")).resolves.toMatchObject({ items: [1, 2, 3], pages: 1 });
   });
 
   it("builds query strings without empty values", () => {

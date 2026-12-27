@@ -53,6 +53,27 @@ export function isStandalone(): boolean {
   );
 }
 
+/** The browser's own push subscription, if any. */
+export async function currentSubscription(): Promise<PushSubscription | null> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  const registration = await navigator.serviceWorker.getRegistration();
+  return registration ? registration.pushManager.getSubscription() : null;
+}
+
+function register(subscription: PushSubscription) {
+  const json = subscription.toJSON();
+  return api.registerSubscription({
+    endpoint: json.endpoint,
+    keys: json.keys as { p256dh: string; auth: string },
+  });
+}
+
+/** After signing in: signing out took this browser off the account, so add it back. */
+export async function resumePush(): Promise<void> {
+  const subscription = await currentSubscription().catch(() => null);
+  if (subscription && Notification.permission === "granted") await register(subscription).catch(() => null);
+}
+
 export async function getPushState(): Promise<PushState> {
   // iOS Safari tabs cannot do web push at all (iOS 16.4+ can, but only
   // after the site is added to the Home Screen and launched from there).
@@ -62,8 +83,7 @@ export async function getPushState(): Promise<PushState> {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
     return { supported: false, permission: "unsupported", subscribed: false, iosNeedsInstall: false };
   }
-  const registration = await navigator.serviceWorker.getRegistration();
-  const existing = registration ? await registration.pushManager.getSubscription() : null;
+  const existing = await currentSubscription();
   return {
     supported: true,
     permission: Notification.permission,
@@ -87,18 +107,12 @@ export async function enablePush(): Promise<void> {
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToBytes(publicKey),
     }));
-  const json = subscription.toJSON();
-  await api.registerSubscription({
-    endpoint: json.endpoint,
-    keys: json.keys as { p256dh: string; auth: string },
-  });
+  await register(subscription);
 }
 
 /** Unsubscribe from the push service + the backend. */
 export async function disablePush(): Promise<void> {
-  if (!("serviceWorker" in navigator)) return;
-  const registration = await navigator.serviceWorker.getRegistration();
-  const existing = registration ? await registration.pushManager.getSubscription() : null;
+  const existing = await currentSubscription();
   if (existing) {
     await existing.unsubscribe().catch(() => null);
     await api.unregisterSubscription(existing.endpoint).catch(() => null);

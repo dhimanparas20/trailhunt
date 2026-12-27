@@ -18,9 +18,10 @@ if not apps.ready:
     django.setup()
 
 from django.conf import settings  # noqa: E402
-from huey import RedisHuey  # noqa: E402
+from huey import RedisExpireHuey  # noqa: E402
 
-huey = RedisHuey(
+# Results are only looked at on /admin/tasks/, so they expire after a day.
+huey = RedisExpireHuey(
     "trailhunt",
     url=settings.REDIS_URL,
     store_none=True,

@@ -13,7 +13,7 @@ import { categoryLabel } from "../../lib/format";
 import { useWorkspace } from "./TrekWorkspace";
 import { applyChecklist, applyShared, forgetTick, queueTick, type Tick } from "../../lib/offline";
 import { tripQueries } from "../../lib/tripQueries";
-import { Avatar, Badge, Button, EmptyState, GlassCard, Input, SectionTitle, Select, Skeleton } from "../../components/ui";
+import { Avatar, Badge, Button, EmptyState, GlassCard, Input, LoadError, SectionTitle, Select, Skeleton } from "../../components/ui";
 
 const PERSONAL_CATEGORY_KEYS = ["CLOTHING", "FOOTWEAR", "TOILETRIES", "DOCUMENTS", "ELECTRONICS", "MEDS", "FOOD", "OTHER"];
 
@@ -84,7 +84,7 @@ export function ChecklistPage() {
   const [grouped, setGrouped] = useState(true);
   const canManageShared = trek.is_host || trek.is_platform_admin;
 
-  const { data, isLoading } = useQuery(tripQueries.checklist(slug, grouped));
+  const { data, isLoading, isFetching, refetch } = useQuery(tripQueries.checklist(slug, grouped));
 
   // My own private packing items (CRUD-able; never visible to the host).
   const personal = useQuery(tripQueries.personal(slug));
@@ -123,7 +123,7 @@ export function ChecklistPage() {
     );
   }
   if (!data) {
-    return <EmptyState title="Couldn't load your checklist" note="Check your connection and try again." />;
+    return <LoadError title="Couldn't load your checklist" busy={isFetching} onRetry={() => void refetch()} />;
   }
 
   const isGrouped = grouped && Array.isArray(data.items) && data.items.length > 0 && "category" in data.items[0];

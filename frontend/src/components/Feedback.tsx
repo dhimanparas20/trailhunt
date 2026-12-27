@@ -10,7 +10,7 @@ import { Bug, ChatCircleDots, PaperPlaneTilt, X } from "@phosphor-icons/react";
 import { api, ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "./Toast";
-import { Button, GlassCard, Input, Textarea } from "./ui";
+import { Button, Dialog, Input, Textarea } from "./ui";
 
 async function postFeedback(payload: {
   name: string;
@@ -71,16 +71,7 @@ export function FeedbackButton() {
 
       {/* Dialog */}
       {open ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Send feedback"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setOpen(false);
-          }}
-          className="scrim"
-        >
-          <GlassCard className="rise w-full max-w-md">
+        <Dialog title="Send feedback" header={false} className="max-w-md" onClose={() => setOpen(false)}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="flex items-center gap-2 text-lg font-bold text-ink">
@@ -94,7 +85,7 @@ export function FeedbackButton() {
                 type="button"
                 aria-label="Close"
                 onClick={() => setOpen(false)}
-                className="press rounded-lg p-1.5 text-muted hover:text-ink"
+                className="press -mt-2 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-xl text-muted hover:text-ink"
               >
                 <X size={16} />
               </button>
@@ -151,8 +142,7 @@ export function FeedbackButton() {
                 </Button>
               </div>
             )}
-          </GlassCard>
-        </div>
+        </Dialog>
       ) : null}
     </>
   );

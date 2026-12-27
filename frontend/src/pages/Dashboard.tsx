@@ -10,7 +10,7 @@ import { useAuth } from "../auth/AuthContext";
 import { formatDateRange } from "../lib/format";
 import { MyRequests } from "./MyRequests";
 import { GenderCounts } from "../components/people";
-import { Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton } from "../components/ui";
+import { Badge, Button, EmptyState, GlassCard, LoadError, SectionTitle, Skeleton } from "../components/ui";
 
 function MembershipCard({ row }: { row: api.MyTrek }) {
   const { trek, role } = row;
@@ -157,6 +157,8 @@ export function Dashboard() {
             <Skeleton key={key} className="h-40" />
           ))}
         </div>
+      ) : !active.data ? (
+        <LoadError title="Couldn't load your trips" busy={active.isFetching} onRetry={() => void active.refetch()} />
       ) : rows.length === 0 ? (
         <EmptyState
           icon={<Compass size={28} />}

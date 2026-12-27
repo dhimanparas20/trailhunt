@@ -7,10 +7,13 @@ show immediately. Dev only — do not run in production.
 Usage: uv run python manage.py seed_treks [--clear]
 """
 
+import os
+import secrets
 from datetime import date, timedelta
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from checklists.models import GeneralItem, ItemCompletion, PersonalItem
@@ -20,7 +23,8 @@ from qa.models import Question, Reply
 from treks.models import Announcement, JoinRequest, Trek, TrekLink, TrekMember
 from users.models import User
 
-DEMO_PASSWORD = "trailhunt123"
+# Set SEED_PASSWORD to choose it; otherwise a random one is printed.
+DEMO_PASSWORD = os.getenv("SEED_PASSWORD") or secrets.token_urlsafe(12)
 
 
 class Command(BaseCommand):
@@ -30,6 +34,8 @@ class Command(BaseCommand):
         parser.add_argument("--clear", action="store_true", help="Delete all existing data first.")
 
     def handle(self, *args, **options):
+        if settings.PROD_ENV:
+            raise CommandError("Demo data never goes into production.")
         with transaction.atomic():
             if options["clear"]:
                 self._wipe()

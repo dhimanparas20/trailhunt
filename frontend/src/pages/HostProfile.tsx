@@ -1,6 +1,6 @@
 /** Host public profile: identity, links, past trips, participant reviews. */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
@@ -20,7 +20,7 @@ import { setDocumentMeta } from "../lib/seo";
 import { ConnectButton, GenderTag, PersonAvatar } from "../components/people";
 import { SocialLinks } from "../components/SocialLinks";
 import { TrekCard } from "../components/TrekCard";
-import { Avatar, Badge, Button, EmptyState, GlassCard, SectionTitle, Skeleton, StarRow, Textarea } from "../components/ui";
+import { Avatar, Badge, Button, EmptyState, GlassCard, LoadError, SectionTitle, Skeleton, StarRow, Textarea } from "../components/ui";
 
 // StarRow now lives in components/ui.tsx (shared with the trip review UI).
 
@@ -150,9 +150,10 @@ export function HostProfile() {
   const [page, setPage] = useState(1);
   const [replyTo, setReplyTo] = useState<number | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, isFetching, refetch } = useQuery({
     queryKey: ["host-profile", userId, page],
     queryFn: () => getHostProfile(userId, page),
+    placeholderData: keepPreviousData,
   });
 
   // Connection state is private, so it comes from the signed-in endpoint.
@@ -175,7 +176,13 @@ export function HostProfile() {
       </div>
     );
   }
-  if (!data) return null;
+  if (!data) {
+    return error instanceof ApiError && error.status === 404 ? (
+      <EmptyState title="Host not found" note="This profile doesn't exist, or they no longer host trips." />
+    ) : (
+      <LoadError title="Couldn't load this profile" busy={isFetching} onRetry={() => void refetch()} />
+    );
+  }
 
   // AEO/SEO: host profiles get their own indexable summary.
   setDocumentMeta({

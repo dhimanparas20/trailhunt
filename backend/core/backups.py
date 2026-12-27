@@ -22,6 +22,9 @@ logger = logging.getLogger("core.backups")
 NAME = re.compile(r"trailhunt-\d{8}T\d{6}Z(-[0-9a-f]{32})?\.dump$")
 
 
+MAX_AGE_HOURS = 26
+
+
 class BackupError(RuntimeError):
     pass
 
@@ -58,14 +61,18 @@ def _dump(target: Path) -> None:
         raise BackupError("pg_dump wrote an empty file.")
 
 
-def _prune(client, prefix: str) -> list[str]:
+def _dumps(client, prefix: str) -> list[dict]:
     pages = client.get_paginator("list_objects_v2").paginate(Bucket=settings.BACKUP_S3_BUCKET, Prefix=prefix)
-    keys = sorted(
-        item["Key"]
+    return [
+        item
         for page in pages
         for item in page.get("Contents", [])
         if NAME.fullmatch(item["Key"].removeprefix(prefix))
-    )
+    ]
+
+
+def _prune(client, prefix: str) -> list[str]:
+    keys = sorted(item["Key"] for item in _dumps(client, prefix))
     old = keys[: -settings.BACKUP_KEEP]
     for key in old:
         client.delete_object(Bucket=settings.BACKUP_S3_BUCKET, Key=key)
@@ -89,5 +96,18 @@ def run_backup() -> dict:
         client = _client()
         client.upload_file(str(path), settings.BACKUP_S3_BUCKET, key, ExtraArgs={"ServerSideEncryption": "AES256"})
     removed = _prune(client, prefix)
-    logger.info("Database backup uploaded: %s (%s bytes), removed %s old", key, size, len(removed))
-    return {"key": key, "bytes": size, "removed": removed}
+    # Never log or return the key: its random part is what hides the dump.
+    logger.info("Database backup uploaded (%s bytes), removed %s old", size, len(removed))
+    return {"bytes": size, "removed": len(removed)}
+
+
+def check_age() -> float:
+    """Hours since the newest dump. Raises when there is none from last night."""
+    prefix = settings.BACKUP_S3_PREFIX.strip("/") + "/"
+    newest = max((item["LastModified"] for item in _dumps(_client(), prefix)), default=None)
+    if newest is None:
+        raise BackupError("No database backup found.")
+    hours = (timezone.now() - newest).total_seconds() / 3600
+    if hours > MAX_AGE_HOURS:
+        raise BackupError(f"The newest database backup is {hours:.0f} hours old.")
+    return hours

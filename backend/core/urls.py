@@ -8,10 +8,10 @@ from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 from rest_framework_simplejwt.views import TokenRefreshView, TokenVerifyView
 
-from core import analytics, jobs
+from core import analytics, jobs, login_guard
 from core.feedback import submit_feedback
 from core.uptime import uptime_view
-from core.views import LoggedTokenObtainPairView, ping
+from core.views import LoggedTokenObtainPairView, ping, robots
 from treks.share import share_preview
 from treks.sitemap import sitemap
 
@@ -21,7 +21,9 @@ analytics.register_analytics()
 jobs.register_jobs()
 
 urlpatterns = [
+    path("admin/login/", login_guard.admin_login),
     path("admin/", admin.site.urls),
+    path("robots.txt", robots, name="robots"),
     path("ping/", ping, name="ping"),
     path("sitemap.xml", sitemap, name="sitemap"),
     path("share/trips/<slug:slug>/", share_preview, name="share-preview"),

@@ -1,7 +1,7 @@
 /** Register: email + password with Google sign-in option. */
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { EnvelopeSimple, Lock, Mountains } from "@phosphor-icons/react";
 
 import { useAuth } from "../auth/AuthContext";
@@ -29,6 +29,9 @@ export function Register() {
   });
   const { register } = useAuth();
   const navigate = useNavigate();
+  // Carried between the sign-in pages, so an invite link still ends on its trip.
+  const location = useLocation();
+  const next = (location.state as { next?: string } | null)?.next ?? "/dashboard";
   const [form, setForm] = useState({
     display_name: "",
     email: "",
@@ -58,7 +61,7 @@ export function Register() {
         date_of_birth: form.date_of_birth,
         ...(form.gender ? { gender: form.gender } : {}),
       });
-      navigate("/dashboard", { replace: true });
+      navigate(next, { replace: true });
     } catch (err) {
       setError(fieldError(err, "date_of_birth") ?? (err instanceof ApiError ? err.message : "Could not create the account."));
     } finally {
@@ -168,11 +171,11 @@ export function Register() {
           </Button>
         </form>
 
-        <GoogleButton next="/dashboard" />
+        <GoogleButton next={next} />
 
         <p className="mt-6 border-t border-line pt-4 text-center text-sm text-ink-2">
           Already have an account?{" "}
-          <Link to="/login" className="font-semibold text-accent hover:underline">
+          <Link to="/login" state={location.state} className="font-semibold text-accent hover:underline">
             Sign in
           </Link>
         </p>

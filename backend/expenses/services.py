@@ -199,8 +199,9 @@ def update_expense(expense: Expense, user, validated: dict) -> Expense:
 
     if resplit:
         if old_type == expense.split_type:
-            if old_type == Expense.SplitType.EQUAL:
-                current |= {share.member_id for share in existing}
+            if old_type == Expense.SplitType.EQUAL and existing:
+                # A corrected amount stays between the people it was split with.
+                current = {share.member_id for share in existing}
             elif old_type == Expense.SplitType.WEIGHTS and not raw_shares:
                 raw_shares = [{"user_id": share.member_id, "weight": share.weight} for share in existing]
         shares = _build_split(
@@ -211,6 +212,17 @@ def update_expense(expense: Expense, user, validated: dict) -> Expense:
     expense.save()
     logger.info("Expense id=%s updated on trek id=%s by user_id=%s", expense.pk, expense.trek_id, user.pk)
     return expense
+
+
+def ledger_user_ids(trek) -> set[int]:
+    """Members plus everyone the trek's money records mention, so people who
+    left or were removed can still settle up."""
+    ids = set(TrekMember.objects.filter(trek=trek).values_list("user_id", flat=True))
+    ids.update(trek.expenses.values_list("paid_by_id", flat=True))
+    ids.update(ExpenseShare.objects.filter(expense__trek=trek).values_list("member_id", flat=True))
+    for pair in trek.settlements.values_list("from_user_id", "to_user_id"):
+        ids.update(pair)
+    return ids
 
 
 def compute_balances(trek) -> list[dict]:

@@ -13,6 +13,9 @@ endpoint table). Types in `src/api/*.ts` mirror the BE serializers exactly —
 when the BE changes a response shape, update the type in the same change.
 List endpoints always return the envelope `{items, page, page_size, total,
 pages, next, previous}`; read `data.items`, never `data` directly.
+A list is either paged on screen (`Pagination`) or fetched whole with
+`allPages()` (pickers, packing lists, settlements). Never show page 1 as if it
+were everything, and take counts from `total` or the summary, not `items.length`.
 Errors are `{message, errors}` — surface `message` in a toast, bind `errors`
 to forms when relevant.
 
@@ -22,7 +25,13 @@ to forms when relevant.
 AuthContext (bootstrap): tokens in localStorage (trailhunt_access/trailhunt_refresh)
   → GET /users/me/ on load → {user, ready}
   → client.ts: Authorization header on every call; on 401 one refresh attempt,
-    then clear tokens + setAuthFailureHandler(null) logs out
+    held under a browser lock because tabs share the tokens and a refresh token
+    works once. Tokens another tab replaced are used, never wiped. A 200 that is
+    not JSON (Wi-Fi login page) counts as no connection
+  → logout() calls POST /auth/logout/ (best effort, keepalive; also drops this
+    browser's push subscription) and wipes the offline copy. A session that ends
+    by itself uses expireOffline() instead: unsent ticks wait for the same person
+  → a `storage` listener follows sign-outs and account switches in other tabs
   → RequireAuth route gate (redirects to /login with `next`)
 
 Browse (public): listPublicTreks({q, difficulty, status, states[], kind, trip_type,
@@ -38,7 +47,7 @@ toggle on every row.
 
 Join paths: /join/:code → POST /join/{code}/ → redirect to /trek/:slug
             request-to-join (listed treks) → POST /join-requests/ → host decides
-            participants leave via POST /treks/{slug}/members/leave/ (reason is
+            everyone but the creator leaves via POST /treks/{slug}/members/leave/ (reason is
             host-only; UI: Leave button in the preview "You're in" card and
             MembersPage → ConfirmDialog)
 
@@ -53,7 +62,7 @@ Workspace: TrekWorkspace fetches GET /treks/{slug} (member-only, 404 otherwise)
   → checklist PATCH /treks/{slug}/checklist/{pk}/ {checked} (optimistic via
     invalidate); expenses POST/PATCH + balances/stats refetch
   → chat: host↔member threads only; Enter inserts a newline, the Send button
-    sends; reply_to quotes the parent; reactions via POST /react/
+    or Ctrl/Cmd+Enter sends; reply_to quotes the parent; reactions via POST /react/
 
 Host console: /organize/:slug?tab=… — join requests (WAITLISTED shows "full —
   free a seat" hint; request cards show the fitness/medical sharing consent
@@ -91,6 +100,10 @@ Reviews: host reviews on /host/:userId (participants of that host only — the B
    `["trek", slug]`, `["trek-reviews", slug]`. Mutations invalidate every key they
    touch — copy the pattern from ExpensesPage (expenses + balances together).
 2. **No `alert()`/`confirm()` ever.** Toasts (`useToast`) + `ConfirmDialog`.
+   Every modal is the shared `Dialog` (ui.tsx): it owns the portal, focus trap,
+   Escape (top one only), scroll lock and `.scrim`. Never hand-build another.
+   A failed query renders `LoadError` with a retry, never `null` or an empty
+   state; say "not found" only for a 403/404.
 3. **Buttons/inputs come from `components/ui.tsx`** (Button with `busy`, Input
    with label/hint/error, GlassCard, Badge, StarRow, Skeleton, EmptyState,
    Pagination). Extend the kit instead of restyling singles.
@@ -111,8 +124,7 @@ Reviews: host reviews on /host/:userId (participants of that host only — the B
    floating dock; the workspace passes `dock={false}` and renders its own
    scrollable 8-section dock. On phones browse filters fold behind a Filters button.
    Tabs use `.tab-rail` + `.tab-key` (active via `aria-current="page"` or
-   `aria-pressed`) and scroll instead of hiding labels. Dialog backdrops use
-   `.scrim`. To hide a `Button`, use `max-sm:hidden`: plain `hidden` loses to
+   `aria-pressed`) and scroll instead of hiding labels. To hide a `Button`, use `max-sm:hidden`: plain `hidden` loses to
    its own `inline-flex`. Test at 320px — no horizontal scroll.
 
 ## Build & dev loop
@@ -146,6 +158,9 @@ around the workspace outlet). Leaflet and react-markdown load only where used.
   one user id and wiped on logout, sign-in and session end. A query that must
   work offline goes in `lib/tripQueries.ts`; anything new saved there must be
   trip content, never auth, chat or health data.
+- Files under `/assets/` are hashed: a new version copies unchanged ones from the
+  old cache. Chunks matching `ON_DEMAND` (map, QR code) are cached on first use, not
+  at install. The itinerary needs Markdown offline, so keep that one precached.
 - Offline ticks queue in the same store and sync from `components/Offline.tsx`.
 - An offline start sets `offlineSession`: only the trip overview, checklist and
   itinerary render; other signed-in pages say they need a connection.
@@ -161,7 +176,7 @@ builds). `import.meta.env` only — never `process.env` in FE code.
 
 - `components/people.tsx`: `GenderTag`, `PersonAvatar` (gender ring, crown for
   hosts), `ConnectButton` (the only connect control: Connect, Requested,
-  Accept/Decline, Message; it asks for a missing birth date itself), `Dialog`.
+  Accept/Decline, Message; it asks for a missing birth date itself).
   After any connection change call `useRefreshConnections()`.
 - `components/JoinDetails.tsx`: what a host requires before joining (agreement
   boxes + only the empty profile fields). Shared by the request dialog and
@@ -189,6 +204,12 @@ builds). `import.meta.env` only — never `process.env` in FE code.
 - `PopularTrips.tsx` is the landing "Hot this week" podium (hidden while nothing
   ranks). Search results must pass `fromSearch` to `TrekCard`: it sends
   `?via=search`, which the ranking weighs 3x.
+- Plan files and the expenses CSV need a signed-in request: use `downloadFile(path, name)`
+  (lib/download.ts), never a plain link to the API.
+- `TrekForm` loads its own fresh copy and PATCHes only changed fields (`lib/tripForm.ts`),
+  so two hosts editing at once do not undo each other.
+- `formatMoney` hides paise only when they are zero; never round a balance for display.
+- Chips on repeated cards use `photo-chip`; `glass-photo` blurs, so only on single photos.
 - Save trip media with `DownloadDialog.tsx`, never `<a download href={image_url}>`:
   the CDN has no CORS, so that opens a tab. Phones save through the share sheet.
 - `TrekMapCard.tsx` renders a read-only Leaflet mini-map from

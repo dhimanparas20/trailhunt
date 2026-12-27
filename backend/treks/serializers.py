@@ -12,9 +12,10 @@ from rest_framework import serializers
 
 from interactions.models import PollOption
 
-from .models import Announcement, JoinRequest, Trek, TrekLink, TrekMember, TripHighlight
+from .models import WORKSPACE_COUNTS, Announcement, JoinRequest, Trek, TrekLink, TrekMember, TripHighlight
 from .requirements import personal_details
 from .services import create_trek
+from .uploads import MAX_COVER_BYTES, check_video
 
 
 class TrekLinkSerializer(serializers.ModelSerializer):
@@ -59,12 +60,7 @@ class TripHighlightSerializer(serializers.ModelSerializer):
         return bool(obj.video)
 
     def validate_video(self, file):
-        if not file:
-            return file
-        lowered = (file.name or "").lower()
-        if not lowered.endswith((".mp4", ".webm", ".mov", ".m4v")):
-            raise serializers.ValidationError("Videos must be MP4, WebM, or MOV.")
-        return file
+        return check_video(file) if file else file
 
     def validate(self, attrs):
         image = attrs.get("image", getattr(self.instance, "image", None))
@@ -363,11 +359,7 @@ class TrekDetailSerializer(TrekPublicSerializer):
         Superusers get is_platform_admin instead — they keep management
         powers through permissions but no longer masquerade as hosts.
         """
-        request = self.context.get("request")
-        user = getattr(request, "user", None)
-        if not (user and user.is_authenticated):
-            return False
-        return obj.members.filter(user=user, role=TrekMember.Role.HOST).exists()
+        return self.get_my_role(obj) == TrekMember.Role.HOST
 
     def _viewer_is_platform_admin(self, obj) -> bool:
         request = self.context.get("request")
@@ -379,8 +371,13 @@ class TrekDetailSerializer(TrekPublicSerializer):
         user = getattr(request, "user", None)
         if not (user and user.is_authenticated):
             return None
-        membership = obj.members.filter(user=user).first()
-        return membership.role if membership else None
+        if hasattr(obj, "my_role_ann"):  # with_workspace_stats
+            return obj.my_role_ann
+        # Asked four times per trek (role, is_host, code, link).
+        roles = self.__dict__.setdefault("_roles", {})
+        if obj.pk not in roles:
+            roles[obj.pk] = obj.members.filter(user=user).values_list("role", flat=True).first()
+        return roles[obj.pk]
 
     def get_is_host(self, obj) -> bool:
         return self._viewer_is_host(obj)
@@ -395,12 +392,9 @@ class TrekDetailSerializer(TrekPublicSerializer):
         return obj.join_url if (self._viewer_is_host(obj) or self._viewer_is_platform_admin(obj)) else None
 
     def get_counts(self, obj) -> dict:
-        return {
-            "days": obj.days.count(),
-            "general_items": obj.general_items.count(),
-            "questions": obj.questions.filter(is_hidden=False).count(),
-            "expenses": obj.expenses.count(),
-        }
+        if hasattr(obj, "days_total_ann"):  # with_workspace_stats
+            return {name: getattr(obj, f"{name}_total_ann") for name in WORKSPACE_COUNTS}
+        return {name: getattr(obj, name).filter(**filters).count() for name, filters in WORKSPACE_COUNTS.items()}
 
     def get_is_full(self, obj) -> bool:
         return obj.is_full
@@ -445,6 +439,11 @@ class TrekWriteSerializer(serializers.ModelSerializer):
             "map_location",
             "cover_image",
         )
+
+    def validate_cover_image(self, file):
+        if file and file.size > MAX_COVER_BYTES:
+            raise serializers.ValidationError("Cover images must be under 5 MB.")
+        return file
 
     def validate_map_location(self, value: str) -> str:
         """Accept "" or a "lat,lng" pair; normalize to 6 decimal places."""
@@ -503,6 +502,19 @@ class TrekWriteSerializer(serializers.ModelSerializer):
 
     def create(self, validated: dict) -> Trek:
         return create_trek(self.context["request"].user, validated)
+
+    def update(self, instance: Trek, validated: dict) -> Trek:
+        """Save only what was sent: writing every column would undo a date
+        choice or counter that changed since this trek was read."""
+        fields = [*validated, "updated_at"]
+        for name, value in validated.items():
+            setattr(instance, name, value)
+        if "cover_image" in validated:
+            # Rebuilt from the new cover while saving (core.images).
+            instance.cover_thumbnail = None
+            fields.append("cover_thumbnail")
+        instance.save(update_fields=fields)
+        return instance
 
 
 class TrekMemberSerializer(serializers.ModelSerializer):
@@ -588,7 +600,9 @@ class JoinRequestSerializer(serializers.ModelSerializer):
         return getattr(obj.user.profile, "avatar_url", None)
 
     def get_personal(self, obj) -> dict | None:
-        return personal_details(obj.user) if obj.share_personal_info else None
+        """Live profile details, so only while the request is open or approved."""
+        visible = (JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED, JoinRequest.Status.APPROVED)
+        return personal_details(obj.user) if obj.share_personal_info and obj.status in visible else None
 
 
 class AnnouncementSerializer(serializers.ModelSerializer):

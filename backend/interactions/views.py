@@ -8,7 +8,7 @@ chat threads are strictly 1:1 between a member and a host.
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -17,7 +17,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
-from core.params import parse_int
+from core.params import parse_int, parse_text
 from core.permissions import IsTrekMember
 from core.throttling import SCOPED_THROTTLES
 from notifications.services import notify
@@ -133,6 +133,7 @@ class PollViewSet(ModelViewSet):
         PollVote.objects.filter(poll=poll, user=request.user).delete()
         for option in options:
             PollVote.objects.create(poll=poll, option=option, user=request.user)
+        poll = self.get_object()  # re-read: the votes prefetched above are stale
         return Response(PollSerializer(poll, context={"request": request}).data)
 
     @action(detail=True, methods=["post"])
@@ -197,19 +198,34 @@ def conversations_view(request, trek_slug: str):
         .select_related("profile")
     )
 
+    # Two grouped queries for all partners; the newest message has the highest id.
+    received = {
+        row["sender"]: row
+        for row in history.filter(recipient=request.user)
+        .order_by()
+        .values("sender")
+        .annotate(last=Max("pk"), unread=Count("pk", filter=Q(read_at__isnull=True)))
+    }
+    sent = dict(
+        history.filter(sender=request.user).order_by().values_list("recipient").annotate(last=Max("pk"))
+    )
+    last_ids = {
+        partner.pk: max(received.get(partner.pk, {}).get("last") or 0, sent.get(partner.pk) or 0)
+        for partner in partners
+    }
+    messages = history.in_bulk([pk for pk in last_ids.values() if pk])
+
     rows = []
     for partner in partners:
-        unread = DirectMessage.objects.filter(
-            trek=trek, sender=partner, recipient=request.user, read_at__isnull=True
-        ).count()
-        last = _thread(trek, request.user, partner).select_related("sender").order_by("-created_at", "-id").first()
+        last = messages.get(last_ids[partner.pk])
+        writer = partner if last and last.sender_id == partner.pk else request.user
         rows.append(
             {
                 "user": partner,
                 "is_host": partner.pk in host_ids,
-                "unread": unread,
+                "unread": received.get(partner.pk, {}).get("unread", 0),
                 "last_message": (last.visible_body[:80] if last else ""),
-                "last_message_from": (last.sender.display_name.split(" ")[0] if last else ""),
+                "last_message_from": (writer.display_name.split(" ")[0] if last else ""),
                 "last_message_at": (last.created_at if last else None),
             }
         )
@@ -255,8 +271,8 @@ def thread_view(request, trek_slug: str, user_pk: int):
             raise exceptions.PermissionDenied("Direct chat is between a participant and a host only.")
 
     if request.method == "POST":
-        body = str(request.data.get("body", "")).strip()
-        if not body or len(body) > 1000:
+        body = parse_text(request.data.get("body"), "body", 1000)
+        if not body:
             raise exceptions.ValidationError({"body": "Write something (up to 1000 characters)."})
         reply_to_id = request.data.get("reply_to")
         reply_to = None
@@ -286,8 +302,15 @@ def thread_view(request, trek_slug: str, user_pk: int):
 
     # The latest 200, oldest first.
     messages = list(
-        thread.select_related("sender__profile", "reply_to__sender").order_by("-created_at", "-id")[:200]
+        thread.select_related("reply_to").prefetch_related("reactions").order_by("-created_at", "-id")[:200]
     )[::-1]
+    # Only two people write here: share their loaded profiles instead of joining
+    # (and decrypting) them on every message.
+    people = {request.user.pk: request.user, partner.pk: partner}
+    for message in messages:
+        for item in filter(None, (message, message.reply_to)):
+            if item.sender_id in people:
+                item.sender = people[item.sender_id]
     DirectMessage.objects.filter(
         trek=trek, sender=partner, recipient=request.user, read_at__isnull=True
     ).update(read_at=timezone.now())

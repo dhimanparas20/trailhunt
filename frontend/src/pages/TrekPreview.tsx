@@ -22,9 +22,11 @@ import {
   Avatar,
   Badge,
   Button,
+  Dialog,
   DIFFICULTY_TONES,
   EmptyState,
   GlassCard,
+  LoadError,
   SectionTitle,
   Skeleton,
   StarRow,
@@ -62,7 +64,7 @@ export function TrekPreview() {
 
   const [downloads, setDownloads] = useState<api.TripHighlight[] | null>(null);
   const fromSearch = Boolean((useLocation().state as { fromSearch?: boolean } | null)?.fromSearch);
-  const { data: trek, isLoading } = useQuery({
+  const { data: trek, isLoading, error, isFetching, refetch } = useQuery({
     queryKey: ["public-trek", slug],
     queryFn: () => api.getPublicTrek(slug, fromSearch),
   });
@@ -139,7 +141,19 @@ export function TrekPreview() {
     return <Skeleton className="h-96" />;
   }
   if (!trek) {
-    return null;
+    if (error instanceof ApiError && error.status === 404) {
+      return (
+        <div className="flex flex-col items-center gap-5">
+          <div className="w-full">
+            <EmptyState title="Trip not found" note="It may have been deleted, or the host took it off the public list." />
+          </div>
+          <Link to="/treks" className="press flex min-h-11 items-center font-semibold text-accent">
+            Browse other trips
+          </Link>
+        </div>
+      );
+    }
+    return <LoadError title="Couldn't load this trip" busy={isFetching} onRetry={() => void refetch()} />;
   }
   const myGender = user?.profile.gender;
   const genderBlocked = trek.gender_policy !== "ANY" && Boolean(myGender) && myGender !== trek.gender_policy;
@@ -561,8 +575,8 @@ export function TrekPreview() {
                   {myRole === "HELD" ? "View the trip page" : "Open workspace"}
                 </Button>
                 {myRole !== "HELD" ? <PushOptIn context="crew updates" /> : null}
-                {/* Participants can leave; hosts (incl. the creator) cannot. */}
-                {myRole === "PARTICIPANT" ? (
+                {/* Everyone can leave except the creator, who runs the trip. */}
+                {myRole === "PARTICIPANT" || (myRole === "HOST" && trek.host_id !== user?.id) ? (
                   <Button variant="danger" full className="mt-2" onClick={() => setConfirmLeave(true)}>
                     Leave trip
                   </Button>
@@ -655,16 +669,7 @@ export function TrekPreview() {
 
       {/* Safety confirmation before actually sending a join request */}
       {confirmJoin ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Before you request to join"
-          className="scrim"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setConfirmJoin(false);
-          }}
-        >
-          <GlassCard className="rise w-full max-w-md">
+        <Dialog title="Before you request to join" header={false} className="max-w-md" onClose={() => setConfirmJoin(false)}>
             <p className="flex items-center gap-2 text-lg font-bold text-ink">
               <Warning size={20} className="text-warn" /> Before you request to join
             </p>
@@ -706,22 +711,12 @@ export function TrekPreview() {
                 I understand — send request
               </Button>
             </div>
-          </GlassCard>
-        </div>
+        </Dialog>
       ) : null}
 
       {/* Leave-trip confirmation — an optional note goes host-only. */}
       {confirmLeave ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Leave this trip"
-          className="scrim"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setConfirmLeave(false);
-          }}
-        >
-          <GlassCard className="rise w-full max-w-md">
+        <Dialog title="Leave this trip" header={false} className="max-w-md" onClose={() => setConfirmLeave(false)}>
             <p className="flex items-center gap-2 text-lg font-bold text-ink">
               <Warning size={20} className="text-danger" /> Leave {trek.title}?
             </p>
@@ -751,8 +746,7 @@ export function TrekPreview() {
                 Leave trip
               </Button>
             </div>
-          </GlassCard>
-        </div>
+        </Dialog>
       ) : null}
     </div>
   );
@@ -818,6 +812,8 @@ function TrekReviews({ slug, hidden = false }: { slug: string; hidden?: boolean 
 
       {reviews.isLoading ? (
         <Skeleton className="h-32" />
+      ) : !reviews.data ? (
+        <LoadError title="Couldn't load reviews" busy={reviews.isFetching} onRetry={() => void reviews.refetch()} />
       ) : items.length === 0 && !isParticipant ? (
         <EmptyState title="No reviews yet" note="Participants rate this trip here after it's done." />
       ) : (

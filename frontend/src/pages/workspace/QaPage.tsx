@@ -1,7 +1,7 @@
 /** Q&A: ask the host, thread replies (host-only or open per question),
  * host answers highlighted, emoji reactions on every reply. */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChatCircleDots, Chats, CheckCircle, SealCheck, ShieldStar } from "@phosphor-icons/react";
 
@@ -12,9 +12,15 @@ import { ApiError } from "../../api/client";
 import { formatDateTime } from "../../lib/format";
 import { useWorkspace } from "./TrekWorkspace";
 import { EmojiBar } from "../../components/Reactions";
-import { Avatar, Button, EmptyState, GlassCard, Skeleton, Textarea } from "../../components/ui";
+import { Avatar, Button, EmptyState, GlassCard, LoadError, Pagination, Skeleton, Textarea } from "../../components/ui";
 
-function ReplyRow({ slug, questionId, reply, mine }: { slug: string; questionId: number; reply: content.Reply; mine: boolean }) {
+function ReplyRow({ slug, questionId, reply, mine, canReply }: {
+  slug: string;
+  questionId: number;
+  reply: content.Reply;
+  mine: boolean;
+  canReply: boolean;
+}) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [body, setBody] = useState("");
@@ -113,7 +119,7 @@ function ReplyRow({ slug, questionId, reply, mine }: { slug: string; questionId:
         </div>
       </li>
 
-      <div className="pl-4">
+      {canReply ? <div className="pl-4">
         {replying ? (
           <div className="flex flex-col gap-2">
             <Textarea
@@ -125,7 +131,7 @@ function ReplyRow({ slug, questionId, reply, mine }: { slug: string; questionId:
               onChange={(event) => setBody(event.target.value)}
             />
             <div className="flex gap-2">
-              <Button variant="primary" className="min-h-9" busy={send.isPending} onClick={() => send.mutate()}>
+              <Button variant="primary" className="min-h-9" busy={send.isPending} disabled={!body.trim()} onClick={() => send.mutate()}>
                 Reply
               </Button>
               <Button className="min-h-9" onClick={() => setReplying(false)}>
@@ -137,12 +143,12 @@ function ReplyRow({ slug, questionId, reply, mine }: { slug: string; questionId:
           <button
             type="button"
             onClick={() => setReplying(true)}
-            className="press text-[13px] font-semibold text-accent hover:underline"
+            className="press min-h-11 text-[13px] font-semibold text-accent hover:underline"
           >
             Reply
           </button>
         )}
-      </div>
+      </div> : null}
     </div>
   );
 }
@@ -154,19 +160,33 @@ export function QaPage() {
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState("");
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["questions", slug],
-    queryFn: () => content.listQuestions(slug),
+  const [page, setPage] = useState(1);
+  const { data, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ["questions", slug, page],
+    queryFn: () => content.listQuestions(slug, page),
+    placeholderData: keepPreviousData,
   });
+  const [editing, setEditing] = useState<{ id: number; body: string } | null>(null);
 
   const ask = useMutation({
     mutationFn: () => content.createQuestion(slug, question.trim()),
     onSuccess: () => {
       setQuestion("");
+      setPage(1);
       toast.success("Question posted.");
       void queryClient.invalidateQueries({ queryKey: ["questions", slug] });
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not post the question."),
+  });
+
+  const edit = useMutation({
+    mutationFn: (target: { id: number; body: string }) => content.updateQuestion(slug, target.id, target.body.trim()),
+    onSuccess: () => {
+      toast.success("Question updated.");
+      setEditing(null);
+      void queryClient.invalidateQueries({ queryKey: ["questions", slug] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the question."),
   });
 
   const setPolicy = useMutation({
@@ -209,11 +229,13 @@ export function QaPage() {
             <Skeleton key={key} className="h-32" />
           ))}
         </div>
-      ) : (data?.items.length ?? 0) === 0 ? (
+      ) : !data ? (
+        <LoadError title="Couldn't load questions" busy={isFetching} onRetry={() => void refetch()} />
+      ) : data.items.length === 0 ? (
         <EmptyState icon={<Chats size={28} />} title="No questions yet" note="Be the first to ask something." />
       ) : (
         <div className="flex flex-col gap-4">
-          {data!.items.map((item) => (
+          {data.items.map((item) => (
             <GlassCard key={item.id}>
               <div className="flex gap-3">
                 <Avatar name={item.author.display_name} url={item.author.avatar_url} size={38} />
@@ -226,8 +248,8 @@ export function QaPage() {
                       <span className="ml-auto flex gap-1.5">
                         <button
                           type="button"
-                          onClick={() => toast.error("Editing questions is coming soon — you can edit your replies.")}
-                          className="press text-[11.5px] font-semibold text-muted hover:text-ink"
+                          onClick={() => setEditing({ id: item.id, body: item.body })}
+                          className="press min-h-11 px-2 text-[11.5px] font-semibold text-muted hover:text-ink"
                         >
                           Edit
                         </button>
@@ -253,14 +275,32 @@ export function QaPage() {
                       </button>
                     ) : null}
                   </div>
-                  <p className="mt-1.5 text-[15px] leading-relaxed text-ink">{item.body}</p>
+                  {editing?.id === item.id ? (
+                    <div className="mt-2 flex flex-col gap-2">
+                      <Textarea
+                        rows={3}
+                        label=""
+                        aria-label="Edit question"
+                        value={editing.body}
+                        onChange={(event) => setEditing({ id: item.id, body: event.target.value })}
+                      />
+                      <div className="flex gap-2">
+                        <Button variant="primary" busy={edit.isPending} disabled={!editing.body.trim()} onClick={() => edit.mutate(editing)}>
+                          Save
+                        </Button>
+                        <Button onClick={() => setEditing(null)}>Cancel</Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-1.5 text-[15px] leading-relaxed [overflow-wrap:anywhere] whitespace-pre-line text-ink">{item.body}</p>
+                  )}
                 </div>
               </div>
 
               {item.replies.length > 0 ? (
                 <ul className="mt-4 flex flex-col gap-3 border-t border-line/60 pl-2 pt-4">
                   {item.replies.map((reply) => (
-                    <ReplyRow key={reply.id} slug={slug} questionId={item.id} reply={reply} mine={reply.author.user_id === user?.id} />
+                    <ReplyRow key={reply.id} slug={slug} questionId={item.id} reply={reply} mine={reply.author.user_id === user?.id} canReply={canReply(item)} />
                   ))}
                 </ul>
               ) : trek.is_host ? (
@@ -272,13 +312,15 @@ export function QaPage() {
                 </p>
               )}
 
-              {canReply(item) && item.replies.length > 0 ? (
+              {/* A host answers an open question in the box above. */}
+              {canReply(item) && (item.replies.length > 0 || !trek.is_host) ? (
                 <div className="mt-3">
                   <QuestionReplyBox slug={slug} questionId={item.id} />
                 </div>
               ) : null}
             </GlassCard>
           ))}
+          <Pagination page={page} pages={data.pages} onPage={setPage} />
         </div>
       )}
     </div>

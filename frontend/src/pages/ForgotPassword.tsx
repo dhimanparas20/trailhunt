@@ -1,7 +1,7 @@
 /** Reset a forgotten password: ask for a code, then set the new password. */
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 
 import * as accountApi from "../api/account";
@@ -25,6 +25,7 @@ export function ForgotPassword() {
     path: "/forgot-password",
   });
   const navigate = useNavigate();
+  const { state } = useLocation();
   const toast = useToast();
   const { logout } = useAuth();
   const [step, setStep] = useState<"email" | "code">("email");
@@ -54,7 +55,7 @@ export function ForgotPassword() {
     onSuccess: (result) => {
       logout();
       toast.success(result.message);
-      navigate("/login", { replace: true });
+      navigate("/login", { replace: true, state });
     },
   });
 
@@ -135,7 +136,7 @@ export function ForgotPassword() {
         )}
 
         <p className="mt-6 border-t border-line pt-4 text-center text-sm">
-          <Link to="/login" className="font-semibold text-accent hover:underline">
+          <Link to="/login" state={state} className="font-semibold text-accent hover:underline">
             Back to sign in
           </Link>
         </p>

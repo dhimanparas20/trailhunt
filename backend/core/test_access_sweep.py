@@ -30,6 +30,7 @@ PUBLIC_ROUTES = {
     "GET hosts/{user_id}/",  # host page
     "POST auth/register/",
     "POST auth/google/",
+    "POST auth/logout/",  # the refresh token is the permission
     "POST auth/password/reset/",  # same answer whether the account exists
     "POST auth/password/reset/confirm/",  # the emailed code is the permission
     "GET notifications/public-key/",  # VAPID public key for the browser

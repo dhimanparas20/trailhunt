@@ -28,6 +28,10 @@ class QueueTestCase(TestCase):
             patcher = mock.patch.object(huey, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # The real one would close the test's own connection.
+        patcher = mock.patch("tasks.executing.close_old_connections")
+        self.reconnect = patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 class PauseGateTests(QueueTestCase):
@@ -80,6 +84,7 @@ class StatusAndStopTests(QueueTestCase):
         task = send_notification(999999)
         huey.execute(huey.dequeue())
         self.assertEqual(get_task_status(task.id)["status"], "complete")
+        self.assertEqual(self.reconnect.call_count, 2)  # before and after every job
         outcome = stop_task(task.id)
         self.assertEqual((outcome["stopped"], outcome["revoked"]), (False, False))
 

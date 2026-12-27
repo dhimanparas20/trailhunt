@@ -3,7 +3,7 @@
  * editor and checklist editor — the host's cockpit.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -45,6 +45,8 @@ import {
   EmptyState,
   GlassCard,
   Input,
+  LoadError,
+  Pagination,
   SectionTitle,
   Select,
   Skeleton,
@@ -89,13 +91,17 @@ export function ManageTrek() {
   const [notes, setNotes] = useState<Record<number, string>>({});
 
   const trek = useQuery({ queryKey: ["trek", slug], queryFn: () => api.getTrek(slug) });
-  const members = useQuery({ queryKey: ["members", slug], queryFn: () => api.listMembers(slug, 1) });
-  const requests = useQuery({ queryKey: ["join-requests", slug], queryFn: () => api.listJoinRequests(slug) });
-  const links = useQuery({ queryKey: ["links", slug], queryFn: () => api.listLinks(slug) });
-  const announcements = useQuery({
-    queryKey: ["announcements", slug],
-    queryFn: () => api.listAnnouncements(slug, 1),
+  // Everyone, because items can be given to any member.
+  const members = useQuery({ queryKey: ["members", slug, "all"], queryFn: () => api.listAllMembers(slug) });
+  // Open requests come first, then the decided ones.
+  const [requestPage, setRequestPage] = useState(1);
+  const requests = useQuery({
+    queryKey: ["join-requests", slug, requestPage],
+    queryFn: () => api.listJoinRequests(slug, requestPage),
+    placeholderData: keepPreviousData,
   });
+  const summary = useQuery({ queryKey: ["trek-summary", slug], queryFn: () => api.getTrekSummary(slug) });
+  const links = useQuery({ queryKey: ["links", slug], queryFn: () => api.listLinks(slug) });
   const days = useQuery({ queryKey: ["itinerary-days", slug], queryFn: () => content.listDays(slug) });
   const general = useQuery({
     queryKey: ["general-items", slug],
@@ -111,7 +117,9 @@ export function ManageTrek() {
       api.decideJoinRequest(slug, id, action, note),
     onSuccess: (result) => {
       toast.success(result.status === "APPROVED" ? "Request approved — they're in." : "Request rejected.");
+      setRequestPage(1);
       void queryClient.invalidateQueries({ queryKey: ["join-requests", slug] });
+      void queryClient.invalidateQueries({ queryKey: ["trek-summary", slug] });
       void queryClient.invalidateQueries({ queryKey: ["members", slug] });
       void queryClient.invalidateQueries({ queryKey: ["trek", slug] });
       void queryClient.invalidateQueries({ queryKey: ["my-treks", "upcoming"] });
@@ -135,7 +143,11 @@ export function ManageTrek() {
       toast.success("Trip deleted.");
       navigate("/organize", { replace: true });
     },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not delete the trip."),
+    onError: (error) => {
+      // Closed first, so the reason (such as open balances) isn't behind it.
+      setConfirmDelete(false);
+      toast.error(error instanceof ApiError ? error.message : "Could not delete the trip.");
+    },
   });
 
   const invalidate = (keys: string[]) => keys.forEach((key) => void queryClient.invalidateQueries({ queryKey: [key, slug] }));
@@ -175,6 +187,9 @@ export function ManageTrek() {
       </div>
     );
   }
+  if (!trek.data && !(trek.error instanceof ApiError && [403, 404].includes(trek.error.status))) {
+    return <LoadError title="Couldn't load this trip" busy={trek.isFetching} onRetry={() => void trek.refetch()} />;
+  }
   if (!trek.data) {
     return <EmptyState title="Not found." note="You're not a member of this trip, or it doesn't exist." />;
   }
@@ -194,6 +209,10 @@ export function ManageTrek() {
   const decided = (requests.data?.items ?? []).filter(
     (request) => request.status !== "PENDING" && request.status !== "WAITLISTED",
   );
+
+  const openRequests = summary.data?.pending_requests ?? pending.length;
+  // Later pages hold only decided requests, once the open ones run out.
+  const historyOpen = showHistory || requestPage > 1;
 
   const setTab = (key: TabKey) => {
     const next = new URLSearchParams(searchParams);
@@ -238,9 +257,9 @@ export function ManageTrek() {
             >
               {item.icon}
               {item.label}
-              {item.key === "requests" && pending.length > 0 ? (
+              {item.key === "requests" && openRequests > 0 ? (
                 <span className="tabular rounded-full bg-warn/20 px-1.5 py-0.5 text-[11px] font-bold text-warn">
-                  {pending.length}
+                  {openRequests}
                 </span>
               ) : null}
             </button>
@@ -256,7 +275,7 @@ export function ManageTrek() {
             {[
               { label: "Page views", value: data.view_count },
               { label: "Shares", value: data.share_count },
-              { label: "Open requests", value: pending.length },
+              { label: "Open requests", value: openRequests },
               { label: "Participants", value: data.member_count },
             ].map((stat) => (
               <GlassCard key={stat.label} className="text-center">
@@ -402,7 +421,6 @@ export function ManageTrek() {
 
           <AnnouncementsEditor
             slug={slug}
-            items={announcements.data?.items ?? []}
             onChanged={() => invalidate(["announcements"])}
           />
         </div>
@@ -412,10 +430,14 @@ export function ManageTrek() {
         <section className="rise">
           <SectionTitle icon={<HandTap size={20} />}>
             <span className="text-lg">
-              Join requests {pending.length ? `(${pending.length})` : ""}
+              Join requests {openRequests ? `(${openRequests})` : ""}
             </span>
           </SectionTitle>
-          {pending.length === 0 && !showHistory ? (
+          {requests.isLoading ? (
+            <Skeleton className="h-28" />
+          ) : !requests.data ? (
+            <LoadError title="Couldn't load the requests" busy={requests.isFetching} onRetry={() => void requests.refetch()} />
+          ) : pending.length === 0 && !historyOpen ? (
             <EmptyState
               title="No open requests"
               note="Public join requests land here; full trips get waitlisted automatically."
@@ -499,17 +521,17 @@ export function ManageTrek() {
             <div className="mt-6">
               <button
                 type="button"
-                aria-pressed={showHistory}
+                aria-expanded={historyOpen}
                 onClick={() => setShowHistory((open) => !open)}
                 className={`press flex items-center gap-2 rounded-full border px-4 py-2 text-[13px] font-semibold ${
-                  showHistory
+                  historyOpen
                     ? "border-transparent neu-inset text-accent"
                     : "border-line bg-glass-2 text-ink-2 hover:text-ink"
                 }`}
               >
-                History ({decided.length}) {showHistory ? "↑" : "↓"}
+                History {historyOpen ? "↑" : "↓"}
               </button>
-              {showHistory ? (
+              {historyOpen ? (
                 <div className="mt-3 flex flex-col gap-2">
                   {decided.map((request) => (
                     <div
@@ -537,6 +559,7 @@ export function ManageTrek() {
               ) : null}
             </div>
           ) : null}
+          <Pagination page={requestPage} pages={requests.data?.pages ?? 1} onPage={setRequestPage} />
         </section>
       ) : null}
 
@@ -595,7 +618,7 @@ export function ManageTrek() {
           <GlassCard className="border-danger/30">
             <p className="font-semibold text-danger">Delete this trip</p>
             <p className="mt-1 text-sm text-ink-2">
-              Removes members, itineraries, checklists, Q&A and expense records. Cannot be undone.
+              Removes members, itineraries, checklists, Q&A and expense records. Cannot be undone. Settle everyone's balances first.
             </p>
             <Button
               variant="danger"
@@ -654,6 +677,7 @@ function LinksEditor({ slug, links, onChanged }: { slug: string; links: api.Trek
       toast.success("Link removed.");
       onChanged();
     },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the link."),
   });
 
   return (
@@ -710,14 +734,22 @@ function LinksEditor({ slug, links, onChanged }: { slug: string; links: api.Trek
 
 /* --------------------------- Announcements editor ------------------------- */
 
-function AnnouncementsEditor({ slug, items, onChanged }: { slug: string; items: api.Announcement[]; onChanged: () => void }) {
+function AnnouncementsEditor({ slug, onChanged }: { slug: string; onChanged: () => void }) {
   const toast = useToast();
+  const [page, setPage] = useState(1);
+  const announcements = useQuery({
+    queryKey: ["announcements", slug, page],
+    queryFn: () => api.listAnnouncements(slug, page),
+    placeholderData: keepPreviousData,
+  });
+  const items = announcements.data?.items ?? [];
   const [body, setBody] = useState("");
 
   const create = useMutation({
     mutationFn: () => api.createAnnouncement(slug, body.trim()),
     onSuccess: () => {
       setBody("");
+      setPage(1);
       toast.success("Announcement posted.");
       onChanged();
     },
@@ -727,9 +759,12 @@ function AnnouncementsEditor({ slug, items, onChanged }: { slug: string; items: 
   const remove = useMutation({
     mutationFn: (id: number) => api.deleteAnnouncement(slug, id),
     onSuccess: () => {
+      // Removing the last one on a page would leave that page missing.
+      if (items.length === 1) setPage((current) => Math.max(1, current - 1));
       toast.success("Announcement removed.");
       onChanged();
     },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the announcement."),
   });
 
   return (
@@ -738,7 +773,11 @@ function AnnouncementsEditor({ slug, items, onChanged }: { slug: string; items: 
         <span className="text-lg">Announcements</span>
       </SectionTitle>
       <div className="flex flex-col gap-3">
-        {items.length === 0 ? (
+        {announcements.isError && !announcements.data ? (
+          <LoadError title="Couldn't load announcements" busy={announcements.isFetching} onRetry={() => void announcements.refetch()} />
+        ) : announcements.isLoading ? (
+          <Skeleton className="h-16" />
+        ) : items.length === 0 ? (
           <p className="text-sm text-muted">No announcements yet. Members see these in the trip overview.</p>
         ) : (
           items.map((item) => (
@@ -751,6 +790,7 @@ function AnnouncementsEditor({ slug, items, onChanged }: { slug: string; items: 
             </div>
           ))
         )}
+        <Pagination page={page} pages={announcements.data?.pages ?? 1} onPage={setPage} />
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input
             placeholder="Bus leaves 6 AM sharp from the station…"
@@ -822,6 +862,7 @@ function ItineraryEditor({ slug, days, onChanged, kind }: { slug: string; days: 
       toast.success("Day updated.");
       onChanged();
     },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the day."),
   });
 
   const uploadImage = useMutation({
@@ -843,6 +884,7 @@ function ItineraryEditor({ slug, days, onChanged, kind }: { slug: string; days: 
       toast.success("Day removed.");
       onChanged();
     },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the day."),
   });
 
   const handleImageSelect = (dayId: number, file: File | null) => {
@@ -1148,11 +1190,13 @@ function ChecklistEditor({
       toast.success("Item removed.");
       onChanged();
     },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the item."),
   });
 
   const toggleGeneral = useMutation({
     mutationFn: ({ id, done }: { id: number; done: boolean }) => content.updateGeneralItem(slug, id, { done }),
     onSuccess: () => onChanged(),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not update the item."),
   });
 
   const addPersonal = useMutation({
@@ -1177,6 +1221,7 @@ function ChecklistEditor({
       toast.success("Item removed.");
       onChanged();
     },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not remove the item."),
   });
 
   return (

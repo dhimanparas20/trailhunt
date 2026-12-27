@@ -7,6 +7,7 @@ Agreed, not built yet.
 - Waitlist that offers a freed seat to the next person automatically.
 - Block releases when CI fails (today: check the run by hand).
 - Complete the API schema: some endpoints are missing from Swagger.
+- Link Google accounts by their Google id instead of the email address alone.
 
 ## Serving the frontend from a CDN (to discuss, not started)
 

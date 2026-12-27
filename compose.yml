@@ -10,10 +10,11 @@ services:
   valkey:
     # Redis-compatible store for the Huey job queue + rate limiting.
     # AOF keeps queued jobs across container restarts; compose-network only.
+    # noeviction: a full store refuses writes instead of dropping queued jobs.
     # Host port 6380 — 6379 is taken by the in60z stack on this machine.
     image: valkey/valkey:8
     restart: unless-stopped
-    command: valkey-server --appendonly yes
+    command: valkey-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
     volumes:
       - valkey_data:/data
     ports:
@@ -47,6 +48,7 @@ services:
     build:
       context: ./backend
     restart: unless-stopped
+    stop_grace_period: 40s
     env_file: ./backend/.env
     environment:
       # Container-internal overrides: reach postgres by service name, hot reload.
@@ -124,6 +126,7 @@ services:
     build:
       context: ./backend
     restart: unless-stopped
+    stop_grace_period: 40s
     command: ["worker"]
     env_file: ./backend/.env
     environment:
@@ -141,7 +144,7 @@ services:
       valkey:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import os, redis; redis.from_url(os.environ['REDIS_URL']).ping()"]
+      test: ["CMD", "python", "docker-worker-health.py"]
       interval: 15s
       timeout: 5s
       retries: 5

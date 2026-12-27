@@ -47,7 +47,7 @@ class QuestionViewSet(ModelViewSet):
     def get_queryset(self):
         queryset = Question.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
             "trek", "author", "author__profile"
-        ).prefetch_related("replies__author__profile")
+        ).prefetch_related("replies__author__profile", "replies__reactions")
         user = self.request.user
         if not getattr(self, "swagger_fake_view", False) and not _is_host(user, self.kwargs["trek_slug"]):
             queryset = queryset.filter(is_hidden=False)
@@ -129,7 +129,7 @@ class ReplyViewSet(ModelViewSet):
             return Reply.objects.none()
         queryset = Reply.objects.filter(
             question__trek__slug=self.kwargs["trek_slug"], question__pk=self._question_pk()
-        ).select_related("question", "author", "author__profile")
+        ).select_related("question", "author", "author__profile").prefetch_related("reactions")
         if not _is_host(self.request.user, self.kwargs["trek_slug"]):
             queryset = queryset.filter(question__is_hidden=False)
         return queryset

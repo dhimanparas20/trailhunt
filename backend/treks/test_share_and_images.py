@@ -46,7 +46,7 @@ class CoverAndShareTests(APITestBase):
         self.assertEqual(response.status_code, 200)
         self.trek.refresh_from_db()
         self.assertNotEqual(self.trek.cover_thumbnail.name, old)
-        self.assertIn("second", self.trek.cover_thumbnail.name)
+        self.assertEqual(max(self.open(self.trek.cover_thumbnail).size), 640)
 
     def test_old_covers_get_thumbnails(self):
         Trek.objects.filter(pk=self.trek.pk).update(cover_thumbnail="")

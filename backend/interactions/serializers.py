@@ -13,6 +13,17 @@ def _identity(user) -> dict:
     }
 
 
+def reaction_summary(obj, request) -> list[dict]:
+    """Emoji totals on a message or reply. Lists must prefetch ``reactions``."""
+    me = getattr(getattr(request, "user", None), "pk", None)
+    rows: dict[str, dict] = {}
+    for reaction in sorted(obj.reactions.all(), key=lambda reaction: reaction.pk):
+        bucket = rows.setdefault(reaction.emoji, {"emoji": reaction.emoji, "count": 0, "mine": False})
+        bucket["count"] += 1
+        bucket["mine"] |= reaction.user_id == me
+    return list(rows.values())
+
+
 class PollOptionSerializer(serializers.ModelSerializer):
     votes = serializers.SerializerMethodField()
 
@@ -25,7 +36,7 @@ class PollOptionSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         me = getattr(getattr(request, "user", None), "pk", None)
         rows = []
-        for vote in obj.votes.select_related("user", "user__profile"):
+        for vote in obj.votes.all():  # prefetched by PollViewSet
             if obj.poll.is_anonymous:
                 # Anonymous polls reveal only whether *I* voted, never who did.
                 rows.append({"user": None, "mine": vote.user_id == me})
@@ -66,9 +77,11 @@ class PollSerializer(serializers.ModelSerializer):
         user = getattr(request, "user", None)
         if not (user and user.is_authenticated):
             return []
-        return list(
-            obj.votes.filter(user=user).values_list("option_id", flat=True)
-        )
+        return [
+            option.pk
+            for option in obj.options.all()
+            if any(vote.user_id == user.pk for vote in option.votes.all())
+        ]
 
     def get_closed(self, obj) -> bool:
         # Auto-close: past the deadline counts as closed.
@@ -144,22 +157,7 @@ class DirectMessageSerializer(serializers.ModelSerializer):
         }
 
     def get_reactions(self, obj) -> list[dict]:
-        from django.contrib.contenttypes.models import ContentType
-
-        request = self.context.get("request")
-        me = getattr(getattr(request, "user", None), "pk", None)
-        rows: dict[str, dict] = {}
-        reactions = Reaction.objects.filter(
-            content_type=ContentType.objects.get_for_model(DirectMessage), object_id=obj.pk
-        ).select_related("user")
-        for reaction in reactions:
-            bucket = rows.setdefault(
-                reaction.emoji, {"emoji": reaction.emoji, "count": 0, "mine": False}
-            )
-            bucket["count"] += 1
-            if reaction.user_id == me:
-                bucket["mine"] = True
-        return list(rows.values())
+        return reaction_summary(obj, self.context.get("request"))
 
 
 class ConversationSerializer(serializers.Serializer):

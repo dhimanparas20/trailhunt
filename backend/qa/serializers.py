@@ -2,6 +2,8 @@
 
 from rest_framework import serializers
 
+from interactions.serializers import reaction_summary
+
 from .models import Question, Reply
 
 
@@ -35,21 +37,7 @@ class ReplySerializer(serializers.ModelSerializer):
         return obj.updated_at and (obj.updated_at - obj.created_at).total_seconds() > 60
 
     def get_reactions(self, obj) -> list[dict]:
-        request = self.context.get("request")
-        me = getattr(getattr(request, "user", None), "pk", None)
-        from interactions.models import Reaction
-
-        rows: dict[str, dict] = {}
-        for reaction in Reaction.objects.filter(
-            content_type__model="reply", object_id=obj.pk
-        ).select_related("user"):
-            bucket = rows.setdefault(
-                reaction.emoji, {"emoji": reaction.emoji, "count": 0, "mine": False}
-            )
-            bucket["count"] += 1
-            if reaction.user_id == me:
-                bucket["mine"] = True
-        return list(rows.values())
+        return reaction_summary(obj, self.context.get("request"))
 
     def create(self, validated: dict) -> Reply:
         validated["author"] = self.context["request"].user

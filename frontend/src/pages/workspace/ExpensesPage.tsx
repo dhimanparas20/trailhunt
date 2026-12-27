@@ -1,8 +1,8 @@
 /** Expenses: log/edit spends, subset splits, balances, simplified transfers,
  * settle up, per-expense detail, category/member/date charts, CSV export. */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CurrencyInr,
@@ -17,7 +17,8 @@ import * as content from "../../api/content";
 import * as api from "../../api/auth";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
-import { ApiError } from "../../api/client";
+import { ApiError, type Identity } from "../../api/client";
+import { downloadFile } from "../../lib/download";
 import { categoryLabel, formatDate, formatDateTime, formatMoney } from "../../lib/format";
 import { useWorkspace } from "./TrekWorkspace";
 import {
@@ -25,9 +26,12 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  Dialog,
   EmptyState,
   GlassCard,
   Input,
+  LoadError,
+  Pagination,
   SectionTitle,
   Select,
   Skeleton,
@@ -48,18 +52,23 @@ function splitHint(amount: string, people: number): string {
 /** The create/edit form — when `editing` is set it PATCHes an expense. */
 function ExpenseForm({
   slug,
-  members,
+  members: current,
   editing,
   onDone,
   onCancel,
 }: {
   slug: string;
-  members: api.TrekMemberRow[];
+  members: Identity[];
   editing?: content.ExpenseRow | null;
   onDone: () => void;
   onCancel: () => void;
 }) {
   const toast = useToast();
+  // People who left stay in the expenses they were part of.
+  const members = [...current];
+  for (const person of editing ? [editing.paid_by, ...editing.shares.map((share) => share.member)] : []) {
+    if (!members.some((member) => member.user_id === person.user_id)) members.push(person);
+  }
   const [form, setForm] = useState({
     description: editing?.description ?? "",
     amount: editing?.amount ?? "",
@@ -320,7 +329,7 @@ function BarChart({
     <ul className="flex flex-col gap-2.5">
       {rows.map((row) => (
         <li key={row.label} className="flex items-center gap-3">
-          <span className="w-28 shrink-0 truncate text-[12.5px] font-semibold text-ink-2" title={row.label}>
+          <span className="w-24 shrink-0 truncate text-[12.5px] sm:w-28 font-semibold text-ink-2" title={row.label}>
             {row.label}
           </span>
           <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-line">
@@ -329,7 +338,7 @@ function BarChart({
               style={{ width: `${Math.max((row.value / max) * 100, 2)}%` }}
             />
           </span>
-          <span className="tabular w-20 shrink-0 text-right text-[12px] font-semibold text-ink">
+          <span className="tabular w-24 shrink-0 text-right text-[12px] font-semibold text-ink">
             {formatMoney(row.value, currency)}
           </span>
         </li>
@@ -338,37 +347,125 @@ function BarChart({
   );
 }
 
+/** One repayment about to be recorded. */
+interface Payment {
+  from: { id: number; name: string };
+  to: { id: number; name: string };
+  amount: string;
+}
+
+function SettleDialog({ slug, payment, mine, onDone, onClose }: {
+  slug: string;
+  payment: Payment;
+  /** I am the one who paid. */
+  mine: boolean;
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const [amount, setAmount] = useState(payment.amount);
+  const [note, setNote] = useState("");
+  const settle = useMutation({
+    mutationFn: () =>
+      content.createSettlement(slug, {
+        to_user: payment.to.id,
+        ...(mine ? {} : { from_user: payment.from.id }),
+        amount,
+        note: note.trim(),
+      }),
+    onSuccess: () => {
+      toast.success("Settlement recorded.");
+      onDone();
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not record the settlement."),
+  });
+
+  return (
+    <Dialog title={mine ? `Paid back ${payment.to.name}` : `${payment.from.name} paid ${payment.to.name}`} onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (Number(amount) > 0 && !settle.isPending) settle.mutate();
+        }}
+      >
+        <Input
+          label="Amount"
+          type="number"
+          inputMode="decimal"
+          min="0.01"
+          step="0.01"
+          className="mt-4"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          autoFocus
+        />
+        <Textarea
+          label="Note (optional)"
+          rows={2}
+          className="mt-3"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+        <div className="mt-5 flex gap-3">
+          <Button type="button" full onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" full variant="primary" busy={settle.isPending} disabled={!(Number(amount) > 0)}>
+            Record payment
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 export function ExpensesPage() {
   const { trek, slug } = useWorkspace();
   const { user: me } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [settleTo, setSettleTo] = useState<number | null>(null);
-  const [settleAmount, setSettleAmount] = useState("");
-  const [settleNote, setSettleNote] = useState("");
+  const [settling, setSettling] = useState<Payment | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [deleteSettlementId, setDeleteSettlementId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<content.ExpenseRow | null>(null);
   const [detail, setDetail] = useState<content.ExpenseRow | null>(null);
 
-  const expenses = useQuery({ queryKey: ["expenses", slug], queryFn: () => content.listExpenses(slug) });
+  const [page, setPage] = useState(1);
+  const expenses = useQuery({
+    queryKey: ["expenses", slug, page],
+    queryFn: () => content.listExpenses(slug, page),
+    placeholderData: keepPreviousData,
+  });
   const balances = useQuery({ queryKey: ["balances", slug], queryFn: () => content.getBalances(slug) });
-  const members = useQuery({ queryKey: ["members", slug], queryFn: () => api.listMembers(slug, 1) });
+  const members = useQuery({ queryKey: ["members", slug, "all"], queryFn: () => api.listAllMembers(slug) });
   const settlements = useQuery({ queryKey: ["settlements", slug], queryFn: () => content.listSettlements(slug) });
   const stats = useQuery({ queryKey: ["expense-stats", slug], queryFn: () => content.getExpenseStats(slug) });
 
-  const settle = useMutation({
-    mutationFn: () => content.createSettlement(slug, { to_user: settleTo!, amount: settleAmount, note: settleNote.trim() }),
-    onSuccess: () => {
-      toast.success("Settlement recorded.");
-      setSettleTo(null);
-      setSettleAmount("");
-      setSettleNote("");
-      void queryClient.invalidateQueries({ queryKey: ["balances", slug] });
-      void queryClient.invalidateQueries({ queryKey: ["settlements", slug] });
-    },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not record the settlement."),
+  const refreshBalances = () => {
+    void queryClient.invalidateQueries({ queryKey: ["balances", slug] });
+    void queryClient.invalidateQueries({ queryKey: ["settlements", slug] });
+  };
+  const refreshExpenses = () => {
+    void queryClient.invalidateQueries({ queryKey: ["expenses", slug] });
+    void queryClient.invalidateQueries({ queryKey: ["expense-stats", slug] });
+    refreshBalances();
+  };
+
+  const startEditing = (expense: content.ExpenseRow) => {
+    setCreating(false);
+    setEditing(expense);
+  };
+  // The form sits above the list, often off screen from the row that opened it.
+  const formRef = useRef<HTMLDivElement>(null);
+  const formOpen = creating || editing;
+  useEffect(() => {
+    if (formOpen) formRef.current?.scrollIntoView({ block: "start" });
+  }, [formOpen]);
+
+  const exportCsv = useMutation({
+    mutationFn: () => downloadFile(content.expenseExportPath(slug), `${slug}-expenses.csv`),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not download the file."),
   });
 
   const remove = useMutation({
@@ -376,8 +473,10 @@ export function ExpensesPage() {
     onSuccess: () => {
       toast.success("Expense deleted.");
       setDeleteId(null);
-      void queryClient.invalidateQueries({ queryKey: ["expenses", slug] });
-      void queryClient.invalidateQueries({ queryKey: ["balances", slug] });
+      setEditing(null);
+      // That was the last one on this page.
+      if (page > 1 && expenses.data?.items.length === 1) setPage(page - 1);
+      refreshExpenses();
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not delete the expense."),
   });
@@ -387,8 +486,7 @@ export function ExpensesPage() {
     onSuccess: () => {
       toast.success("Settlement cleared.");
       setDeleteSettlementId(null);
-      void queryClient.invalidateQueries({ queryKey: ["balances", slug] });
-      void queryClient.invalidateQueries({ queryKey: ["settlements", slug] });
+      refreshBalances();
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not clear the settlement."),
   });
@@ -396,9 +494,7 @@ export function ExpensesPage() {
   const afterSave = () => {
     setCreating(false);
     setEditing(null);
-    void queryClient.invalidateQueries({ queryKey: ["expenses", slug] });
-    void queryClient.invalidateQueries({ queryKey: ["balances", slug] });
-    void queryClient.invalidateQueries({ queryKey: ["expense-stats", slug] });
+    refreshExpenses();
   };
 
   const copySummary = async () => {
@@ -420,8 +516,9 @@ export function ExpensesPage() {
   };
 
   const memberList = members.data?.items ?? [];
+  const canManage = trek.is_host || trek.is_platform_admin;
   const canEdit = (expense: content.ExpenseRow) =>
-    trek.is_host || trek.is_platform_admin || expense.paid_by.user_id === me?.id;
+    canManage || expense.paid_by.user_id === me?.id;
 
   const categoryRows = useMemo(
     () => (stats.data?.by_category ?? []).map((row) => ({ label: categoryLabel(row.category), value: Number(row.total) })),
@@ -448,12 +545,27 @@ export function ExpensesPage() {
         </button>
       ) : null}
 
-      {creating ? (
-        <ExpenseForm slug={slug} members={memberList} onDone={afterSave} onCancel={() => setCreating(false)} />
-      ) : null}
-
-      {editing ? (
-        <ExpenseForm slug={slug} members={memberList} editing={editing} onDone={afterSave} onCancel={() => setEditing(null)} />
+      {formOpen ? (
+        <div ref={formRef} className="scroll-mt-40">
+          {members.data ? (
+            <ExpenseForm
+              // Another expense is another form: never keep the previous one's fields.
+              key={editing?.id ?? "new"}
+              slug={slug}
+              members={memberList}
+              editing={editing}
+              onDone={afterSave}
+              onCancel={() => {
+                setCreating(false);
+                setEditing(null);
+              }}
+            />
+          ) : members.isError ? (
+            <LoadError title="Couldn't load the crew" busy={members.isFetching} onRetry={() => void members.refetch()} />
+          ) : (
+            <Skeleton className="h-64" />
+          )}
+        </div>
       ) : null}
 
       {/* Stats */}
@@ -497,22 +609,24 @@ export function ExpensesPage() {
             <span className="text-lg">Balances</span>
           </SectionTitle>
           <div className="flex gap-2">
-            <Button variant="secondary" className="min-h-9 px-3.5" onClick={copySummary}>
+            <Button variant="secondary" className="min-h-9 px-3.5" disabled={!balances.data} onClick={copySummary}>
               Copy summary
             </Button>
-            <a href={content.expenseExportUrl(slug)} target="_blank" rel="noopener noreferrer" hidden={!trek.is_host}>
-              <Button variant="secondary" className="min-h-9 px-3.5">
+            {canManage ? (
+              <Button className="min-h-9 px-3.5" busy={exportCsv.isPending} onClick={() => exportCsv.mutate()}>
                 <DownloadSimple size={15} /> CSV
               </Button>
-            </a>
+            ) : null}
           </div>
         </div>
 
         {balances.isLoading ? (
           <Skeleton className="h-40" />
+        ) : !balances.data ? (
+          <LoadError title="Couldn't load balances" busy={balances.isFetching} onRetry={() => void balances.refetch()} />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
-            {balances.data!.balances.map((row) => (
+            {balances.data.balances.map((row) => (
               <GlassCard key={row.user.user_id} className="flex items-center gap-3">
                 <Avatar name={row.user.display_name} url={row.user.avatar_url} size={42} />
                 <div className="min-w-0 flex-1">
@@ -538,12 +652,31 @@ export function ExpensesPage() {
             <p className="mb-3 text-sm font-semibold text-ink-2">Fewest transfers to settle up</p>
             <ul className="flex flex-col gap-2">
               {balances.data.suggested_transfers.map((transfer, index) => (
-                <li key={index} className="flex items-center gap-2 text-sm text-ink">
-                  <span className="font-semibold">{transfer.from_user}</span>
-                  <ArrowRight size={14} className="text-accent" />
-                  <span className="font-semibold">{transfer.to_user}</span>
-                  <span className="tabular ml-auto font-semibold text-ink-2">
-                    {formatMoney(transfer.amount, trek.currency)}
+                <li key={index} className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink">
+                  <span className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2 font-semibold">
+                    <span className="break-words">{transfer.from_user}</span>
+                    <ArrowRight size={14} className="shrink-0 text-accent" />
+                    <span className="break-words">{transfer.to_user}</span>
+                  </span>
+                  <span className="ml-auto flex items-center gap-3">
+                    <span className="tabular font-semibold text-ink-2">
+                      {formatMoney(transfer.amount, trek.currency)}
+                    </span>
+                    {canManage || transfer.from_user_id === me?.id || transfer.to_user_id === me?.id ? (
+                      <Button
+                        className="px-3.5 text-[13px]"
+                        aria-label={`Mark as paid: ${transfer.from_user} to ${transfer.to_user}`}
+                        onClick={() =>
+                          setSettling({
+                            from: { id: transfer.from_user_id, name: transfer.from_user },
+                            to: { id: transfer.to_user_id, name: transfer.to_user },
+                            amount: transfer.amount,
+                          })
+                        }
+                      >
+                        Mark as paid
+                      </Button>
+                    ) : null}
                   </span>
                 </li>
               ))}
@@ -552,15 +685,19 @@ export function ExpensesPage() {
         ) : null}
 
         <div className="mt-3 flex flex-wrap gap-2">
-          {memberList.map((member) => (
+          {memberList.filter((member) => member.user_id !== me?.id).map((member) => (
             <button
               key={member.user_id}
               type="button"
-              onClick={() => {
-                setSettleTo(member.user_id);
-                setSettleAmount("");
-              }}
-              className="press flex items-center gap-2 rounded-full border border-line bg-glass-2 px-3 py-1.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
+              onClick={() =>
+                me &&
+                setSettling({
+                  from: { id: me.id, name: me.profile.display_name || "You" },
+                  to: { id: member.user_id, name: member.display_name },
+                  amount: "",
+                })
+              }
+              className="press flex min-h-11 items-center gap-2 rounded-full border border-line bg-glass-2 px-3 py-1.5 text-[13px] font-semibold text-ink-2 hover:text-ink"
             >
               <Avatar name={member.display_name} url={member.avatar_url} size={20} />
               Paid {member.display_name.split(" ")[0]} back
@@ -575,11 +712,13 @@ export function ExpensesPage() {
         </SectionTitle>
         {expenses.isLoading ? (
           <Skeleton className="h-48" />
-        ) : (expenses.data?.items.length ?? 0) === 0 ? (
+        ) : !expenses.data ? (
+          <LoadError title="Couldn't load expenses" busy={expenses.isFetching} onRetry={() => void expenses.refetch()} />
+        ) : expenses.data.items.length === 0 ? (
           <EmptyState title="No expenses yet" note="Log the first spend — cab, stay, snacks, anything shared." />
         ) : (
           <div className="flex flex-col gap-3">
-            {expenses.data!.items.map((expense) => (
+            {expenses.data.items.map((expense) => (
               <GlassCard
                 key={expense.id}
                 className="press cursor-pointer hover:border-line-strong"
@@ -625,7 +764,7 @@ export function ExpensesPage() {
                           aria-label="Edit expense"
                           onClick={(event) => {
                             event.stopPropagation();
-                            setEditing(expense);
+                            startEditing(expense);
                           }}
                         >
                           <PencilSimple size={15} />
@@ -647,10 +786,14 @@ export function ExpensesPage() {
                 </div>
               </GlassCard>
             ))}
+            <Pagination page={page} pages={expenses.data.pages} onPage={setPage} />
           </div>
         )}
       </section>
 
+      {settlements.isError && !settlements.data ? (
+        <LoadError title="Couldn't load settlements" busy={settlements.isFetching} onRetry={() => void settlements.refetch()} />
+      ) : null}
       {settlements.data && settlements.data.items.length > 0 ? (
         <section>
           <SectionTitle icon={<Handshake size={20} />}>
@@ -689,85 +832,74 @@ export function ExpensesPage() {
         </section>
       ) : null}
 
-      {/* Expense detail dialog */}
       {detail ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Expense details"
-          className="scrim"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setDetail(null);
-          }}
-        >
-          <GlassCard className="rise w-full max-w-md">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-lg font-bold text-ink">
-                  {detail.description || categoryLabel(detail.category)}
-                </p>
-                <p className="mt-0.5 text-sm text-muted">
-                  {detail.paid_by.display_name} paid · {formatDateTime(detail.created_at)}
-                </p>
-              </div>
-              <span className="tabular text-xl font-bold text-ink">{formatMoney(detail.amount, trek.currency)}</span>
+        <Dialog title="Expense details" header={false} className="max-w-md" onClose={() => setDetail(null)}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-lg font-bold break-words text-ink">
+                {detail.description || categoryLabel(detail.category)}
+              </p>
+              <p className="mt-0.5 text-sm text-muted">
+                {detail.paid_by.display_name} paid · {formatDateTime(detail.created_at)}
+              </p>
             </div>
+            <span className="tabular text-xl font-bold text-ink">{formatMoney(detail.amount, trek.currency)}</span>
+          </div>
 
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Badge tone="accent">{categoryLabel(detail.category)}</Badge>
-              <Badge tone="muted">
-                {detail.split_type === "EQUAL" ? "Split equally" : detail.split_type === "WEIGHTS" ? "Weighted" : "Exact amounts"}
-              </Badge>
-              <Badge tone="muted">{formatDate(detail.expense_date)}</Badge>
-            </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Badge tone="accent">{categoryLabel(detail.category)}</Badge>
+            <Badge tone="muted">
+              {detail.split_type === "EQUAL" ? "Split equally" : detail.split_type === "WEIGHTS" ? "Weighted" : "Exact amounts"}
+            </Badge>
+            <Badge tone="muted">{formatDate(detail.expense_date)}</Badge>
+          </div>
 
-            {detail.notes ? (
-              <p className="mt-3 rounded-2xl border border-line bg-glass-2 p-3 text-sm italic text-ink-2">{detail.notes}</p>
+          {detail.notes ? (
+            <p className="mt-3 rounded-2xl border border-line bg-glass-2 p-3 text-sm italic text-ink-2">{detail.notes}</p>
+          ) : null}
+
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Who owes what</p>
+            <ul className="flex flex-col gap-2">
+              {detail.shares.map((share) => (
+                <li key={share.member.user_id} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-3 py-2">
+                  <Avatar name={share.member.display_name} url={share.member.avatar_url} size={26} />
+                  <span className="flex-1 truncate text-sm text-ink">{share.member.display_name}</span>
+                  {share.weight > 1 ? <Badge tone="muted">×{share.weight}</Badge> : null}
+                  <span className="tabular text-sm font-semibold text-ink-2">
+                    {formatMoney(share.amount, trek.currency)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            {canEdit(detail) ? (
+              <>
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    setDeleteId(detail.id);
+                    setDetail(null);
+                  }}
+                >
+                  <TrashSimple size={15} /> Delete
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    startEditing(detail);
+                    setDetail(null);
+                  }}
+                >
+                  <PencilSimple size={15} /> Edit
+                </Button>
+              </>
             ) : null}
-
-            <div className="mt-4">
-              <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Who owes what</p>
-              <ul className="flex flex-col gap-2">
-                {detail.shares.map((share) => (
-                  <li key={share.member.user_id} className="flex items-center gap-3 rounded-2xl border border-line bg-glass-2 px-3 py-2">
-                    <Avatar name={share.member.display_name} url={share.member.avatar_url} size={26} />
-                    <span className="flex-1 truncate text-sm text-ink">{share.member.display_name}</span>
-                    {share.weight > 1 ? <Badge tone="muted">×{share.weight}</Badge> : null}
-                    <span className="tabular text-sm font-semibold text-ink-2">
-                      {formatMoney(share.amount, trek.currency)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              {canEdit(detail) ? (
-                <>
-                  <Button
-                    variant="danger"
-                    onClick={() => {
-                      setDeleteId(detail.id);
-                      setDetail(null);
-                    }}
-                  >
-                    <TrashSimple size={15} /> Delete
-                  </Button>
-                  <Button
-                    variant="primary"
-                    onClick={() => {
-                      setEditing(detail);
-                      setDetail(null);
-                    }}
-                  >
-                    <PencilSimple size={15} /> Edit
-                  </Button>
-                </>
-              ) : null}
-              <Button onClick={() => setDetail(null)}>Close</Button>
-            </div>
-          </GlassCard>
-        </div>
+            <Button onClick={() => setDetail(null)}>Close</Button>
+          </div>
+        </Dialog>
       ) : null}
 
       <ConfirmDialog
@@ -792,56 +924,17 @@ export function ExpensesPage() {
         onCancel={() => setDeleteSettlementId(null)}
       />
 
-      {/* Settle-up dialog */}
-      {settleTo !== null ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="scrim"
-          onClick={() => setSettleTo(null)}
-        >
-          <GlassCard
-            className="rise w-full max-w-sm"
-          >
-            <p className="text-lg font-bold text-ink">
-              Paid back {memberList.find((member) => member.user_id === settleTo)?.display_name}
-            </p>
-            <Input
-              label="Amount"
-              type="number"
-              min="0.01"
-              step="0.01"
-              className="mt-4"
-              value={settleAmount}
-              onChange={(event) => setSettleAmount(event.target.value)}
-              autoFocus
-            />
-            <Textarea
-              label="Note (optional)"
-              rows={2}
-              className="mt-3"
-              value={settleNote}
-              onChange={(event) => setSettleNote(event.target.value)}
-            />
-            <div className="mt-5 flex gap-3">
-              <Button full onClick={() => setSettleTo(null)}>
-                Cancel
-              </Button>
-              <Button
-                full
-                variant="primary"
-                busy={settle.isPending}
-                disabled={!settleAmount || Number(settleAmount) <= 0}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  settle.mutate();
-                }}
-              >
-                Record payment
-              </Button>
-            </div>
-          </GlassCard>
-        </div>
+      {settling ? (
+        <SettleDialog
+          slug={slug}
+          payment={settling}
+          mine={settling.from.id === me?.id}
+          onClose={() => setSettling(null)}
+          onDone={() => {
+            setSettling(null);
+            refreshBalances();
+          }}
+        />
       ) : null}
     </div>
   );

@@ -5,7 +5,7 @@ Everything is trek-scoped: only members of the trek in the URL reach these.
 """
 
 from django.conf import settings
-from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
 from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.utils import timezone
@@ -89,6 +89,7 @@ class DirectMessage(models.Model):
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="replies"
     )
     read_at = models.DateTimeField(null=True, blank=True)
+    reactions = GenericRelation("interactions.Reaction")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -139,6 +140,7 @@ class Reaction(models.Model):
                 name="unique_reaction_per_user_target_emoji",
             ),
         ]
+        indexes = [models.Index(fields=("content_type", "object_id"), name="reaction_target_idx")]
         verbose_name = "reaction"
         verbose_name_plural = "reactions"
 

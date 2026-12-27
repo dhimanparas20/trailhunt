@@ -43,6 +43,42 @@ describe("service worker", () => {
     expect(handles(`${ORIGIN}/sitemap.xml`, { mode: "navigate" })).toBe(false);
   });
 
+  it("keeps a large extra once it was used", () => {
+    expect(handles(`${ORIGIN}/assets/leaflet-1.js`)).toBe(true);
+    expect(handles("https://elsewhere.test/assets/leaflet-1.js")).toBe(false);
+  });
+
+  it("copies unchanged files from the last version and downloads the rest", async () => {
+    const stores = new Map([["th-shell-old", new Map([[`${ORIGIN}/assets/same.js`, "saved"], [`${ORIGIN}/index.html`, "stale"]])]]);
+    const caches = {
+      keys: async () => [...stores.keys()],
+      open: async (name: string) => {
+        const store = stores.get(name) ?? new Map<string, string>();
+        stores.set(name, store);
+        return { put: async (url: string, body: string) => void store.set(url, body) };
+      },
+      match: async (url: string, { cacheName }: { cacheName: string }) => stores.get(cacheName)?.get(url),
+    };
+    const fetch = vi.fn(async (_url: string) => ({ ok: true }));
+    const handlers: Record<string, (event: unknown) => void> = {};
+    const self = {
+      location: new URL(ORIGIN),
+      addEventListener: (name: string, run: (event: unknown) => void) => (handlers[name] = run),
+      skipWaiting: vi.fn(),
+    };
+    const files = ["/index.html", "/assets/same.js", "/assets/new.js"];
+    const built = source.replace('const BUILD = { version: "dev", files: [] };', `const BUILD = ${JSON.stringify({ version: "new", files })};`);
+    new Function("self", "caches", "fetch", built)(self, caches, fetch);
+
+    let done: Promise<unknown> = Promise.resolve();
+    handlers.install({ waitUntil: (work: Promise<unknown>) => (done = work) });
+    await done;
+
+    expect(fetch.mock.calls.map(([url]) => url).sort()).toEqual([`${ORIGIN}/assets/new.js`, `${ORIGIN}/index.html`]);
+    expect(stores.get("th-shell-new")!.get(`${ORIGIN}/assets/same.js`)).toBe("saved");
+    expect(stores.get("th-shell-new")!.size).toBe(3);
+  });
+
   it("does nothing on the dev server", () => {
     expect(worker([])(`${ORIGIN}/`, { mode: "navigate" })).toBe(false);
   });

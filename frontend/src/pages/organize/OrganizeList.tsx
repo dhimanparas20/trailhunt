@@ -7,10 +7,10 @@ import { Plus } from "@phosphor-icons/react";
 import * as api from "../../api/auth";
 import { formatDateRange } from "../../lib/format";
 import { GenderCounts } from "../../components/people";
-import { Badge, Button, EmptyState, GlassCard, Skeleton, STATUS_TONES } from "../../components/ui";
+import { Badge, Button, EmptyState, GlassCard, LoadError, Skeleton, STATUS_TONES } from "../../components/ui";
 
 export function OrganizeList() {
-  const { data, isLoading } = useQuery({
+  const upcoming = useQuery({
     queryKey: ["organized-treks"],
     queryFn: () => api.listMyTrekMemberships({ role: "HOST", state: "upcoming" }),
   });
@@ -20,7 +20,16 @@ export function OrganizeList() {
     queryFn: () => api.listMyTrekMemberships({ role: "HOST", state: "past" }),
   });
 
-  const rows = [...(data?.items ?? []), ...(past.data?.items ?? [])];
+  const rows = [...(upcoming.data?.items ?? []), ...(past.data?.items ?? [])];
+
+  const failed = [upcoming, past].filter((list) => list.isError && !list.data);
+  const retry = failed.length ? (
+    <LoadError
+      title={rows.length ? "Couldn't load all your trips" : "Couldn't load your trips"}
+      busy={failed.some((list) => list.isFetching)}
+      onRetry={() => failed.forEach((list) => void list.refetch())}
+    />
+  ) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -36,12 +45,15 @@ export function OrganizeList() {
         </Link>
       </header>
 
-      {isLoading ? (
+      {rows.length ? retry : null}
+      {upcoming.isLoading || past.isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {[0, 1, 2, 3].map((key) => (
             <Skeleton key={key} className="h-36" />
           ))}
         </div>
+      ) : rows.length === 0 && retry ? (
+        retry
       ) : rows.length === 0 ? (
         <EmptyState
           title="You haven't hosted a trip yet"

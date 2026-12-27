@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from core.test_helpers import APITestBase, FakeRedis, make_user
 from itinerary.models import ItineraryDay
+from itinerary.tests import png_bytes
 
 from .models import JoinRequest, Trek, TrekDailyInterest, TrekLink, TrekMember, TripHighlight
 from .services import create_trek
@@ -812,7 +813,7 @@ class HighlightDownloadTests(APITestBase):
         override.enable()
         self.addCleanup(override.disable)
         self.highlight = TripHighlight.objects.create(
-            trek=self.trek, created_by=self.host, image=ContentFile(b"photo-bytes", name="summit.jpg")
+            trek=self.trek, created_by=self.host, image=ContentFile(png_bytes(), name="summit.png")
         )
         self.public_url = f"/api/v1/treks/public/{self.trek.slug}/highlights/{self.highlight.pk}/download/"
         self.member_url = f"/api/v1/treks/{self.trek.slug}/highlights/{self.highlight.pk}/download/"
@@ -823,8 +824,8 @@ class HighlightDownloadTests(APITestBase):
     def _assert_file(self, response):
         self.assertEqual(response.status_code, 200)
         self.assertIn("attachment", response["Content-Disposition"])
-        self.assertEqual(response["Content-Type"], "image/jpeg")
-        self.assertEqual(b"".join(response.streaming_content), b"photo-bytes")
+        self.assertEqual(response["Content-Type"], "image/png")
+        self.assertTrue(b"".join(response.streaming_content).startswith(b"\x89PNG"))
 
     def test_public_download_follows_the_toggle(self):
         self._set_public(True)

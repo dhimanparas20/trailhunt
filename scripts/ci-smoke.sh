@@ -54,6 +54,9 @@ ENVS="-e PROD_ENV=true -e DJANGO_SECRET_KEY=$(random) -e DATA_ENCRYPTION_KEY=$(r
 docker run -d --name th-smoke-api --network $NET $ENVS -e DJANGO_SETTINGS_MODULE=core.settings th-smoke-be >/dev/null
 ping="import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ping/', timeout=3)"
 wait_for 90 docker exec th-smoke-api python -c "$ping" || fail "the backend did not answer /ping/"
+# Media files on the server belong to these ids; another user could not write them.
+[ "$(docker exec th-smoke-api sh -c 'id -u; id -g' | tr '\n' ' ')" = "100 101 " ] || fail "the app user's ids changed"
+docker exec th-smoke-api sh -c 'touch /workspace/media/x /opt/venv/x' || fail "the app user cannot write its folders"
 docker exec th-smoke-api python manage.py migrate --check || fail "migrations are not applied"
 
 # The nightly backup's dump must restore into an empty database.
@@ -70,6 +73,10 @@ docker exec th-smoke-db psql -U trailhunt -d restored -tAc "select count(*) from
 # shellcheck disable=SC2086
 docker run -d --name th-smoke-worker --network $NET $ENVS th-smoke-be worker >/dev/null
 wait_for 30 sh -c 'docker logs th-smoke-worker 2>&1 | grep -q "Huey consumer started"' || fail "the worker did not start"
+docker exec th-smoke-worker python docker-worker-health.py || fail "the worker's healthcheck fails"
+# A deploy stops the worker with SIGTERM; it must finish its jobs and exit by itself.
+docker stop -t 35 th-smoke-worker >/dev/null
+[ "$(docker inspect -f '{{.State.ExitCode}}' th-smoke-worker)" = 0 ] || fail "the worker does not stop cleanly"
 
 docker run -d --name th-smoke-fe --network $NET th-smoke-fe >/dev/null
 page() { docker exec th-smoke-fe wget -q -O - "http://127.0.0.1$1"; }
@@ -86,6 +93,15 @@ page /treks/none-1 | grep -q '<div id="root">' || fail "trip links do not load t
 
 page /sw.js | grep -q '"/index.html"' || fail "the service worker has no list of files to cache"
 page /manifest.webmanifest | grep -q '"start_url"' || fail "the app manifest is missing"
+# nginx drops inherited headers in a location that adds its own: check each kind.
+asset=$(page / | grep -o '/assets/[^"]*\.js' | head -n1)
+for path in / /uptime /treks/none-1 /sw.js /manifest.webmanifest /sitemap.xml "$asset"; do
+    headers=$(docker exec th-smoke-fe wget -S -q -O /dev/null "http://127.0.0.1$path" 2>&1 || true)
+    for name in Content-Security-Policy X-Content-Type-Options X-Frame-Options Referrer-Policy Permissions-Policy; do
+        [ "$(echo "$headers" | grep -ci "^ *$name:")" = 1 ] || fail "$path must send $name once"
+    done
+    echo "$headers" | grep -q "frame-ancestors 'none'" || fail "$path may be framed"
+done
 page /assets/gone.js && fail "a missing asset must be a 404, not the app page"
 
 echo "Production images OK"

@@ -8,6 +8,7 @@ raises; retries and status transitions are the task layer's job.
 """
 
 import logging
+import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -240,6 +241,11 @@ def _enabled_for(user_id: int, event: str) -> bool:
     return master.enabled if master else True
 
 
+# Browsers one person can get pushes on; the oldest make room.
+MAX_SUBSCRIPTIONS = 10
+# One notification may not hold a worker longer than this over all browsers.
+DELIVERY_BUDGET_SECONDS = 30
+
 _PRIVATE_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
 
 
@@ -266,6 +272,14 @@ def is_public_push_endpoint(url: str) -> bool:
     return not host.endswith(_PRIVATE_SUFFIXES)
 
 
+def is_push_service(url: str) -> bool:
+    """True for the browsers' own push services, the only hosts we post to."""
+    if not is_public_push_endpoint(url):
+        return False
+    host = (urlsplit(url).hostname or "").rstrip(".")
+    return any(host == name or host.endswith(f".{name}") for name in settings.PUSH_SERVICE_HOSTS)
+
+
 def deliver_notification(row: Notification) -> tuple[str, str]:
     """Deliver one Notification row to every registered browser of its user.
 
@@ -286,7 +300,9 @@ def deliver_notification(row: Notification) -> tuple[str, str]:
     keys = vapid_keys()
     if not keys:
         return (Notification.Status.FAILED, "no VAPID keys available")
-    subscriptions = list(PushSubscription.objects.filter(user_id=row.user_id))
+    subscriptions = list(
+        PushSubscription.objects.filter(user_id=row.user_id).order_by("-created_at", "-pk")[:MAX_SUBSCRIPTIONS]
+    )
     if not subscriptions:
         return (Notification.Status.SKIPPED, "no registered browsers")
     user = get_user_model().objects.filter(pk=row.user_id).first()
@@ -297,13 +313,17 @@ def deliver_notification(row: Notification) -> tuple[str, str]:
     # Push services answer directly; following a redirect could lead inside
     # our network.
     session = Session()
+    deadline = time.monotonic() + DELIVERY_BUDGET_SECONDS
     session.max_redirects = 0
     delivered = 0
     errors: list[str] = []
     for subscription in subscriptions:
-        if not is_public_push_endpoint(subscription.endpoint):
-            errors.append("endpoint is not a public push service")
+        if not is_push_service(subscription.endpoint):
+            errors.append("endpoint is not a known push service")
             continue
+        if time.monotonic() > deadline:
+            errors.append("ran out of time")
+            break
         try:
             webpush(
                 subscription_info={
@@ -346,8 +366,8 @@ def notify(users, event: str, *, title: str, body: str, url: str = "/", trek_tit
     One ``Notification`` row per recipient is written first, then a Huey
     job per row is enqueued; the API response never waits on delivery. The
     payload shape {title, body, url, tag} is the contract with public/sw.js.
-    Logs the event, trip and recipients so the trigger is traceable from the
-    BE logs alone. Tests disable push (WEBPUSH_DISABLE) and email
+    Logs the event and recipient ids so the trigger is traceable from the BE
+    logs alone. Tests disable push (WEBPUSH_DISABLE) and email
     (EMAIL_ENABLED) so view tests stay free of queue side effects.
     """
     from tasks.notifications_tasks import requeue_notification
@@ -362,16 +382,8 @@ def notify(users, event: str, *, title: str, body: str, url: str = "/", trek_tit
     if getattr(settings, "WEBPUSH_DISABLE", False):
         return
 
-    recipients = ", ".join(
-        user.display_name for user in users if user is not None and user.pk
-    )
-    logger.info(
-        "notifications: queued event=%s trek=%s to=[%s] title=%r",
-        event,
-        trek_title or "-",
-        recipients or "-",
-        title[:60],
-    )
+    # Ids only: names, trip titles and message texts stay out of the logs.
+    logger.info("notifications: queued event=%s to_user_ids=%s", event, sorted(user_ids))
 
     rows = Notification.objects.bulk_create(
         Notification(

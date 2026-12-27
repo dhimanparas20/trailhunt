@@ -31,7 +31,14 @@ from .serializers import (
     SettlementCreateSerializer,
     SettlementSerializer,
 )
-from .services import compute_balances, create_expense, share_amount, simplify_debts, update_expense
+from .services import (
+    compute_balances,
+    create_expense,
+    ledger_user_ids,
+    share_amount,
+    simplify_debts,
+    update_expense,
+)
 
 
 def _organizer(user, trek_slug: str) -> bool:
@@ -178,29 +185,43 @@ class SettlementViewSet(ModelViewSet):
         serializer.is_valid(raise_exception=True)
         trek = get_object_or_404(Trek, slug=self.kwargs["trek_slug"])
         to_user_id = serializer.validated_data["to_user"]
-        # Someone removed from the trek can still be paid back.
-        is_creditor = trek.expenses.filter(paid_by_id=to_user_id).exists()
-        if not is_creditor and not TrekMember.objects.filter(trek=trek, user_id=to_user_id).exists():
-            raise exceptions.ValidationError({"to_user": "Not a member of this trek."})
-        if to_user_id == request.user.pk:
+        from_user_id = serializer.validated_data.get("from_user") or request.user.pk
+        if (
+            from_user_id != request.user.pk
+            and to_user_id != request.user.pk
+            and not _organizer(request.user, trek.slug)
+        ):
+            raise exceptions.PermissionDenied("Only a host or the person who was paid can record this payment.")
+        if from_user_id == to_user_id:
             raise exceptions.ValidationError({"to_user": "Cannot settle with yourself."})
+        # Someone who left or was removed can still pay and be paid back.
+        ledger = ledger_user_ids(trek)
+        for field, user_id in (("to_user", to_user_id), ("from_user", from_user_id)):
+            if user_id not in ledger and user_id != request.user.pk:
+                raise exceptions.ValidationError({field: "Not a member of this trek."})
         settlement = Settlement.objects.create(
             trek=trek,
-            from_user=request.user,
+            from_user_id=from_user_id,
             to_user_id=to_user_id,
             amount=serializer.validated_data["amount"],
             note=serializer.validated_data.get("note", ""),
             created_by=request.user,
         )
-        # Push: the recipient learns they've been repaid.
-        to_user = get_user_model().objects.filter(pk=to_user_id).first()
-        if to_user:
+        note = f" ({settlement.note[:80]})" if settlement.note else "."
+        payer, payee, recorder = settlement.from_user, settlement.to_user, request.user
+        by = "" if recorder == payer else f"{recorder.display_name} recorded: "
+        # Push: whoever did not record it learns about the payment.
+        for person, text in (
+            (payee, f"{recorder.display_name} recorded a payment to you" if not by else f"{by}{payer.display_name} paid you"),
+            (payer, f"{by}you paid {payee.display_name}"),
+        ):
+            if person == recorder:
+                continue
             notify(
-                [to_user],
+                [person],
                 "expense_settled",
                 title=f"₹ {settlement.amount} settled — {trek.title}",
-                body=f"{request.user.display_name} recorded a payment to you"
-                + (f" ({settlement.note[:80]})" if settlement.note else "."),
+                body=text + note,
                 url=f"/trek/{trek.slug}/expenses",
                 trek_title=trek.title,
             )

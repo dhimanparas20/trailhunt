@@ -4,8 +4,7 @@
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChatCircleDots,
@@ -15,7 +14,6 @@ import {
   GenderMale,
   GenderNonbinary, Question,
   UserPlus,
-  X,
 } from "@phosphor-icons/react";
 
 import { updateMe, type GenderCountsData, type GenderPolicy } from "../api/auth";
@@ -24,7 +22,7 @@ import * as people from "../api/connections";
 import { useAuth } from "../auth/AuthContext";
 import { formatDate, GENDER_POLICY_LABELS } from "../lib/format";
 import { useToast } from "./Toast";
-import { Avatar, Badge, Button, ConfirmDialog, GlassCard, Input, Textarea } from "./ui";
+import { Avatar, Badge, Button, ConfirmDialog, Dialog, Input, Textarea } from "./ui";
 
 /* --------------------------------- identity -------------------------------- */
 
@@ -134,56 +132,6 @@ export function PersonAvatar({
 
 export function placeOf(person: { city: string; state: string }) {
   return [person.city, person.state].filter(Boolean).join(", ");
-}
-
-/* ---------------------------------- dialog --------------------------------- */
-
-export function Dialog({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      className="scrim"
-      onClick={(event) => {
-        // Portaled clicks still bubble through React: keep them off card links.
-        event.stopPropagation();
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <GlassCard className="rise w-full max-w-sm">
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-lg font-bold text-ink">{title}</p>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="press -mt-2 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-xl text-muted hover:text-ink"
-          >
-            <X size={17} />
-          </button>
-        </div>
-        {children}
-      </GlassCard>
-    </div>,
-    document.body,
-  );
 }
 
 /* --------------------------------- connect --------------------------------- */

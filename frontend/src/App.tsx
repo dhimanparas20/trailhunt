@@ -3,7 +3,8 @@
  * search, sort, page) lives in the query string inside each page.
  */
 
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useEffect } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 
 import { useAuth } from "./auth/AuthContext";
 import { Shell } from "./components/layout";
@@ -64,10 +65,22 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/** A new page starts at its top; Back and Forward keep the browser's position. */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  const type = useNavigationType();
+  useEffect(() => {
+    if (type !== "POP") window.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+  return null;
+}
+
 export function App() {
   return (
     <PageBoundary resetKey="app">
       <OfflineSync />
+      <ScrollToTop />
       <Routes>
         <Route path="/" element={<Shell bleed><Landing /></Shell>} />
         <Route path="/treks" element={<Shell><Browse /></Shell>} />

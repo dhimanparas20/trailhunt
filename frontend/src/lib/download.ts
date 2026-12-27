@@ -23,6 +23,12 @@ export async function fetchHighlight(slug: string, highlight: TripHighlight, isP
   return new File([blob], `trailhunt-highlight-${highlight.id}.${extension}`, { type: blob.type });
 }
 
+/** Save one file that only signed-in people may read. */
+export async function downloadFile(path: string, name: string): Promise<void> {
+  const blob = await apiBlob(path);
+  await saveFiles([new File([blob], name, { type: blob.type })]);
+}
+
 /** Phones save through the share sheet ("Save 5 Images"): iOS drops all but
     one of several downloads. Desktops download files directly. */
 export function canShareFiles(files: File[]): boolean {

@@ -19,6 +19,7 @@ from core.pagination import StandardPagination
 from core.parsers import JSONObjectParser
 from core.permissions import IsTrekHost, IsTrekMember
 from treks.models import TrekMember
+from treks.uploads import UploadThrottleMixin
 
 from .models import ItineraryDay, ItineraryFile
 from .serializers import ItineraryDaySerializer, ItineraryFileSerializer
@@ -26,7 +27,7 @@ from .serializers import ItineraryDaySerializer, ItineraryFileSerializer
 _CONTENT_TYPES = {"PDF": "application/pdf", "MARKDOWN": "text/markdown", "OTHER": "application/octet-stream"}
 
 
-class ItineraryDayViewSet(ModelViewSet):
+class ItineraryDayViewSet(UploadThrottleMixin, ModelViewSet):
     """Day-by-day itinerary under /treks/{trek_slug}/itinerary/days/."""
 
     serializer_class = ItineraryDaySerializer
@@ -69,7 +70,7 @@ class ItineraryDayViewSet(ModelViewSet):
         )
 
 
-class ItineraryFileViewSet(ModelViewSet):
+class ItineraryFileViewSet(UploadThrottleMixin, ModelViewSet):
     """Plan files under /treks/{trek_slug}/itinerary/files/."""
 
     serializer_class = ItineraryFileSerializer
@@ -85,7 +86,9 @@ class ItineraryFileViewSet(ModelViewSet):
         return [permissions.IsAuthenticated(), IsTrekHost()]
 
     def get_queryset(self):
-        return ItineraryFile.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related("trek")
+        return ItineraryFile.objects.filter(trek__slug=self.kwargs["trek_slug"]).select_related(
+            "trek", "uploaded_by__profile"
+        )
 
     def get_serializer_context(self):
         context = super().get_serializer_context()

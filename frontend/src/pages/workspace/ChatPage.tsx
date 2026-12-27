@@ -4,7 +4,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import * as interactions from "../../api/interactions";
@@ -13,7 +13,7 @@ import { formatDate, formatDateTime } from "../../lib/format";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { useWorkspace } from "./TrekWorkspace";
-import { Avatar, Button, EmptyState, GlassCard, Input, Skeleton } from "../../components/ui";
+import { Avatar, Button, EmptyState, GlassCard, LoadError, Skeleton } from "../../components/ui";
 
 export function ChatPage() {
   const { trek, slug } = useWorkspace();
@@ -40,7 +40,10 @@ export function ChatPage() {
     );
   }
 
-  const rows = conversations.data?.items ?? [];
+  if (!conversations.data) {
+    return <LoadError title="Couldn't load your chats" busy={conversations.isFetching} onRetry={() => void conversations.refetch()} />;
+  }
+  const rows = conversations.data.items;
 
   return (
     <div className="flex flex-col gap-4">
@@ -124,6 +127,15 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
     messagesEndRef.current?.scrollIntoView({ block: "end" });
   }, [thread.data?.items.length]);
 
+  // The box grows with its text, up to about five lines.
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const box = inputRef.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, 136)}px`;
+  }, [draft]);
+
   const unsend = useMutation({
     mutationFn: (messageId: number) => interactions.unsendMessage(slug, messageId),
     onSuccess: () => {
@@ -150,8 +162,17 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
     void queryClient.invalidateQueries({ queryKey: ["thread", slug, partnerId] });
 
   if (thread.isLoading) return <Skeleton className="h-96" />;
-  const partner = thread.data?.partner;
-  const items = thread.data?.items ?? [];
+  if (!thread.data) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Button className="self-start" onClick={onBack}>
+          ← Back
+        </Button>
+        <LoadError title="Couldn't load this chat" busy={thread.isFetching} onRetry={() => void thread.refetch()} />
+      </div>
+    );
+  }
+  const { partner, items } = thread.data;
 
   return (
     <GlassCard className="flex flex-col gap-3">
@@ -199,7 +220,7 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
                           ↩ {message.reply_preview.sender}: {message.reply_preview.body}
                         </p>
                       ) : null}
-                      <p className="whitespace-pre-line">{message.body}</p>
+                      <p className="[overflow-wrap:anywhere] whitespace-pre-line">{message.body}</p>
                     </>
                   )}
                   <p className="mt-1 text-right text-[11px] text-muted">{formatDateTime(message.created_at)}</p>
@@ -260,21 +281,21 @@ function Thread({ slug, partnerId, onBack }: { slug: string; partnerId: number; 
       ) : null}
 
       <div className="flex items-end gap-2 border-t border-line pt-3">
-        <Input
-          label=""
+        <textarea
+          ref={inputRef}
+          rows={1}
           aria-label="Message"
-          placeholder={`Write a private message… (Enter for a new line${replyTo ? " · replying" : ""})`}
+          placeholder={replyTo ? "Write a reply…" : "Write a private message…"}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            // Enter always inserts a newline — sending is the Send button's job
-            // (works the same way on mobile keyboards).
-            if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+            // Enter is a new line, like the connection chat; Ctrl/Cmd+Enter sends.
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();
-              setDraft((current) => `${current}\n`);
+              if (draft.trim() && !send.isPending) send.mutate();
             }
           }}
-          className="flex-1"
+          className="well min-h-12 min-w-0 flex-1 resize-none rounded-3xl px-4 py-3 text-base leading-6 text-ink placeholder:text-muted focus:ring-3 focus:ring-accent/20 focus:outline-none"
         />
         <Button variant="primary" className="min-h-11 px-4" busy={send.isPending} disabled={!draft.trim()} onClick={() => send.mutate()}>
           Send

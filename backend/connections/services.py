@@ -69,7 +69,10 @@ def can_view(viewer, target) -> bool:
             trek__members__role=TrekMember.Role.HOST,
         ).exists()
         or JoinRequest.objects.filter(
-            user=target, trek__members__user=viewer, trek__members__role=TrekMember.Role.HOST
+            user=target,
+            status__in=[JoinRequest.Status.PENDING, JoinRequest.Status.WAITLISTED, JoinRequest.Status.APPROVED],
+            trek__members__user=viewer,
+            trek__members__role=TrekMember.Role.HOST,
         ).exists()
     )
 

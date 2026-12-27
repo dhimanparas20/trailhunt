@@ -45,13 +45,13 @@ docker compose exec be python manage.py createsuperuser
 
 # Host-side (uv)
 cd backend && uv sync
-DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test   # 265 tests
+DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test   # 540+ tests
 uv run ruff check .
 ```
 
 ## Demo logins (after `seed_treks`)
 
-Password `trailhunt123` — super admin `admin@trailhunt.local`, host
+Password: `SEED_PASSWORD` if set, otherwise the random one the command prints. Super admin `admin@trailhunt.local`, host
 `paras@example.com`, participants `rahul@` / `meera@` / `arjun@example.com`.
 
 ## API in one page

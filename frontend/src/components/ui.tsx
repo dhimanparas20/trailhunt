@@ -1,11 +1,11 @@
 /**
  * UI kit: Button, Input, GlassCard, Badge, Stat, Avatar, Skeleton, EmptyState,
- * Spinner, ConfirmDialog, Pagination — one place, glass styling.
+ * LoadError, Spinner, Dialog, ConfirmDialog, Pagination — one place, glass styling.
  */
 
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
-import { CaretDown, CaretLeft, CaretRight, Star as StarIcon } from "@phosphor-icons/react";
+import { CaretDown, CaretLeft, CaretRight, Star as StarIcon, X } from "@phosphor-icons/react";
 
 /* --------------------------------- Button -------------------------------- */
 
@@ -244,7 +244,8 @@ export function Stat({ label, value, icon }: { label: string; value: string | nu
 /* ---------------------------------- Avatar -------------------------------- */
 
 export function Avatar({ name, url, size = 40 }: { name: string; url?: string | null; size?: number }) {
-  const [broken, setBroken] = useState(false);
+  // The address that failed, so a new picture gets its own try.
+  const [broken, setBroken] = useState<string | null>(null);
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
@@ -252,14 +253,14 @@ export function Avatar({ name, url, size = 40 }: { name: string; url?: string | 
     .map((part) => part[0]?.toUpperCase())
     .join("");
 
-  if (url && !broken) {
+  if (url && broken !== url) {
     return (
       <img
         src={url}
         alt={name}
         width={size}
         height={size}
-        onError={() => setBroken(true)}
+        onError={() => setBroken(url)}
         className="shrink-0 rounded-full border border-line object-cover"
         style={{ width: size, height: size }}
       />
@@ -292,6 +293,153 @@ export function EmptyState({ icon, title, note }: { icon?: ReactNode; title: str
   );
 }
 
+/** A list or page that failed to load: never shown as "empty". */
+export function LoadError({
+  title = "Couldn't load this",
+  note = "Check your connection, then try again.",
+  onRetry,
+  busy,
+}: {
+  title?: string;
+  note?: string;
+  onRetry: () => void;
+  busy?: boolean;
+}) {
+  return (
+    <div role="alert" className="well flex flex-col items-center gap-2 rounded-3xl px-6 py-10 text-center">
+      <p className="font-display text-lg font-bold text-ink">{title}</p>
+      <p className="max-w-sm text-sm text-muted">{note}</p>
+      <Button className="mt-3" busy={busy} onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+/* ---------------------------------- Dialog --------------------------------- */
+
+/** Open dialogs, oldest first: only the last one reacts to the keyboard. */
+const openDialogs: object[] = [];
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), video[controls], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The one dialog: portaled to <body>, traps and restores focus, locks page
+ * scroll and closes on Escape or a tap outside. Render it only while open.
+ */
+export function Dialog({
+  title,
+  onClose,
+  children,
+  header = true,
+  className = "max-w-sm",
+  bare = false,
+}: {
+  /** Names the dialog; also its visible heading unless `header` is false. */
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  /** False when the content brings its own heading and close button. */
+  header?: boolean;
+  className?: string;
+  /** No card, on a near-black backdrop: for photos and videos. */
+  bare?: boolean;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  // A drag that starts inside (selecting text) and ends outside is not a tap outside.
+  const startedOutside = useRef(true);
+
+  useEffect(() => {
+    const self = {};
+    const root = document.documentElement;
+    if (openDialogs.length === 0) {
+      const scrollbar = window.innerWidth - root.clientWidth;
+      root.style.overflow = "hidden";
+      if (scrollbar > 0) root.style.paddingRight = `${scrollbar}px`;
+    }
+    openDialogs.push(self);
+
+    const node = panel.current!;
+    if (!node.contains(document.activeElement)) {
+      (node.querySelector<HTMLElement>("[data-autofocus]") ?? node).focus({ preventScroll: true });
+    }
+
+    const onKey = (event: KeyboardEvent) => {
+      if (openDialogs[openDialogs.length - 1] !== self) return;
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        close.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const stops = [...node.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const first = stops[0] ?? node;
+      const last = stops[stops.length - 1] ?? node;
+      const active = document.activeElement;
+      if (!node.contains(active) || active === (event.shiftKey ? first : last) || (event.shiftKey && active === node)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      openDialogs.splice(openDialogs.indexOf(self), 1);
+      if (openDialogs.length === 0) {
+        root.style.overflow = "";
+        root.style.paddingRight = "";
+      }
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [opener]);
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className={`scrim ${bare ? "scrim-dark" : ""}`}
+      onMouseDown={(event) => {
+        startedOutside.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        // Portaled clicks still bubble through React: keep them off card links.
+        event.stopPropagation();
+        if (event.target === event.currentTarget && startedOutside.current) onClose();
+        startedOutside.current = true;
+      }}
+    >
+      <div
+        ref={panel}
+        tabIndex={-1}
+        className={`w-full outline-none ${bare ? "" : "surface rise rounded-3xl p-5 sm:p-6"} ${className}`}
+      >
+        {header ? (
+          <div className="flex items-start justify-between gap-3">
+            <p className="min-w-0 text-lg font-bold break-words text-ink">{title}</p>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="press -mt-2 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-xl text-muted hover:text-ink"
+            >
+              <X size={17} />
+            </button>
+          </div>
+        ) : null}
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 /* ------------------------------- ConfirmDialog ----------------------------- */
 
 export function ConfirmDialog({
@@ -313,43 +461,20 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (open) cancelRef.current?.focus();
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onCancel]);
-
   if (!open) return null;
-
-  // Portaled: a backdrop-filter or transform on any ancestor would trap it.
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={onCancel}
-      className="scrim"
-    >
-      <GlassCard className="rise w-full max-w-sm" onClick={(event) => event.stopPropagation()}>
-        <p className="text-lg font-bold text-ink">{title}</p>
-        {note ? <p className="mt-2 text-sm text-ink-2">{note}</p> : null}
-        <div className="mt-5 flex gap-3">
-          <Button ref={cancelRef} full onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button full variant={danger ? "danger" : "primary"} busy={busy} onClick={(event) => { event.stopPropagation(); onConfirm(); }}>
-            {confirmLabel}
-          </Button>
-        </div>
-      </GlassCard>
-    </div>,
-    document.body,
+  return (
+    <Dialog title={title} header={false} onClose={onCancel}>
+      <p className="text-lg font-bold break-words text-ink">{title}</p>
+      {note ? <p className="mt-2 text-sm text-ink-2">{note}</p> : null}
+      <div className="mt-5 flex gap-3">
+        <Button data-autofocus full onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button full variant={danger ? "danger" : "primary"} busy={busy} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
+      </div>
+    </Dialog>
   );
 }
 

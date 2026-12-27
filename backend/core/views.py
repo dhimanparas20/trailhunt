@@ -9,12 +9,16 @@ import logging
 
 from django.contrib.auth import get_user_model
 from django.db import connection
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.exceptions import AuthenticationFailed, Throttled
 from rest_framework.response import Response
+from rest_framework_simplejwt.exceptions import InvalidToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+from core import login_guard
 from core.throttling import SCOPED_THROTTLES
 
 logger = logging.getLogger(__name__)
@@ -49,7 +53,15 @@ class LoggedTokenObtainPairView(TokenObtainPairView):
     throttle_scope = "auth"
 
     def post(self, request, *args, **kwargs):
-        response = super().post(request, *args, **kwargs)
+        email = str(request.data.get(get_user_model().USERNAME_FIELD) or "")
+        if login_guard.is_blocked(request, email):
+            raise Throttled(wait=login_guard.WINDOW_SECONDS)
+        try:
+            response = super().post(request, *args, **kwargs)
+        except (AuthenticationFailed, InvalidToken):
+            login_guard.failed(request, email)
+            raise
+        login_guard.succeeded(request, email)
         if response.status_code == 200 and isinstance(response.data, dict) and response.data.get("access"):
             try:
                 from rest_framework_simplejwt.state import token_backend
@@ -57,7 +69,13 @@ class LoggedTokenObtainPairView(TokenObtainPairView):
                 payload = token_backend.decode(response.data["access"], verify=False)
                 user = get_user_model().objects.filter(pk=payload.get("user_id")).first()
                 if user:
-                    logger.info("Login: user_id=%s (%s)", user.pk, user.display_name)
+                    logger.info("Login: user_id=%s", user.pk)
             except Exception:  # noqa: BLE001 — logging must never break auth
                 logger.debug("Login log line failed", exc_info=True)
         return response
+
+
+def robots(request):
+    """The API host has nothing to index. The app's own pages load data from
+    /api/v1/ while a crawler renders them, so that stays allowed."""
+    return HttpResponse("User-agent: *\nDisallow: /admin/\nDisallow: /api/docs/\n", content_type="text/plain")

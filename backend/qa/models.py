@@ -1,6 +1,7 @@
 """Q&A models: participant questions + threaded replies (organizer answers highlighted)."""
 
 from django.conf import settings
+from django.contrib.contenttypes.fields import GenericRelation
 from django.db import models
 
 
@@ -40,6 +41,7 @@ class Reply(models.Model):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="replies")
     body = models.TextField()
     is_answer = models.BooleanField(default=False)
+    reactions = GenericRelation("interactions.Reaction")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

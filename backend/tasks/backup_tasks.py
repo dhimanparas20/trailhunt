@@ -19,3 +19,11 @@ def nightly_backup_task() -> dict | None:
     except Exception:
         logger.exception("Database backup failed")
         raise
+
+
+@huey.periodic_task(crontab(hour="8", minute="0"))
+def backup_age_task() -> None:
+    """A second look: a backup that never ran raises no error by itself. The
+    failure of this task is what mails the admins."""
+    if backups.configured():
+        backups.check_age()

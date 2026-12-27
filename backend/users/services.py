@@ -8,7 +8,11 @@ to a weaker path).
 
 import logging
 
+from django.db import transaction
+
 from core.crypto import lookup_hash
+
+from .tokens import revoke_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +53,21 @@ def verify_google_id_token(credential: str, audience: list[str]) -> dict | None:
     return info
 
 
+def _take_back(user) -> None:
+    """Google just proved who owns this address, and nobody had before.
+
+    Whoever registered it may be someone else, so their password, sessions and
+    push subscriptions stop working. The profile stays: usually it is the same
+    person, who simply never typed the code. Admin accounts are made by hand.
+    """
+    with transaction.atomic():
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
+        user.push_subscriptions.all().delete()
+        revoke_sessions(user)
+    logger.info("Unverified account claimed through Google, user_id=%s", user.pk)
+
+
 def get_or_create_google_user(claims: dict):
     """Find-or-create the local user for verified Google claims.
 
@@ -61,6 +80,8 @@ def get_or_create_google_user(claims: dict):
     email = claims["email"].strip().lower()
     user = User.objects.filter(email_hash=lookup_hash(email)).first()
     if user:
+        if not user.email_verified and not user.is_staff:
+            _take_back(user)
         return user, False
 
     name_parts = (claims.get("name") or "").strip().split(" ", 1)
