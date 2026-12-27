@@ -71,7 +71,7 @@ fs.writeFileSync("th-security.conf", Object.entries(headers).map(([name, value])
 EOF
 
 # --- Runtime stage -------------------------------------------------------
-FROM nginx:1.30-alpine
+FROM nginx:1.31-alpine
 
 # SPA fallback (client-side routing) + long-cache hashed assets.
 RUN rm /etc/nginx/conf.d/default.conf
