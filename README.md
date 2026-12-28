@@ -86,7 +86,8 @@ participant needs a host's approval to return. Participant counts show a gender 
 
 **Admin panel at `/admin` on the site** (same Django superuser account): growth per day, week and
 month, a trace of who joined, left or was deleted, visitors, searches, users, trips, reviews,
-feedback, notices, storage, answer times, jobs and an admin log.
+feedback, notices, storage, answer times, jobs and an admin log. "Add and edit" creates, changes and
+deletes records, and "Clean-up" frees space in files, the database and Valkey.
 
 **Super admin:** Django admin for everything, analytics dashboard,
 **background-jobs dashboard at `/admin/tasks/`** (live queue, in-flight jobs,

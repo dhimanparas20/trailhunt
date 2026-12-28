@@ -19,6 +19,13 @@ def measure_storage_task() -> None:
     storage.measure()
 
 
+@huey.task()
+def optimise_database_task() -> None:
+    from panel import cleanup
+
+    cleanup.optimise()
+
+
 @huey.periodic_task(crontab(hour="0", minute="20"))
 def complete_ended_trips_task() -> None:
     from treks.services import complete_ended_trips

@@ -8,6 +8,7 @@ import { Avatar, Badge, Button, Input, Select, STATUS_TONES, StarRow, Textarea }
 import { formatDate, formatDateTime } from "../lib/format";
 import { everyRow, saveCsv, useAction, useAdmin } from "./client";
 import { ago, Choice, count, ExportButton, Facts, Head, List, Panel, Ready, SearchBox, Tile, Tiles, useAsk, useParam } from "./parts";
+import { EditRecord, NewRecord, TRIP_RECORDS } from "./Records";
 import { ActivityList, TraceList } from "./Numbers";
 import { LogRows, type LogRow } from "./System";
 
@@ -47,7 +48,7 @@ export function UsersPage() {
   };
   return (
     <>
-      <Head title="Users"><ExportButton busy={busy} onClick={() => void save()} /></Head>
+      <Head title="Users"><NewRecord kind="users">New user</NewRecord><ExportButton busy={busy} onClick={() => void save()} /></Head>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchBox placeholder="Name, number or full email" />
         <Choice name="filter" label="Show" options={[["", "Everyone"], ["disabled", "Disabled"], ["admins", "Admins"]]} />
@@ -84,7 +85,7 @@ export function UserPage() {
     <Ready of={query}>
       {(user) => (
         <>
-          <Head title={user.name}><Link to="/admin/users" className="text-sm font-semibold text-accent">All users</Link></Head>
+          <Head title={user.name}><EditRecord kind="users" id={user.id}>Edit</EditRecord><Link to="/admin/users" className="text-sm font-semibold text-accent">All users</Link></Head>
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <Avatar name={user.name} url={user.avatar_url} size={56} /><UserBadges user={user} />
             <Choice name="tab" label="Show" options={[["about", "About"], ["trace", "Trace"], ["visits", "Visits"]]} />
@@ -161,7 +162,7 @@ export function TripsPage() {
   };
   return (
     <>
-      <Head title="Trips"><ExportButton busy={busy} onClick={() => void save()} /></Head>
+      <Head title="Trips"><NewRecord kind="trips">New trip</NewRecord><ExportButton busy={busy} onClick={() => void save()} /></Head>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchBox placeholder="Title, place or host" />
         <Choice name="listed" label="Show" options={[["", "All"], ["1", "Listed"], ["0", "Private"]]} />
@@ -199,7 +200,7 @@ export function TripPage() {
     <Ready of={query}>
       {(trip) => (
         <>
-          <Head title={trip.title}><Link to="/admin/trips" className="text-sm font-semibold text-accent">All trips</Link></Head>
+          <Head title={trip.title}><EditRecord kind="trips" id={trip.id}>Edit</EditRecord><Link to="/admin/trips" className="text-sm font-semibold text-accent">All trips</Link></Head>
           <div className="flex flex-col gap-4">
             <Tiles>
               <Tile label="People" value={trip.people} note={trip.max_people ? `Room for ${trip.max_people}` : "No limit"} /><Tile label="Waiting to join" value={trip.waiting} />
@@ -213,6 +214,11 @@ export function TripPage() {
                 ["Public page", trip.listed ? <a href={`/treks/${trip.slug}`} target="_blank" rel="noreferrer" className="text-accent">Open</a> : "Private"],
               ]} />
               {trip.description ? <p className="mt-3 text-sm break-words whitespace-pre-line text-ink-2">{trip.description}</p> : null}
+            </Panel>
+            <Panel title="What is in it" note="Open a list to add, change or delete.">
+              <div className="flex flex-wrap gap-2">
+                {TRIP_RECORDS.map(([kind, label]) => <Link key={kind} to={`/admin/records?kind=${kind}&trip=${trip.id}`} className="press inline-flex min-h-10 items-center rounded-2xl bg-glass-2 px-4 text-sm font-semibold text-ink-2 hover:text-accent">{label}</Link>)}
+              </div>
             </Panel>
             <Panel title="Actions">
               <div className="flex flex-wrap items-end gap-2">
@@ -339,6 +345,7 @@ function NoticeItem({ row }: { row: Notice }) {
         <p className="break-words text-ink-2">{row.body}</p>
         <p className="text-[13px] text-muted">{row.live ? (row.ends_at ? `Until ${formatDateTime(row.ends_at)}` : "Until you end it") : `Ended ${formatDateTime(row.ends_at)}`}{row.notified ? ` · ${count(row.notified)} people notified` : ""}</p>
       </div>
+      <EditRecord kind="notices" id={row.id}>Edit</EditRecord>
       {row.live ? <Button onClick={() => act.mutate({ action: "end" })}>End now</Button> : null}
       <Button variant="danger" onClick={() => ask({ title: "Delete this notice?", note: "It disappears from the site and from this list.", button: "Delete", run: () => act.mutate({ action: "delete" }) })}>Delete</Button>
       {question}
@@ -389,7 +396,7 @@ function BlockItem({ row }: { row: BlockRow }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
       <div className="min-w-0"><p className="font-mono font-semibold break-all text-ink">{row.address}</p><p className="text-muted">{row.reason ? `${row.reason} · ` : ""}until {formatDateTime(row.until)}</p></div>
-      <Button onClick={() => act.mutate({ action: "lift" })}>Unblock</Button>
+      <EditRecord kind="blocks" id={row.id}>Edit</EditRecord><Button onClick={() => act.mutate({ action: "lift" })}>Unblock</Button>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { pausedText } from "../components/SiteNotice";
 import { adminApi, adminToken, setSignedOutHandler, signIn, toCsv } from "./client";
+import { toForm, toSend, type Field } from "./Records";
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const fetcher = vi.fn();
@@ -53,5 +54,23 @@ describe("pausedText", () => {
     expect(pausedText(none)).toBe("");
     expect(pausedText({ ...none, joins: true })).toBe("Joining trips is paused for now.");
     expect(pausedText({ ...none, signups: true, trips: true, message: "Back at 6." })).toBe("New accounts and new trips are paused for now. Back at 6.");
+  });
+});
+
+describe("record form", () => {
+  const field = (name: string, type: Field["type"], more: Partial<Field> = {}): Field => ({ name, type, label: name, required: false, empty: true, help: "", max: null, default: null, choices: null, ...more });
+  const fields = [field("title", "text"), field("listed", "bool", { default: true }), field("start", "date"), field("includes", "lines"), field("trek", "trip"), field("ends", "datetime"), field("km", "decimal")];
+
+  it("starts from the defaults and leaves out what was not filled in", () => {
+    const form = toForm(fields, {});
+    expect(form).toEqual({ title: "", listed: true, start: "", includes: "", trek: null, ends: "", km: "" });
+    expect(toSend(fields, { ...form, title: "Hike", trek: 4 }, null)).toEqual({ title: "Hike", listed: true, trek: 4 });
+  });
+
+  it("sends only what changed, and can empty a field", () => {
+    const before = toForm(fields, { title: "Hike", listed: false, start: "2027-01-02", includes: ["Tents", "Food"], ends: "2027-01-02T10:00:00Z", km: "7.5" });
+    expect(toSend(fields, before, before)).toEqual({});
+    expect(toSend(fields, { ...before, title: "", start: "", includes: "Tents\n\n Guide ", km: "" }, before)).toEqual({ title: "", start: null, includes: ["Tents", "Guide"], km: null });
+    expect(toSend(fields, { ...before, ends: before.ends + "" }, { ...before, ends: "" })).toEqual({ ends: "2027-01-02T10:00:00.000Z" });
   });
 });

@@ -11,11 +11,12 @@ import logging
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.core.files.storage import default_storage
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import permissions, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -35,10 +36,11 @@ from users.email_services import mark_verified
 from users.models import HostReview
 from users.tokens import revoke_sessions
 
-from . import events, health, site, stats, storage
+from . import cleanup, events, health, records, site, stats, storage
 from .audit import audit
 from .auth import IsPanelAdmin, PanelAuthentication, live_sessions, sign_in
 from .models import AdminLog, AdminSession, BlockedAddress, SiteAlert, SiteEvent, SiteSettings, TraceEvent
+from .records import tell_hosts
 from .trace import acting
 
 logger = logging.getLogger(__name__)
@@ -395,11 +397,6 @@ class UserView(PanelView):
 # -- trips ------------------------------------------------------------------------
 
 
-def _tell_hosts(trek, title: str, reason: str, url: str) -> None:
-    hosts = [row.user for row in trek.members.filter(role=Role.HOST).select_related("user")]
-    notify(hosts, "trip_update", title=title, body=reason or "The TrailHunt team made this change.", url=url, trek_title=trek.title)
-
-
 class TripsView(PanelView):
     SORTS = {
         "newest": ("-created_at", "-pk"),
@@ -476,7 +473,7 @@ class TripView(PanelView):
     def do_unlist(self, trek):
         Trek.objects.filter(pk=trek.pk).update(is_listed=False, updated_at=timezone.now())
         reason = self._reason()
-        _tell_hosts(trek, "Your trip is no longer listed publicly", reason, f"/organize/{trek.slug}")
+        tell_hosts(trek, "Your trip is no longer listed publicly", reason, f"/organize/{trek.slug}")
         audit(self.request, "Unlisted the trip", kind="trip", object_id=trek.pk, detail=reason)
         return "The trip is off the public list. Its hosts were told."
 
@@ -492,14 +489,14 @@ class TripView(PanelView):
         old = trek.status
         Trek.objects.filter(pk=trek.pk).update(status=new, updated_at=timezone.now())
         if new != old:
-            _tell_hosts(trek, f"Your trip is now {Trek.Status(new).label}", self._reason(), f"/organize/{trek.slug}")
+            tell_hosts(trek, f"Your trip is now {Trek.Status(new).label}", self._reason(), f"/organize/{trek.slug}")
             audit(self.request, "Changed the trip's status", kind="trip", object_id=trek.pk, detail=f"{old} to {new}")
         return f"Status is now {Trek.Status(new).label}."
 
     def do_delete(self, trek):
         self.confirm("DELETE")
         pk, reason = trek.pk, self._reason()
-        _tell_hosts(trek, "Your trip was removed", reason, "/organize")
+        tell_hosts(trek, "Your trip was removed", reason, "/organize")
         trek.delete()
         audit(self.request, "Deleted the trip", kind="trip", object_id=pk, detail=reason)
         return "The trip and everything in it is deleted."
@@ -887,6 +884,43 @@ class StorageView(PanelView):
         return f"Measured {row.files} files."
 
 
+class CleanupView(PanelView):
+    def get(self, request):
+        return Response(cleanup.answer())
+
+    def post(self, request):
+        return self.act()
+
+    def do_clean(self):
+        name = parse_text(self.request.data.get("task"), "task", 20)
+        task = cleanup.TASKS.get(name)
+        if task is None:
+            raise ValidationError({"task": "Unknown clean-up."})
+        days = self.request.data.get("days") if task.keep else 0
+        if task.keep and (type(days) is not int or days not in task.keep):
+            raise ValidationError({"days": "Choose one of the listed ages."})
+        if task.word:
+            self.confirm(cleanup.WORD)
+        message = cleanup.run(name, days)
+        older = f"Older than {days} days: " if days else ""
+        audit(self.request, f"{cleanup.LOGGED_AS}{task.name}", detail=older + message)
+        return message
+
+
+class UnusedFilesView(PanelView):
+    """Look before deleting: the largest unused uploads, with a link to each."""
+
+    def get(self, request):
+        rows = cleanup.unused_files()
+        return Response(
+            {
+                "files": len(rows),
+                "bytes": sum(row["bytes"] for row in rows),
+                "items": [{**row, "url": default_storage.url(row["name"])} for row in rows[:100]],
+            }
+        )
+
+
 class SessionView(PanelView):
     def post(self, request, pk: int):
         return self.act(get_object_or_404(AdminSession, pk=pk))
@@ -908,6 +942,82 @@ def _log(row: AdminLog) -> dict:
         "object_id": row.object_id,
         "detail": row.detail,
     }
+
+
+class RecordsView(PanelView):
+    """Every kind of record and the fields its form has."""
+
+    def get(self, request):
+        return Response({"kinds": [records.describe(name) for name in records.KINDS]})
+
+
+class RecordKindView(PanelView):
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        self.name = kwargs["name"]
+        if self.name not in records.KINDS:
+            raise NotFound("Unknown kind of record.")
+
+    def allowed(self, what: str) -> None:
+        if getattr(records.KINDS[self.name], what) is None:
+            raise ValidationError({"action": "This cannot be done here."})
+
+    def confirm_admin(self, new: bool) -> None:
+        """Giving or taking full access is never one click."""
+        sent = self.request.data.get("values")
+        if self.name != "users" or not isinstance(sent, dict) or "admin" not in sent:
+            return
+        if not new or sent["admin"] is not False:
+            self.confirm("ADMIN")
+
+    def log(self, action: str, pk: int, detail: str = "") -> None:
+        one = records.KINDS[self.name].one
+        audit(self.request, f"{action} a record: {one}", kind=one, object_id=pk, detail=detail)
+
+    def get(self, request, name: str):
+        query = request.query_params
+        trip, user = (parse_int(query[key], key) if query.get(key) else None for key in ("trip", "user"))
+        return self.page(records.find(name, self.q(), trip, user), lambda row: records.shape(name, row))
+
+    def post(self, request, name: str):
+        return self.act()
+
+    def do_create(self):
+        self.allowed("create")
+        self.confirm_admin(new=True)
+        row = records.write(self.name, self.request.user, self.request.data.get("values"))
+        self.log("Created", row.pk)
+        return "Created."
+
+
+class RecordView(RecordKindView):
+    def row(self, pk: int):
+        return get_object_or_404(records.KINDS[self.name].rows(), pk=pk)
+
+    def get(self, request, name: str, pk: int):
+        return Response({"id": pk, "values": records.values(name, self.row(pk))})
+
+    def post(self, request, name: str, pk: int):
+        return self.act(self.row(pk))
+
+    def do_create(self, row):
+        raise ValidationError({"action": "Unknown action."})
+
+    def do_update(self, row):
+        self.allowed("update")
+        self.confirm_admin(new=False)
+        pk, sent = row.pk, self.request.data.get("values")
+        records.write(self.name, self.request.user, sent, row)
+        self.log("Changed", pk, ", ".join(sorted(sent)))  # which fields, never what they hold
+        return "Saved."
+
+    def do_delete(self, row):
+        self.allowed("delete")
+        self.confirm("DELETE")
+        pk = row.pk
+        records.remove(self.name, self.request.user, row)
+        self.log("Deleted", pk)
+        return "Deleted."
 
 
 class LogView(PanelView):

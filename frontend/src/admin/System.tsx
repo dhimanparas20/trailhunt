@@ -118,7 +118,6 @@ export function SystemPage() {
                   <Button onClick={() => act.mutate({ action: "check" })}>Check the site now</Button>
                   <Button onClick={() => act.mutate({ action: "test_notification" })}>Send me a test notification</Button>
                   <Button onClick={() => ask({ title: "Back up now?", note: "Runs the nightly backup now. The oldest one is removed when there are more than allowed.", button: "Back up", run: () => act.mutate({ action: "backup" }) })}>Back up now</Button>
-                  <Button onClick={() => ask({ title: "Clean up now?", note: "Runs the nightly clean-up now: expired sessions, old logs and visits past their keeping time.", button: "Clean up", run: () => act.mutate({ action: "cleanup" }) })}>Clean up now</Button>
                   <Button variant="danger" onClick={() => ask({ title: "Sign everyone out?", note: "Every person has to sign in again on every device. Other admin sessions end too.", button: "Sign everyone out", word: "SIGN OUT", run: ({ confirm }) => act.mutate({ action: "sign_out_everyone", confirm }) })}>Sign everyone out</Button>
                 </div>
               </Panel>
@@ -154,7 +153,7 @@ export function StoragePage() {
             <Tiles>
               <Tile label="Used" value={formatBytes(bytes)} note={`${count(files)} files`} />
               <Tile label="Average file" value={formatBytes(files ? Math.round(bytes / files) : 0)} />
-              <Tile label="Unused uploads" value={formatBytes(detail.unused.bytes)} note={`${count(detail.unused.files)} files nothing points to`} />
+              <Tile label="Unused uploads" value={formatBytes(detail.unused.bytes)} note={`${count(detail.unused.files)} files, see Clean-up`} />
               <Tile label="Backups" value={detail.backups ? formatBytes(detail.backups.bytes) : "None here"} note={detail.backups ? `${detail.backups.files.length} kept` : undefined} />
             </Tiles>
             <div className="grid gap-4 lg:grid-cols-2">

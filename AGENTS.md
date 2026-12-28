@@ -205,7 +205,7 @@ in DEBUG (loud warning); production refuses to start without them.
   cooldown, 5 sends an hour, fail closed. Reset answers the same for unknown
   addresses and blacklists all refresh tokens.
 - Verified = `User.verified_email_hash == email_hash` (a changed address is
-  unverified again). Google sign-ins count. Nothing is blocked for unverified
+  unverified again). Google sign-ins count, and migration `users.0011` did the older ones. Nothing is blocked for unverified
   accounts, but email alerts only go to verified ones. The welcome mail waits
   for verification, because it carries a user-chosen name.
 - Notification preferences: `enabled` is push, `email_enabled` is email (empty =
@@ -236,6 +236,14 @@ in DEBUG (loud warning); production refuses to start without them.
 - Every change goes through `panel/audit.py`. A new action needs its audit line, and one that
   cannot be undone needs a typed word on the server too.
 - The panel never shows private messages, medical data, phone numbers or birth dates.
+- Create, edit and delete (`panel/records.py`, "Add and edit" page): one `Kind` per record, and
+  the form on screen is built from its serializer. Fields are whitelisted. A new kind must go
+  through the site's own service when it touches seats, money or sessions, and must not hold
+  private text. The admin log names the changed fields, never their values. Admin access
+  needs the typed word ADMIN. Reviews can be deleted, not rewritten.
+- Clean-up (`panel/cleanup.py`): never flush the store, because queued jobs live in it and other
+  apps may share it; delete only our own key patterns. Unused files are deleted only when older
+  than a day, and not at all when half of the known files are missing from the storage.
 - `PANEL_COUNTERS` turns the request counters off (tests do). `health.keep_sample` records answer
   times every five minutes, `measure_storage_task` counts the files at 04:10.
 

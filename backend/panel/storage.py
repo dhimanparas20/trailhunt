@@ -7,6 +7,7 @@ answer is kept per day in ``StorageDay``.
 import logging
 import os
 from collections import defaultdict
+from datetime import UTC, datetime
 from pathlib import Path
 
 from django.apps import apps
@@ -25,13 +26,13 @@ MOST_FILES = 200_000
 
 
 def _bucket_files():
-    """(path, bytes) of everything under the app's folder of the bucket."""
+    """(path, bytes, changed) of everything under the app's folder of the bucket."""
     client = default_storage.connection.meta.client
     prefix = settings.AWS_LOCATION.strip("/") + "/"
     pages = client.get_paginator("list_objects_v2").paginate(Bucket=settings.AWS_STORAGE_BUCKET_NAME, Prefix=prefix)
     for page in pages:
         for item in page.get("Contents", []):
-            yield item["Key"].removeprefix(prefix), item["Size"]
+            yield item["Key"].removeprefix(prefix), item["Size"], item["LastModified"]
 
 
 def _disk_files():
@@ -39,10 +40,15 @@ def _disk_files():
     for folder, _, names in os.walk(root):
         for name in names:
             path = Path(folder) / name
-            yield path.relative_to(root).as_posix(), path.stat().st_size
+            found = path.stat()
+            yield path.relative_to(root).as_posix(), found.st_size, datetime.fromtimestamp(found.st_mtime, UTC)
 
 
-def _uploads() -> tuple[set[str], set[str]]:
+def files():
+    return _bucket_files() if settings.DJANGO_USE_S3 else _disk_files()
+
+
+def uploads() -> tuple[set[str], set[str]]:
     """The uploads in use, and the top folders uploads are written to.
 
     In the bucket the app's own static files sit beside those folders.
@@ -61,12 +67,12 @@ def measure() -> StorageDay:
     kinds: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     unused = [0, 0]
     largest: list[tuple[int, str]] = []
-    used, roots = _uploads()
-    files = total = 0
-    for path, size in _bucket_files() if settings.DJANGO_USE_S3 else _disk_files():
-        files += 1
+    used, roots = uploads()
+    count = total = 0
+    for path, size, _ in files():
+        count += 1
         total += size
-        if files > MOST_FILES:
+        if count > MOST_FILES:
             break
         uploaded = path.split("/")[0] in roots
         folder = path.rpartition("/")[0] if uploaded else "App files (styles, scripts)"
@@ -81,7 +87,7 @@ def measure() -> StorageDay:
 
     def rows(groups):
         ordered = sorted(groups.items(), key=lambda item: -item[1][1])
-        return [{"name": name, "files": count, "bytes": size} for name, (count, size) in ordered]
+        return [{"name": name, "files": number, "bytes": size} for name, (number, size) in ordered]
 
     detail = {
         "folders": rows(folders),
@@ -92,7 +98,7 @@ def measure() -> StorageDay:
     }
     row, _ = StorageDay.objects.update_or_create(
         day=timezone.localdate(),
-        defaults={"files": files, "bytes": total, "detail": detail, "measured_at": timezone.now()},
+        defaults={"files": count, "bytes": total, "detail": detail, "measured_at": timezone.now()},
     )
     return row
 

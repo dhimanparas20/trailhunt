@@ -8,6 +8,7 @@ import re
 import tempfile
 from dataclasses import dataclass
 from decimal import Decimal
+from fnmatch import fnmatchcase
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
@@ -171,8 +172,8 @@ class FakeRedis:
         return dict(self.store.get(key, {}))
 
     # -- admin panel -------------------------------------------------------
-    def scan_iter(self, count=None):
-        return iter(list(self.store))
+    def scan_iter(self, match="*", count=None):
+        return iter([key for key in self.store if fnmatchcase(str(key), match)])
 
     def info(self):
         return {"used_memory": 900, "maxmemory": 1000, "maxmemory_policy": "allkeys-lru", "keyspace_hits": 3}
@@ -412,6 +413,8 @@ class TripWorld:
             "alerts": self.alert.pk,
             "blocks": self.block.pk,
             "sessions": self.admin_session.pk,
+            "records": "days",
+            "name": self.day.pk,
         }
 
 
@@ -441,7 +444,9 @@ class Route:
                 parts[index] = str(overrides[name])
                 continue
             before = names[index - 1] if index else ""
-            if before.startswith("{"):
+            if before == "{name}":
+                before = "name"  # records/{name}/{pk}/
+            elif before.startswith("{"):
                 # chats/{user_id}/{message_id}/ — the only id that follows an id.
                 before = name
             if before not in values:

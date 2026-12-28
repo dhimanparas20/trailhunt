@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import {
   ChartBar, ChatCircleDots, ClockCounterClockwise, Database, Footprints, Gauge, HardDrives, ListChecks, MagnifyingGlass, Megaphone,
-  Mountains, Prohibit, SignOut, Star, TrendUp, UsersThree, Eye,
+  Broom, Mountains, PencilSimpleLine, Prohibit, SignOut, Star, TrendUp, UsersThree, Eye,
 } from "@phosphor-icons/react";
 
 import { ApiError } from "../api/client";
@@ -13,16 +13,18 @@ import { ThemeToggle } from "../components/layout";
 import { PageBoundary } from "../components/PageBoundary";
 import { Button, Input } from "../components/ui";
 import { adminApi, adminToken, setSignedOutHandler, signIn, useAdmin } from "./client";
+import { CleanupPage } from "./Cleanup";
 import { ContentPage, FeedbackPage, LimitsPage, NoticesPage, TripPage, TripsPage, UserPage, UsersPage } from "./Manage";
 import { GrowthPage, OverviewPage, SearchesPage, TracePage, VisitorsPage } from "./Numbers";
+import { RecordsPage } from "./Records";
 import { JobsPage, LogPage, StoragePage, SystemPage } from "./System";
 
 const MENU = [
   { to: "", label: "Overview", icon: ChartBar }, { to: "growth", label: "Growth", icon: TrendUp }, { to: "trace", label: "People and trips", icon: Footprints },
   { to: "visitors", label: "Visitors", icon: Eye }, { to: "searches", label: "Searches", icon: MagnifyingGlass },
-  { to: "users", label: "Users", icon: UsersThree }, { to: "trips", label: "Trips", icon: Mountains }, { to: "content", label: "Reviews and photos", icon: Star },
+  { to: "users", label: "Users", icon: UsersThree }, { to: "trips", label: "Trips", icon: Mountains }, { to: "records", label: "Add and edit", icon: PencilSimpleLine }, { to: "content", label: "Reviews and photos", icon: Star },
   { to: "feedback", label: "Feedback", icon: ChatCircleDots }, { to: "notices", label: "Notices", icon: Megaphone },
-  { to: "system", label: "System", icon: Gauge }, { to: "storage", label: "Storage", icon: HardDrives }, { to: "jobs", label: "Jobs", icon: Database },
+  { to: "system", label: "System", icon: Gauge }, { to: "storage", label: "Storage", icon: HardDrives }, { to: "cleanup", label: "Clean-up", icon: Broom }, { to: "jobs", label: "Jobs", icon: Database },
   { to: "limits", label: "Limits", icon: Prohibit }, { to: "log", label: "Admin log", icon: ListChecks },
 ];
 
@@ -93,7 +95,7 @@ function Panel({ onSignOut }: { onSignOut: () => void }) {
             <Route path="users" element={<UsersPage />} /><Route path="users/:id" element={<UserPage />} />
             <Route path="trips" element={<TripsPage />} /><Route path="trips/:id" element={<TripPage />} />
             <Route path="content" element={<ContentPage />} /><Route path="feedback" element={<FeedbackPage />} /><Route path="notices" element={<NoticesPage />} />
-            <Route path="system" element={<SystemPage />} /><Route path="storage" element={<StoragePage />} /><Route path="jobs" element={<JobsPage />} />
+            <Route path="system" element={<SystemPage />} /><Route path="storage" element={<StoragePage />} /><Route path="cleanup" element={<CleanupPage />} /><Route path="records" element={<RecordsPage />} /><Route path="jobs" element={<JobsPage />} />
             <Route path="limits" element={<LimitsPage />} /><Route path="log" element={<LogPage />} />
             <Route path="*" element={<p className="surface rounded-3xl p-6 text-ink-2"><ClockCounterClockwise size={18} className="mr-2 inline" />This page does not exist. <Link to="/admin" className="font-semibold text-accent">Go to the overview</Link></p>} />
           </Routes>

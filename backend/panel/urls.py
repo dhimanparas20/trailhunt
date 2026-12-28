@@ -30,7 +30,12 @@ urlpatterns = [
     path("admin/blocks/<int:pk>/", views.BlockView.as_view(), name="panel-block"),
     path("admin/jobs/", views.JobsView.as_view(), name="panel-jobs"),
     path("admin/storage/", views.StorageView.as_view(), name="panel-storage"),
+    path("admin/cleanup/", views.CleanupView.as_view(), name="panel-cleanup"),
+    path("admin/cleanup/files/", views.UnusedFilesView.as_view(), name="panel-unused-files"),
     path("admin/system/", views.SystemView.as_view(), name="panel-system"),
     path("admin/sessions/<int:pk>/", views.SessionView.as_view(), name="panel-session"),
+    path("admin/records/", views.RecordsView.as_view(), name="panel-records"),
+    path("admin/records/<slug:name>/", views.RecordKindView.as_view(), name="panel-record-kind"),
+    path("admin/records/<slug:name>/<int:pk>/", views.RecordView.as_view(), name="panel-record"),
     path("admin/log/", views.LogView.as_view(), name="panel-log"),
 ]

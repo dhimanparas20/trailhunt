@@ -4,8 +4,10 @@ import re
 import time
 from datetime import timedelta
 from decimal import Decimal
+from importlib import import_module
 from unittest import mock
 
+from django.apps import apps
 from django.conf import settings
 from django.core import mail as outbox_module
 from django.test import override_settings
@@ -276,6 +278,28 @@ class VerificationTests(MailTestCase):
         self.assertEqual((first.status_code, again.status_code), (201, 200))
         self.assertTrue(first.json()["email_verified"])
         self.assertEqual([m.subject for m in self.outbox], ["Welcome to TrailHunt"])
+
+    def test_older_google_accounts_are_verified_and_nobody_else(self):
+        google, password, demo, gone, boss = (
+            make_user(f"{name}@{host}")
+            for name, host in (
+                ("older-google", "example.com"),
+                ("typed", "example.com"),
+                ("arjun", "trailhunt.in"),
+                ("gone", "example.com"),
+                ("boss", "example.com"),
+            )
+        )
+        for user in (google, demo, gone, boss):
+            user.set_unusable_password()
+            user.is_active = user is not gone
+            user.is_staff = user is boss
+            user.save()
+        import_module("users.migrations.0011_verify_google_accounts").verify(apps, None)
+        for user in (google, password, demo, gone, boss):
+            user.refresh_from_db()
+        self.assertTrue(google.email_verified)
+        self.assertEqual([user.email_verified for user in (password, demo, gone, boss)], [False] * 4)
 
     def test_existing_users_are_not_blocked(self):
         self.authenticate(self.participant)

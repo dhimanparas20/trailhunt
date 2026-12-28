@@ -1,6 +1,8 @@
 """The admin panel: who gets in, what it counts, what its buttons do."""
 
+import os
 import tempfile
+import time
 from collections import Counter
 from datetime import timedelta
 from pathlib import Path
@@ -10,6 +12,8 @@ from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
+from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.models import Feedback
 from core.test_helpers import SECRET, FakeRedis, TempMediaMixin, TripWorld
@@ -18,7 +22,7 @@ from treks.models import JoinRequest, Trek, TrekMember
 from treks.services import create_trek, join_via_code, leave_trek, remove_member
 from users import account
 
-from . import events, health, site, stats, storage
+from . import cleanup, events, health, site, stats, storage
 from .models import AdminLog, AdminSession, BlockedAddress, SiteAlert, SiteEvent, StorageDay, TraceEvent
 
 User = get_user_model()
@@ -26,9 +30,11 @@ K = TraceEvent.Kind
 PASSWORD = "a-long-test-phrase-1"
 PHONE = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36"
 
+OLD = timezone.now() - timedelta(days=9)
+
 _REDIS_USERS = [
     f"{module}.get_redis"
-    for module in ("panel.events", "panel.site", "panel.middleware", "panel.health", "panel.views")
+    for module in ("panel.events", "panel.site", "panel.middleware", "panel.health", "panel.views", "panel.cleanup")
 ]
 
 
@@ -559,11 +565,11 @@ class StorageTests(PanelTestBase):
 
     def test_app_files_beside_the_uploads_in_a_bucket_are_one_row(self):
         listing = [
-            ("treks/covers/a.jpg", 10),
-            ("treks/covers/left.jpg", 7),
-            ("avatars/b.webp", 5),
-            ("vendor/adminlte/css/x.css", 100),
-            ("admin/js/y.js", 50),
+            ("treks/covers/a.jpg", 10, OLD),
+            ("treks/covers/left.jpg", 7, OLD),
+            ("avatars/b.webp", 5, OLD),
+            ("vendor/adminlte/css/x.css", 100, OLD),
+            ("admin/js/y.js", 50, OLD),
         ]
         Trek.objects.filter(pk=self.trip().pk).update(cover_image="treks/covers/a.jpg")
         User.objects.get(pk=self.person.pk).profile.__class__.objects.filter(user=self.person).update(
@@ -582,6 +588,95 @@ class StorageTests(PanelTestBase):
         self.as_admin()
         with mock.patch.object(storage, "measure", side_effect=OSError):
             self.act("storage/", "measure", code=400)
+
+
+class CleanupTests(PanelTestBase):
+    def setUp(self):
+        super().setUp()
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(override_settings(MEDIA_ROOT=folder, DJANGO_USE_S3=False))
+        self.folder = Path(folder)
+        self.as_admin()
+
+    def file(self, name, size=10, days=9):
+        path = self.folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * size)
+        os.utime(path, (time.time() - days * 86400,) * 2)
+        return path
+
+    def clean(self, task, code=200, **data):
+        return self.act("cleanup/", "clean", code=code, task=task, **data)
+
+    def test_only_old_unused_uploads_are_deleted(self):
+        used, unused = self.file("treks/covers/used.jpg"), self.file("treks/covers/unused.jpg", 30)
+        fresh, foreign = self.file("treks/covers/fresh.jpg", days=0), self.file("vendor/app.css")
+        Trek.objects.filter(pk=self.trip().pk).update(cover_image="treks/covers/used.jpg")
+        listed = self.get("cleanup/files/")
+        self.assertEqual((listed["files"], listed["items"][0]["name"]), (1, "treks/covers/unused.jpg"))
+        self.clean("files", code=400)
+        self.assertTrue(unused.exists())
+        self.assertIn("1 files deleted", self.clean("files", confirm="DELETE")["message"])
+        self.assertEqual([path.exists() for path in (used, unused, fresh, foreign)], [True, False, True, True])
+        self.assertEqual(self.get("cleanup/")["done"][0]["name"], "unused uploads")
+
+    def test_files_of_another_database_are_never_deleted(self):
+        """A local copy pointed at the live bucket would find everything unused."""
+        kept = self.file("treks/covers/live.jpg")
+        self.clean("files", code=400, confirm="DELETE")
+        Trek.objects.filter(pk=self.trip().pk).update(cover_image="treks/covers/only-here.jpg")
+        self.clean("files", code=400, confirm="DELETE")
+        self.assertTrue(kept.exists())
+
+    def test_old_rows_go_and_recent_ones_stay(self):
+        now = timezone.now()
+        for days in (100, 40, 1):
+            row = SiteEvent.objects.create(kind=SiteEvent.Kind.VIEW)
+            SiteEvent.objects.filter(pk=row.pk).update(created_at=now - timedelta(days=days))
+        waiting, sent = (
+            Notification.objects.create(user=self.person, event="chat", title="x", status=status)
+            for status in (Notification.Status.PENDING, Notification.Status.SENT)
+        )
+        Notification.objects.update(created_at=now - timedelta(days=400))
+        self.assertEqual([row["count"] for row in self.get("cleanup/")["older"]["visits"]], [1, 2, 2])
+        self.clean("visits", code=400, days=30)
+        for days in (None, 0, 5, "30", True):
+            self.clean("visits", code=400, days=days, confirm="DELETE")
+        self.clean("visits", days=30, confirm="DELETE")
+        self.assertEqual(SiteEvent.objects.count(), 1)
+        self.clean("notifications", days=365, confirm="DELETE")
+        self.assertEqual(list(Notification.objects.values_list("pk", flat=True)), [waiting.pk])
+        self.assertIn("Older than 30 days: 2 rows", AdminLog.objects.get(action="Clean-up: visits").detail)
+        self.assertFalse(Notification.objects.filter(pk=sent.pk).exists())
+
+    def test_expired_sessions_go_and_live_ones_stay(self):
+        live, old = RefreshToken.for_user(self.person), RefreshToken.for_user(self.person)
+        OutstandingToken.objects.filter(jti=old["jti"]).update(expires_at=timezone.now() - timedelta(days=1))
+        self.assertEqual(self.get("cleanup/")["expired"], 1)
+        self.clean("expired")
+        self.assertEqual(list(OutstandingToken.objects.values_list("jti", flat=True)), [live["jti"]])
+        self.get("me/")
+
+    def test_limits_are_reset_and_other_keys_stay(self):
+        self.redis.store.update({"throttle:join:a:1": 9, "login:pair:b": 9, "otp:verify:c": 1, "other-app:x": 1})
+        self.assertEqual(self.get("cleanup/")["store"]["limits"], 2)
+        self.clean("limits")
+        self.assertNotIn("throttle:join:a:1", self.redis.store)
+        self.assertNotIn("login:pair:b", self.redis.store)
+        self.assertIn("otp:verify:c", self.redis.store)
+        self.assertIn("other-app:x", self.redis.store)
+
+    def test_the_rest_answers_and_is_logged(self):
+        with mock.patch.object(cleanup, "_queue") as queue:
+            for task in ("thumbnails", "optimise"):
+                self.clean(task)
+        self.assertEqual(queue.call_count, 2)
+        self.redis.store.update(dict.fromkeys(cleanup.SAVED, "x"))
+        self.clean("saved")
+        self.assertFalse(set(cleanup.SAVED) & set(self.redis.store))
+        self.clean("memory", code=400)  # the stand-in store has no such command
+        self.clean("nope", code=400)
+        self.assertEqual(AdminLog.objects.filter(action__startswith="Clean-up").count(), 3)
 
 
 class PastEventsTests(PanelTestBase):
