@@ -53,6 +53,7 @@ EVENTS: dict[str, EventSpec] = {
         EventSpec("new_link", "Host adds a shared link", "participant", email=False),
         EventSpec("itinerary_updated", "The itinerary changed", "participant", email=False),
         EventSpec("trip_reminder", "Reminder before a trip: unpacked or unpaid", "both"),
+        EventSpec("site_news", "News from TrailHunt", "both", email=False),
         EventSpec("connection_request", "Someone wants to connect with you", "connection"),
         EventSpec("connection_accepted", "Your connection request is accepted", "connection"),
         EventSpec("connection_rejected", "Your connection request is declined", "connection", email=False),
@@ -71,6 +72,7 @@ HOST_EVENTS = [
     "new_review",
     "member_left",
     "trip_reminder",
+    "site_news",
 ]
 PARTICIPANT_EVENTS = [
     "trip_reminder",
@@ -89,6 +91,7 @@ PARTICIPANT_EVENTS = [
     "expense_settled",
     "new_link",
     "itinerary_updated",
+    "site_news",
 ]
 CONNECTION_EVENTS = [spec.key for spec in EVENTS.values() if spec.role == "connection"]
 # Chats have their own unread badges, so the Activity list leaves them out.

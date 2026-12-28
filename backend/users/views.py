@@ -18,6 +18,10 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from core.parsers import JSONObjectParser
 from core.throttling import SCOPED_THROTTLES, RedisScopedRateThrottle
 from notifications.models import PushSubscription
+from panel.events import record
+from panel.models import SiteEvent, TraceEvent
+from panel.site import require_open
+from panel.trace import trace
 from users import account
 
 from .email_services import mark_verified, send_signup_code, welcome
@@ -43,10 +47,12 @@ class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
 
     def create(self, request, *args, **kwargs):
+        require_open("signups")
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         logger.info("New user registered id=%s", user.pk)
+        record(request, SiteEvent.Kind.SIGNUP, user=user)
         send_signup_code(user)
         payload = UserMeSerializer(user, context={"request": request}).data
         payload.update(token_pair_for(user))
@@ -82,7 +88,9 @@ class GoogleAuthView(APIView):
             raise exceptions.ValidationError({"credential": "This account is disabled."})
         logger.info("Google sign-in user_id=%s created=%s", user.pk, created)
         mark_verified(user)  # Google has checked the address
+        trace(TraceEvent.Kind.LOGIN, user_id=user.pk)
         if created:
+            record(request, SiteEvent.Kind.SIGNUP, user=user)
             welcome(user)
         payload = UserMeSerializer(user, context={"request": request}).data
         payload.update(token_pair_for(user))

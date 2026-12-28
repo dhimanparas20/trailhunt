@@ -11,6 +11,7 @@ import { TRIP_TYPES, INDIAN_STATES } from "../lib/format";
 import { Button, Dialog, EmptyState, Input, LoadError, Pagination, Select, Skeleton } from "../components/ui";
 
 import { setDocumentMeta } from "../lib/seo";
+import { countSearch } from "../lib/visits";
 
 const DEFAULT_SORT = "start_date";
 /** Old links may carry the removed participant sorts: map them to the closest one left. */
@@ -95,6 +96,19 @@ export function Browse() {
         page,
       }),
   });
+
+  // Count a search once typing has stopped, not every letter on the way.
+  const counted = useRef("");
+  const found = isFetching ? undefined : data?.total;
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2 || found === undefined || counted.current === term) return;
+    const timer = window.setTimeout(() => {
+      counted.current = term;
+      countSearch(term, found);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [q, found]);
 
   // The header count IS the current view's total (every filter + the
   // show-completed toggle all reflect live); no separate cached count.

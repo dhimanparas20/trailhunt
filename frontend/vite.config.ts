@@ -8,8 +8,8 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 /** Public files the installed app needs without signal. */
 const SHELL_FILES = ["manifest.webmanifest", "favicon.svg", "contours.svg", "icons/icon-192.png"];
 
-/** Large extras that need a signal anyway: saved on first use, not on install. */
-const ON_DEMAND = /node_modules\/(leaflet|react-leaflet|@react-leaflet|qrcode)\//;
+/** Large extras that need a signal anyway, and the admin panel: saved on first use, not on install. */
+const ON_DEMAND = /node_modules\/(leaflet|react-leaflet|@react-leaflet|qrcode)\/|\/src\/admin\//;
 
 /** Writes the list of built files into dist/sw.js, so it can cache them. */
 function precacheList(): Plugin {

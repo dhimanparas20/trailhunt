@@ -14,6 +14,8 @@ from rest_framework import exceptions
 
 # Deferred import: treks is loaded early and notifications depends on it.
 from notifications.services import notify  # noqa: E402
+from panel.models import TraceEvent
+from panel.trace import trace
 
 from .models import JoinRequest, Trek, TrekMember, TrekRemoval, ended_before
 from .requirements import check_gender, check_requirements
@@ -96,6 +98,7 @@ def remove_member(membership: TrekMember, removed_by) -> None:
     if membership.role != TrekMember.Role.LEFT:
         TrekRemoval.objects.update_or_create(trek=trek, user=user, defaults={"removed_by": removed_by})
     membership.delete()
+    trace(TraceEvent.Kind.REMOVED, user_id=user.pk, trek=trek)
     logger.info("User id=%s removed from trek id=%s by user_id=%s", user.pk, trek.pk, removed_by.pk)
 
 

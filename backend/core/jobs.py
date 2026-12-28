@@ -101,7 +101,7 @@ def _ledger_rows(limit: int = 25) -> list[dict]:
     ]
 
 
-def _snapshot() -> dict:
+def snapshot() -> dict:
     """Everything the dashboard needs: queue, store, gate, ledger."""
     from core.redis_util import redis_health
     from tasks import controls
@@ -126,9 +126,57 @@ def jobs_view(request):
 
         return JsonResponse(get_task_status(request.GET["job"].strip()))
     if request.GET.get("json") == "1":
-        return JsonResponse(_snapshot())
-    context = {**admin.site.each_context(request), "title": "Background jobs", "data": _snapshot()}
+        return JsonResponse(snapshot())
+    context = {**admin.site.each_context(request), "title": "Background jobs", "data": snapshot()}
     return render(request, "core/jobs.html", context)
+
+
+def run_action(action: str, *, task_id: str = "", pk: str = "", by: str = "") -> tuple[str, str]:
+    """Run one queue control; returns (message level, message)."""
+    from notifications.models import Notification
+    from tasks import controls
+    from tasks.huey_app import huey
+    from tasks.notifications_tasks import requeue_notification, sweep_notifications
+    from tasks.tasks import stop_task
+
+    if action == "pause":
+        controls.set_paused(True)
+        logger.info("Jobs queue paused by %s", by)
+        return "warning", "Queue paused — new jobs stay PENDING until resumed."
+    if action == "resume":
+        controls.set_paused(False)
+        logger.info("Jobs queue resumed by %s", by)
+        return "success", "Queue resumed — pending rows re-enter within one sweep."
+    if action == "flush_queue":
+        huey.flush()
+        logger.warning("Jobs queue flushed by %s", by)
+        return "warning", "Queue flushed — durable rows are re-queued by the sweep."
+    if action == "cancel_job" and task_id:
+        result = stop_task(task_id, revoke_once=False)
+        logger.info("Job %s revoked by %s", task_id, by)
+        return "warning", f"Job {task_id[:8]}…: {result['note']}"
+    if action == "resume_job" and task_id:
+        restored = huey.restore_by_id(task_id)
+        return "success", f"Job {task_id[:8]}… un-revoked." if restored else "Job was not revoked."
+    if action == "run_sweep":
+        summary = sweep_notifications()
+        logger.info("Manual notification sweep by %s: %s", by, summary)
+        return "success", f"Sweep done: requeued {summary['requeued']}, pruned {summary['pruned']}."
+    if action == "requeue_notification" and pk.isdigit():
+        row = Notification.objects.filter(pk=int(pk)).exclude(
+            status__in=(Notification.Status.SENT, Notification.Status.SKIPPED)
+        ).first()
+        if row is None:
+            return "error", "That notification is already delivered or skipped."
+        Notification.objects.filter(pk=row.pk).update(status=Notification.Status.PENDING)
+        requeue_notification(row)
+        return "success", f"Notification #{row.pk} re-queued."
+    if action == "cancel_notification" and pk.isdigit():
+        updated = Notification.objects.filter(pk=int(pk), status=Notification.Status.PENDING).update(
+            status=Notification.Status.SKIPPED, last_error="cancelled by admin"
+        )
+        return "warning", "Notification will not be retried." if updated else "Only PENDING rows can be cancelled."
+    return "error", "Unknown action."
 
 
 @staff_member_required
@@ -137,72 +185,14 @@ def jobs_action(request):
     """POST /admin/tasks/ — queue controls. Superusers only."""
     if not request.user.is_superuser:
         raise PermissionDenied("Superusers only.")
-    from notifications.models import Notification
-    from tasks import controls
-    from tasks.huey_app import huey
-    from tasks.notifications_tasks import sweep_notifications
-    from tasks.tasks import stop_task
-
-    action = request.POST.get("action", "")
-    task_id = (request.POST.get("task_id") or "").strip()
-    pk = (request.POST.get("pk") or "").strip()
-
-    def back():
-        return redirect("admin:admin-tasks")
-
-    if action == "pause":
-        controls.set_paused(True)
-        messages.warning(request, "Queue paused — new jobs stay PENDING until resumed.")
-        logger.info("Jobs queue paused by %s", request.user)
-        return back()
-    if action == "resume":
-        controls.set_paused(False)
-        messages.success(request, "Queue resumed — pending rows re-enter within one sweep.")
-        logger.info("Jobs queue resumed by %s", request.user)
-        return back()
-    if action == "flush_queue":
-        huey.flush()
-        messages.warning(request, "Queue flushed — durable rows are re-queued by the sweep.")
-        logger.warning("Jobs queue flushed by %s", request.user)
-        return back()
-    if action == "cancel_job" and task_id:
-        result = stop_task(task_id, revoke_once=False)
-        messages.warning(request, f"Job {task_id[:8]}…: {result['note']}")
-        logger.info("Job %s revoked by %s", task_id, request.user)
-        return back()
-    if action == "resume_job" and task_id:
-        restored = huey.restore_by_id(task_id)
-        messages.success(request, f"Job {task_id[:8]}… un-revoked." if restored else "Job was not revoked.")
-        return back()
-    if action == "run_sweep":
-        summary = sweep_notifications()
-        messages.success(
-            request,
-            f"Sweep done: requeued {summary['requeued']}, pruned {summary['pruned']}.",
-        )
-        logger.info("Manual notification sweep by %s: %s", request.user, summary)
-        return back()
-    if action == "requeue_notification" and pk.isdigit():
-        from tasks.notifications_tasks import requeue_notification
-
-        row = Notification.objects.filter(pk=int(pk)).exclude(
-            status__in=(Notification.Status.SENT, Notification.Status.SKIPPED)
-        ).first()
-        if row is None:
-            messages.error(request, "That notification is already delivered or skipped.")
-            return back()
-        Notification.objects.filter(pk=row.pk).update(status=Notification.Status.PENDING)
-        requeue_notification(row)
-        messages.success(request, f"Notification #{row.pk} re-queued.")
-        return back()
-    if action == "cancel_notification" and pk.isdigit():
-        updated = Notification.objects.filter(pk=int(pk), status=Notification.Status.PENDING).update(
-            status=Notification.Status.SKIPPED, last_error="cancelled by admin"
-        )
-        messages.warning(request, "Notification will not be retried." if updated else "Only PENDING rows can be cancelled.")
-        return back()
-    messages.error(request, "Unknown action.")
-    return back()
+    level, message = run_action(
+        request.POST.get("action", ""),
+        task_id=(request.POST.get("task_id") or "").strip(),
+        pk=(request.POST.get("pk") or "").strip(),
+        by=str(request.user.pk),
+    )
+    getattr(messages, level)(request, message)
+    return redirect("admin:admin-tasks")
 
 
 def register_jobs() -> None:

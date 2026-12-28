@@ -11,6 +11,7 @@ import logging
 from django.db import transaction
 
 from core.crypto import lookup_hash
+from panel.site import require_open
 
 from .tokens import revoke_sessions
 
@@ -84,6 +85,7 @@ def get_or_create_google_user(claims: dict):
             _take_back(user)
         return user, False
 
+    require_open("signups")
     name_parts = (claims.get("name") or "").strip().split(" ", 1)
     user = User.objects.create_user(
         email=email,

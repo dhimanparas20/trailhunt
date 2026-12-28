@@ -15,6 +15,7 @@ Disallow: /requests
 Disallow: /people/
 Disallow: /connections
 Disallow: /join/
+Disallow: /admin
 
 # AI answer engines (GEO) — welcome on public pages.
 User-agent: GPTBot

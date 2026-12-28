@@ -170,6 +170,13 @@ class FakeRedis:
     def hgetall(self, key):
         return dict(self.store.get(key, {}))
 
+    # -- admin panel -------------------------------------------------------
+    def scan_iter(self, count=None):
+        return iter(list(self.store))
+
+    def info(self):
+        return {"used_memory": 900, "maxmemory": 1000, "maxmemory_policy": "allkeys-lru", "keyspace_hits": 3}
+
     # -- pipelines --------------------------------------------------------
     def pipeline(self, transaction=False):
         parent = self
@@ -352,8 +359,20 @@ class TripWorld:
             user=buddy, kind=ProfileLink.Kind.WEBSITE, value=f"https://example.com/{SECRET}"
         )
         self.chat_message = ChatMessage.objects.create(sender=buddy, recipient=host, body=f"{SECRET} private chat")
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from core.models import Feedback
+        from panel.models import AdminSession, BlockedAddress, SiteAlert
         from treks.models import DateOption
 
+        self.feedback = Feedback.objects.create(name="Asker", email="a@example.com", subject=SECRET, content=SECRET)
+        self.alert = SiteAlert.objects.create(title="Notice")
+        self.block = BlockedAddress.objects.create(
+            address="203.0.113.9", address_hash="x" * 64, until=timezone.now() + timedelta(days=1)
+        )
+        self.admin_session = AdminSession.objects.create(user=host, token_hash="y" * 64, auth_hash="z")
         self.date_option = DateOption.objects.create(trek=self.trek, start_date="2031-01-01", end_date="2031-01-02")
 
     def url_values(self) -> dict:
@@ -385,6 +404,14 @@ class TripWorld:
             "message_id": self.chat_message.pk,
             "treks": self.trek.slug,
             "public": self.trek.slug,
+            # admin panel
+            "users": self.buddy.pk,
+            "trips": self.trek.pk,
+            "photos": self.highlight.pk,
+            "feedback": self.feedback.pk,
+            "alerts": self.alert.pk,
+            "blocks": self.block.pk,
+            "sessions": self.admin_session.pk,
         }
 
 
@@ -463,7 +490,7 @@ def api_routes() -> list[Route]:
 def database_snapshot() -> dict:
     """Every row of every project table, to prove a refused call wrote nothing."""
     project = ("core", "users", "treks", "itinerary", "checklists", "qa", "expenses",
-               "interactions", "connections", "notifications")
+               "interactions", "connections", "notifications", "panel")
     return {
         model._meta.label: list(model._default_manager.order_by("pk").values())
         for model in apps.get_models()

@@ -125,9 +125,11 @@ def sweep_notifications_task() -> dict:
     Also the worker's heartbeat and the status check behind /uptime.
     """
     from core import uptime
+    from panel import health
 
     uptime.beat()
     uptime.check_if_due()
+    health.keep_sample()
     return sweep_notifications()
 
 

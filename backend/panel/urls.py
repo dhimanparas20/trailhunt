@@ -1,0 +1,36 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("site/", views.SiteView.as_view(), name="site"),
+    path("site/visit/", views.VisitView.as_view(), name="site-visit"),
+    path("admin/login/", views.LoginView.as_view(), name="panel-login"),
+    path("admin/logout/", views.LogoutView.as_view(), name="panel-logout"),
+    path("admin/me/", views.MeView.as_view(), name="panel-me"),
+    path("admin/overview/", views.OverviewView.as_view(), name="panel-overview"),
+    path("admin/visitors/", views.VisitorsView.as_view(), name="panel-visitors"),
+    path("admin/growth/", views.GrowthView.as_view(), name="panel-growth"),
+    path("admin/trace/", views.TraceView.as_view(), name="panel-trace"),
+    path("admin/activity/", views.ActivityView.as_view(), name="panel-activity"),
+    path("admin/searches/", views.SearchesView.as_view(), name="panel-searches"),
+    path("admin/users/", views.UsersView.as_view(), name="panel-users"),
+    path("admin/users/<int:pk>/", views.UserView.as_view(), name="panel-user"),
+    path("admin/trips/", views.TripsView.as_view(), name="panel-trips"),
+    path("admin/trips/<int:pk>/", views.TripView.as_view(), name="panel-trip"),
+    path("admin/reviews/", views.ReviewsView.as_view(), name="panel-reviews"),
+    path("admin/reviews/<int:pk>/", views.ReviewView.as_view(), name="panel-review"),
+    path("admin/photos/", views.PhotosView.as_view(), name="panel-photos"),
+    path("admin/photos/<int:pk>/", views.PhotoView.as_view(), name="panel-photo"),
+    path("admin/feedback/", views.FeedbackListView.as_view(), name="panel-feedback-list"),
+    path("admin/feedback/<int:pk>/", views.FeedbackView.as_view(), name="panel-feedback"),
+    path("admin/alerts/", views.AlertsView.as_view(), name="panel-alerts"),
+    path("admin/alerts/<int:pk>/", views.AlertView.as_view(), name="panel-alert"),
+    path("admin/blocks/", views.BlocksView.as_view(), name="panel-blocks"),
+    path("admin/blocks/<int:pk>/", views.BlockView.as_view(), name="panel-block"),
+    path("admin/jobs/", views.JobsView.as_view(), name="panel-jobs"),
+    path("admin/storage/", views.StorageView.as_view(), name="panel-storage"),
+    path("admin/system/", views.SystemView.as_view(), name="panel-system"),
+    path("admin/sessions/<int:pk>/", views.SessionView.as_view(), name="panel-session"),
+    path("admin/log/", views.LogView.as_view(), name="panel-log"),
+]

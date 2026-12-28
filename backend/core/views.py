@@ -20,6 +20,8 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 
 from core import login_guard
 from core.throttling import SCOPED_THROTTLES
+from panel.models import TraceEvent
+from panel.trace import trace
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +72,7 @@ class LoggedTokenObtainPairView(TokenObtainPairView):
                 user = get_user_model().objects.filter(pk=payload.get("user_id")).first()
                 if user:
                     logger.info("Login: user_id=%s", user.pk)
+                    trace(TraceEvent.Kind.LOGIN, user_id=user.pk)
             except Exception:  # noqa: BLE001 — logging must never break auth
                 logger.debug("Login log line failed", exc_info=True)
         return response

@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 API_LOG_DAYS = 14
 FAILED_NOTIFICATION_DAYS = 90
 INTEREST_DAYS = 90  # the popular list looks back 7
+VISIT_DAYS = 180  # the panel shows 90 days, compared with the 90 before
+ADMIN_LOG_DAYS = 730
 
 
 def _api_logs() -> None:
@@ -34,12 +36,24 @@ def _old_interest() -> None:
     TrekDailyInterest.objects.filter(day__lt=timezone.localdate() - timedelta(days=INTEREST_DAYS)).delete()
 
 
+def _old_visits() -> None:
+    from panel.models import AdminLog, AdminSession, BlockedAddress, SiteEvent, TraceEvent
+
+    now = timezone.now()
+    SiteEvent.objects.filter(created_at__lt=now - timedelta(days=VISIT_DAYS)).delete()
+    TraceEvent.objects.filter(kind=TraceEvent.Kind.LOGIN, at__lt=now - timedelta(days=VISIT_DAYS)).delete()
+    AdminLog.objects.filter(created_at__lt=now - timedelta(days=ADMIN_LOG_DAYS)).delete()
+    AdminSession.objects.filter(created_at__lt=now - timedelta(days=1)).delete()
+    BlockedAddress.objects.filter(until__lt=now).delete()
+
+
 STEPS = {
     "api logs": _api_logs,
     "expired tokens": lambda: call_command("flushexpiredtokens", verbosity=0),
     "expired sessions": lambda: call_command("clearsessions", verbosity=0),
     "failed notifications": _failed_notifications,
     "daily interest": _old_interest,
+    "old visits": _old_visits,
 }
 
 

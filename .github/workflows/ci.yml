@@ -35,7 +35,7 @@ jobs:
       - name: Missing migrations
         if: ${{ !cancelled() }}
         # Our apps only: the test settings drop a table of the request logger.
-        run: uv run python manage.py makemigrations --check --dry-run checklists connections core expenses interactions itinerary notifications qa treks users
+        run: uv run python manage.py makemigrations --check --dry-run checklists connections core expenses interactions itinerary notifications panel qa treks users
       - name: Lint
         if: ${{ !cancelled() }}
         run: uv run ruff check .

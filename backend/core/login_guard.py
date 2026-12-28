@@ -44,6 +44,9 @@ def is_blocked(request, email: str) -> bool:
 
 
 def failed(request, email: str) -> None:
+    from panel.site import note_refused
+
+    note_refused(client_ip(request), "login")
     if not (settings.LOGIN_GUARD and email):
         return
     try:

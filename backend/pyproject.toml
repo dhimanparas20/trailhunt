@@ -47,4 +47,4 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["core", "users", "treks", "itinerary", "checklists", "qa", "expenses", "interactions", "notifications", "tasks"]
+known-first-party = ["core", "users", "treks", "itinerary", "checklists", "qa", "expenses", "interactions", "notifications", "panel", "tasks"]

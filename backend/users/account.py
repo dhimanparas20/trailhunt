@@ -14,6 +14,8 @@ from django.db import models, transaction
 from django.db.models import Count, Q
 
 from expenses.models import Expense, ExpenseShare, Settlement
+from panel.models import TraceEvent
+from panel.trace import acting, trace
 from treks.models import Trek, TrekMember
 from users.models import User, UserProfile
 
@@ -45,8 +47,12 @@ def _relations():
             yield rel.related_model, rel.field
 
 
-@transaction.atomic
 def delete_account(user) -> None:
+    with acting("the person"), transaction.atomic():
+        _delete(user)
+
+
+def _delete(user) -> None:
     user = User.objects.select_for_update().get(pk=user.pk)
     doomed = sole_hosted_treks(user)
     Trek.objects.filter(pk__in=list(doomed.values_list("pk", flat=True))).delete()
@@ -71,6 +77,7 @@ def delete_account(user) -> None:
 
 
 def _empty(user: User) -> None:
+    trace(TraceEvent.Kind.ACCOUNT_DELETED, user_id=user.pk)
     for model, field in _relations():
         if model in LEDGER:
             continue

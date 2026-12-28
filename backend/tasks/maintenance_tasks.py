@@ -12,6 +12,13 @@ def nightly_maintenance_task() -> list[str]:
     return maintenance.run()
 
 
+@huey.periodic_task(crontab(hour="4", minute="10"))
+def measure_storage_task() -> None:
+    from panel import storage
+
+    storage.measure()
+
+
 @huey.periodic_task(crontab(hour="0", minute="20"))
 def complete_ended_trips_task() -> None:
     from treks.services import complete_ended_trips

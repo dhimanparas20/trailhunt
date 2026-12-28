@@ -13,6 +13,7 @@ from core.models import Feedback
 from core.test_helpers import make_user
 from interactions.models import DirectMessage
 from notifications.models import Notification, PushSubscription, VapidKey
+from panel.models import BlockedAddress
 from treks.models import JoinRequest, TrekInquiry, TrekMember
 from treks.services import create_trek
 from users.models import ProfileLink, User
@@ -32,6 +33,7 @@ ENCRYPTED = {
     },
     "users.ProfileLink": {"value"},
     "core.Feedback": {"email"},
+    "panel.BlockedAddress": {"address"},
     "treks.TrekMember": {"leave_reason"},
     "treks.JoinRequest": {"message"},
     "treks.TrekInquiry": {"body", "host_reply"},
@@ -75,6 +77,7 @@ class EncryptedColumnTests(TestCase):
 
         add(ProfileLink, {"value": "PLAIN +91 99999 00000"}, user=user, kind="PHONE")
         add(Feedback, {"email": "PLAIN@example.com"}, name="n", subject="s", content="c")
+        add(BlockedAddress, {"address": "PLAIN 203.0.113.9"}, address_hash="h", until=timezone.now())
         add(TrekMember, {"leave_reason": "PLAIN knee surgery"}, trek=trek, user=other, role="LEFT")
         add(JoinRequest, {"message": "PLAIN hello host"}, trek=trek, user=other)
         add(TrekInquiry, {"body": "PLAIN question", "host_reply": "PLAIN answer"}, trek=trek, sender=other)

@@ -65,6 +65,7 @@ REST_FRAMEWORK = {
         "upload": "999999/min",
         "code_send": "999999/hour",
         "code_check": "999999/hour",
+        "visit": "999999/min",
     },
 }
 
@@ -79,6 +80,8 @@ WEBPUSH_DISABLE = True
 PUSH_SERVICE_HOSTS = ["push.example.com"]
 # Failed logins would be counted in the shared store and leak between tests.
 LOGIN_GUARD = False
+# Same for the panel's visit and request counters.
+PANEL_COUNTERS = False
 
 # Tests never call GitHub, whatever backend/.env says.
 GITHUB_TOKEN = ""

@@ -40,6 +40,9 @@ from core.permissions import IsTrekHost, IsTrekMember, _is_member
 from core.throttling import SCOPED_THROTTLES
 from expenses.services import compute_balances
 from notifications.services import notify
+from panel.events import record
+from panel.models import SiteEvent
+from panel.site import require_open
 
 from .filters import PublicTrekFilter
 from .inquiry_serializers import TrekInquiryCreateSerializer, TrekInquirySerializer
@@ -310,10 +313,12 @@ class TrekViewSet(UploadThrottleMixin, ModelViewSet):
     def perform_create(self, serializer):
         trek = serializer.save()
         logger.info("Trek id=%s created by user_id=%s", trek.pk, self.request.user.pk)
+        record(self.request, SiteEvent.Kind.TRIP, trek=trek)
         announce_trip(trek)
 
     def create(self, request, *args, **kwargs):
         """Create returns the *detail* payload (write serializer has no slug)."""
+        require_open("trips", request.user)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
@@ -326,12 +331,15 @@ class TrekViewSet(UploadThrottleMixin, ModelViewSet):
 @throttle_classes(SCOPED_THROTTLES)
 def join_via_code_view(request, code: str):
     """POST /api/v1/join/{code}/ {share_health_info?, share_personal_info?}."""
+    require_open("joins", request.user)
     trek, joined_now = join_via_code(
         request.user,
         code,
         share_health_info=parse_bool(request.data.get("share_health_info", False), "share_health_info"),
         share_personal_info=parse_bool(request.data.get("share_personal_info", False), "share_personal_info"),
     )
+    if joined_now:
+        record(request, SiteEvent.Kind.JOIN, trek=trek)
     return Response(
         {
             "trek": TrekDetailSerializer(trek, context={"request": request}).data,
@@ -416,6 +424,7 @@ class MyJoinRequestView(ListCreateAPIView):
             logger.info("Join request withdrawn id=%s by user_id=%s", request_obj.pk, request.user.pk)
             return Response(JoinRequestSerializer(request_obj, context={"request": request}).data)
 
+        require_open("joins", request.user)
         slug = parse_text(request.data.get("trek"), "trek", 180)
         message = parse_text(request.data.get("message"), "message", 2000)
         share_health_info = parse_bool(request.data.get("share_health_info", False), "share_health_info")
@@ -440,6 +449,7 @@ class MyJoinRequestView(ListCreateAPIView):
             ),
             via_code=bool(code),
         )
+        record(request, SiteEvent.Kind.JOIN, trek=trek)
         # Push: let every host of this trip know someone new wants in.
         hosts = [membership.user for membership in trek.members.select_related("user").filter(role=TrekMember.Role.HOST)]
         notify(

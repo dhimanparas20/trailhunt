@@ -84,6 +84,10 @@ participant needs a host's approval to return. Participant counts show a gender 
 
 **Status:** `/uptime` shows each part, 30-day history, the version and CI results.
 
+**Admin panel at `/admin` on the site** (same Django superuser account): growth per day, week and
+month, a trace of who joined, left or was deleted, visitors, searches, users, trips, reviews,
+feedback, notices, storage, answer times, jobs and an admin log.
+
 **Super admin:** Django admin for everything, analytics dashboard,
 **background-jobs dashboard at `/admin/tasks/`** (live queue, in-flight jobs,
 notification ledger, pause/resume/cancel controls), QR join codes,

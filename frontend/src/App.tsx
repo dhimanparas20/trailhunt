@@ -12,6 +12,7 @@ import { Spinner } from "./components/ui";
 import { NeedsConnection, OfflineSync } from "./components/Offline";
 import { PageBoundary } from "./components/PageBoundary";
 import { lazyNamed } from "./lib/lazy";
+import { VisitCounter } from "./lib/visits";
 
 // Each page is its own chunk.
 const Landing = lazyNamed(() => import("./pages/Landing"), "Landing");
@@ -42,6 +43,7 @@ const ExpensesPage = lazyNamed(() => import("./pages/workspace/ExpensesPage"), "
 const OrganizeList = lazyNamed(() => import("./pages/organize/OrganizeList"), "OrganizeList");
 const TrekForm = lazyNamed(() => import("./pages/organize/TrekForm"), "TrekForm");
 const ManageTrek = lazyNamed(() => import("./pages/organize/ManageTrek"), "ManageTrek");
+const AdminApp = lazyNamed(() => import("./admin/AdminApp"), "AdminApp");
 
 /** The pages that work from the saved copy. */
 const OFFLINE_PAGES = /^\/trek\/[^/]+(\/(checklist|itinerary))?\/?$/;
@@ -81,6 +83,7 @@ export function App() {
     <PageBoundary resetKey="app">
       <OfflineSync />
       <ScrollToTop />
+      <VisitCounter />
       <Routes>
         <Route path="/" element={<Shell bleed><Landing /></Shell>} />
         <Route path="/treks" element={<Shell><Browse /></Shell>} />
@@ -116,6 +119,7 @@ export function App() {
           <Route path="expenses" element={<ExpensesPage />} />
         </Route>
 
+        <Route path="/admin/*" element={<AdminApp />} />
         <Route path="*" element={<Shell><NotFound /></Shell>} />
       </Routes>
     </PageBoundary>

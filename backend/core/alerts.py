@@ -95,9 +95,14 @@ def _dispatch(report: dict) -> None:
 def report(exc: BaseException | None, *, where: str) -> bool:
     """Queue an alert mail; True when one was queued. Never raises."""
     try:
-        if exc is None or not (settings.EMAIL_ENABLED and settings.ADMIN_ALERT_EMAIL):
+        if exc is None:
             return False
         signature, data = build_report(exc, where=where)
+        from panel.health import remember_error
+
+        remember_error(data)
+        if not (settings.EMAIL_ENABLED and settings.ADMIN_ALERT_EMAIL):
+            return False
         if not _claim(signature):
             return False
         _dispatch(data)

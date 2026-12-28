@@ -38,8 +38,8 @@ createRoot(document.getElementById("root")!).render(
         <ToastProvider>
           <BrowserRouter>
             <App />
+            <FeedbackButton />
           </BrowserRouter>
-          <FeedbackButton />
         </ToastProvider>
       </AuthProvider>
     </QueryClientProvider>

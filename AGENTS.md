@@ -12,7 +12,7 @@ A general trekking portal. Three terms, used everywhere (UI copy, models, API va
 
 | Term | Meaning |
 |---|---|
-| **super admin** | platform owner (Django superuser, analytics at /admin/analytics/) |
+| **super admin** | platform owner (Django superuser; admin panel at `/admin` on the site) |
 | **host** | the user who created/hosts a trek (`TrekMember.Role.HOST`, `"HOST"`) |
 | **participant** | joined user (`TrekMember.Role.PARTICIPANT`, `"PARTICIPANT"`) |
 
@@ -35,6 +35,7 @@ trailhunt/
 │   ├── checklists/       # shared items (carry assignment) + personal items + ticks
 │   ├── qa/               # questions + threaded replies
 │   ├── expenses/         # Splitwise-lite: equal/weights/exact, balances, simplify, CSV
+│   ├── panel/            # admin panel API, visit and search counts, trace of people and trips
 │   ├── connections/      # people profiles, connection requests, blocks, private chat between connections
 │   └── notifications/    # push subs + preferences + durable Notification ledger (Huey delivers)
 └── frontend/             # React SPA; .env + .env.sample
@@ -217,6 +218,23 @@ in DEBUG (loud warning); production refuses to start without them.
   and trip.
 - Tests: `settings_test` has `EMAIL_ENABLED=False`; mail tests turn it on with
   the locmem backend and `huey.immediate` (`core/test_email_features.py`).
+
+## Admin panel (`backend/panel/`, `frontend/src/admin/`)
+
+- `trailhunt.in/admin`, for superusers only, with their Django email and password. Its session
+  (`Authorization: Panel <token>`, `AdminSession`) is separate from the site's JWT. Django's own
+  `/admin/` on the API host still exists.
+- Trace (`panel/trace.py`): `TraceEvent` keeps kind, account number, trip number and trip title of
+  sign-ups, sign-ins, trips, joins, leaves, removals and deletions. It outlives a deleted account,
+  so it must never hold a name or an email. Signals write most of it; a delete or removal done for
+  someone else runs inside `trace.acting(...)`.
+- Visits (`panel/events.py`): signed-out visitors get a hash that changes daily; signed-in visits
+  belong to the account and are deleted with it. The browser sends them from `lib/visits.ts`.
+- Every change goes through `panel/audit.py`. A new action needs its audit line, and one that
+  cannot be undone needs a typed word on the server too.
+- The panel never shows private messages, medical data, phone numbers or birth dates.
+- `PANEL_COUNTERS` turns the request counters off (tests do). `health.keep_sample` records answer
+  times every five minutes, `measure_storage_task` counts the files at 04:10.
 
 ## Uploads, previews, backups
 

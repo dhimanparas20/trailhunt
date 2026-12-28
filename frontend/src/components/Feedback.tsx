@@ -5,6 +5,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import { useLocation } from "react-router-dom";
 import { Bug, ChatCircleDots, PaperPlaneTilt, X } from "@phosphor-icons/react";
 
 import { api, ApiError } from "../api/client";
@@ -27,6 +28,7 @@ async function postFeedback(payload: {
 
 export function FeedbackButton() {
   const { user } = useAuth();
+  const { pathname } = useLocation();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", subject: "", content: "" });
@@ -57,6 +59,7 @@ export function FeedbackButton() {
     event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => setForm((current) => ({ ...current, [key]: event.target.value }));
 
+  if (pathname.startsWith("/admin")) return null;
   return (
     <>
       {/* Floating button — raised above the workspace's mobile bottom nav */}

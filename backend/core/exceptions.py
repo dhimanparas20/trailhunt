@@ -42,6 +42,9 @@ def _message_from_detail(detail) -> str:
 
 def api_exception_handler(exc, context):
     """Wrap DRF errors in the {message, errors} envelope."""
+    from core.throttling import client_ip
+    from panel.site import note_refused
+
     response_obj = drf_exception_handler(exc, context)
     if response_obj is None:
         # Unhandled: log with context, let Django's 500 machinery answer.
@@ -56,6 +59,7 @@ def api_exception_handler(exc, context):
         message = "You do not have permission to do that."
     elif isinstance(exc, exceptions.Throttled):
         message = "Too many requests — slow down and retry shortly."
+        note_refused(client_ip(context["request"]), "limit")
     else:
         message = _message_from_detail(response_obj.data)
 

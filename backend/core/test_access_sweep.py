@@ -36,6 +36,9 @@ PUBLIC_ROUTES = {
     "GET notifications/public-key/",  # VAPID public key for the browser
     "GET uptime/",  # status page
     "POST feedback/",  # contact form
+    "GET site/",  # notices and paused features
+    "POST site/visit/",  # visit counter, always 204
+    "POST admin/login/",  # admin panel sign-in
 }
 
 # Need a login, then act only on the caller's own data.

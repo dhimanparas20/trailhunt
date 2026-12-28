@@ -15,13 +15,14 @@ import { MONEY_SAFETY_NOTICE } from "../lib/format";
 import { applyTheme } from "../lib/theme";
 import { Avatar, Button, ConfirmDialog } from "./ui";
 import { OfflineBanner } from "./Offline";
+import { SiteNotice } from "./SiteNotice";
 import { VerifyEmailBanner } from "./VerifyEmailBanner";
 import { PageBoundary } from "./PageBoundary";
 import { usePendingCount } from "../lib/offline";
 
 /** Quick theme toggle shown to every visitor (no login required).
     Writes an explicit choice, which always beats the defaults. */
-function ThemeToggle() {
+export function ThemeToggle() {
   const [dark, setDark] = useState(document.documentElement.dataset.theme !== "light");
 
   useEffect(() => {
@@ -274,6 +275,7 @@ export function Shell({
       <TopNav dock={dock} />
       {bleed ? null : <OfflineBanner />}
       {bleed ? null : <VerifyEmailBanner />}
+      <SiteNotice />
       <main className={`w-full flex-1 ${bleed ? "-mt-[4.5rem]" : "mx-auto max-w-6xl px-4 pt-7 pb-16"} ${className}`}>
         {page}
       </main>

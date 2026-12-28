@@ -101,12 +101,14 @@ INSTALLED_APPS = [
     "interactions",
     "connections",
     "notifications",
+    "panel",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
+    "panel.middleware.PanelMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -213,6 +215,7 @@ REST_FRAMEWORK = {
         "upload": "20/min",
         "code_send": "10/hour",
         "code_check": "30/hour",
+        "visit": "120/min",
     },
     "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -310,12 +313,14 @@ DRF_API_LOGGER_EXCLUDE_KEYS = [
     "note",
     "host_reply",
     "personal",
+    # Internet addresses blocked in the admin panel.
+    "address",
     "full_name",
     "age",
 ]
 DRF_API_LOGGER_SKIP_NAMESPACE = ["admin"]
 # The join route has the code in its path; the others are only noise.
-DRF_API_LOGGER_SKIP_URL_NAME = ["join-via-code", "ping", "uptime"]
+DRF_API_LOGGER_SKIP_URL_NAME = ["join-via-code", "ping", "uptime", "site-visit"]
 # Changes only. Reads were most of the rows; failed ones are in the access log.
 DRF_API_LOGGER_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
 DRF_API_LOGGER_MAX_REQUEST_BODY_SIZE = 32768
@@ -381,6 +386,9 @@ TRIP_REMINDER_DAYS = max(env_int("TRIP_REMINDER_DAYS", 3), 1)
 # results from GitHub. Empty = that part of the page is left out.
 GITHUB_TOKEN = env_str("GITHUB_TOKEN")
 GITHUB_REPO = env_str("GITHUB_REPO", "dhimanparas20/trailhunt")
+
+# Visits, request timings and errors for the admin panel (panel app). Off in tests.
+PANEL_COUNTERS = True
 
 # Lock out password guessing (core.login_guard).
 LOGIN_GUARD = True
