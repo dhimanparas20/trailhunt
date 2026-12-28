@@ -192,6 +192,9 @@ in DEBUG (loud warning); production refuses to start without them.
 24. **A job needs its own database connection**: `tasks/executing.py` drops stale ones
     before and after each job. Tests that run real jobs patch `close_old_connections`.
 
+25. **WSL stops when no command is attached to it**, and the local site with it (connection refused,
+    `uptime` near 0). Keep `wsl -e sleep 600` running during browser or e2e runs.
+
 ## Email, codes, alerts, reminders
 
 - Email is optional: without `EMAIL_HOST_USER`/`EMAIL_HOST_PASSWORD` (Gmail SMTP

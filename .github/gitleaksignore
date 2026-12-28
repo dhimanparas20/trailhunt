@@ -1,2 +1,4 @@
 # Known finding: a stray copy of a local settings file, removed long ago.
 ae2b593571a008af7674f78e390b1b79d2ef5817:backend/sedZUYbCB:generic-api-key:27
+# Made-up password of the test accounts in the admin panel tests.
+9c032aeecadffabeb6f9266c27b8bb2bcf3a1222:backend/panel/tests.py:generic-api-key:26
