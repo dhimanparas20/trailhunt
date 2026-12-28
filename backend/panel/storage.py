@@ -39,16 +39,21 @@ def _disk_files():
     for folder, _, names in os.walk(root):
         for name in names:
             path = Path(folder) / name
-            yield f"media/{path.relative_to(root).as_posix()}", path.stat().st_size
+            yield path.relative_to(root).as_posix(), path.stat().st_size
 
 
-def _used_names() -> set[str]:
-    used = set()
+def _uploads() -> tuple[set[str], set[str]]:
+    """The uploads in use, and the top folders uploads are written to.
+
+    In the bucket the app's own static files sit beside those folders.
+    """
+    used, roots = set(), set()
     for model in apps.get_models():
         for field in model._meta.concrete_fields:
             if isinstance(field, FileField):
                 used.update(name for name in model._base_manager.values_list(field.name, flat=True) if name)
-    return used
+                roots.add(field.generate_filename(model(), "file.bin").split("/")[0])
+    return used, roots | {name.split("/")[0] for name in used if "/" in name}
 
 
 def measure() -> StorageDay:
@@ -56,21 +61,21 @@ def measure() -> StorageDay:
     kinds: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     unused = [0, 0]
     largest: list[tuple[int, str]] = []
-    used = _used_names()
+    used, roots = _uploads()
     files = total = 0
     for path, size in _bucket_files() if settings.DJANGO_USE_S3 else _disk_files():
         files += 1
         total += size
         if files > MOST_FILES:
             break
-        parts = path.split("/")
-        folder = "App files (static)" if parts[0] == "static" else "/".join(parts[1:-1]) or "Other"
+        uploaded = path.split("/")[0] in roots
+        folder = path.rpartition("/")[0] if uploaded else "App files (styles, scripts)"
         for bucket, key in ((folders, folder), (kinds, (path.rpartition(".")[2] or "none").lower()[:10])):
             bucket[key][0] += 1
             bucket[key][1] += size
-        if parts[0] == "media":
-            largest = sorted([*largest, (size, path.removeprefix("media/"))], reverse=True)[:10]
-            if path.removeprefix("media/") not in used:
+        if uploaded:
+            largest = sorted([*largest, (size, path)], reverse=True)[:10]
+            if path not in used:
                 unused[0] += 1
                 unused[1] += size
 

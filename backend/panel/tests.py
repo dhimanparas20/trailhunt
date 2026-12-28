@@ -547,6 +547,7 @@ class StorageTests(PanelTestBase):
                 path = Path(folder) / name
                 path.parent.mkdir(exist_ok=True)
                 path.write_bytes(b"x" * size)
+            # "covers" is an old folder: known because a trip still uses it.
             Trek.objects.filter(pk=self.trip().pk).update(cover_image="covers/a.jpg")
             self.as_admin()
             self.act("storage/", "measure")
@@ -555,6 +556,27 @@ class StorageTests(PanelTestBase):
         self.assertEqual(answer["detail"]["folders"][0], {"name": "covers", "files": 2, "bytes": 40})
         self.assertEqual(answer["detail"]["unused"], {"files": 2, "bytes": 35})
         self.assertEqual(StorageDay.objects.count(), 1)
+
+    def test_app_files_beside_the_uploads_in_a_bucket_are_one_row(self):
+        listing = [
+            ("treks/covers/a.jpg", 10),
+            ("treks/covers/left.jpg", 7),
+            ("avatars/b.webp", 5),
+            ("vendor/adminlte/css/x.css", 100),
+            ("admin/js/y.js", 50),
+        ]
+        Trek.objects.filter(pk=self.trip().pk).update(cover_image="treks/covers/a.jpg")
+        User.objects.get(pk=self.person.pk).profile.__class__.objects.filter(user=self.person).update(
+            avatar="avatars/b.webp"
+        )
+        with override_settings(DJANGO_USE_S3=True), mock.patch.object(storage, "_bucket_files", return_value=listing):
+            detail = storage.measure().detail
+        self.assertEqual(
+            [(row["name"], row["bytes"]) for row in detail["folders"]],
+            [("App files (styles, scripts)", 150), ("treks/covers", 17), ("avatars", 5)],
+        )
+        self.assertEqual(detail["unused"], {"files": 1, "bytes": 7})
+        self.assertEqual(len(detail["largest"]), 3)
 
     def test_an_unreachable_bucket_is_an_answer_not_a_crash(self):
         self.as_admin()
