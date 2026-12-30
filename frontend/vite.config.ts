@@ -5,6 +5,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 
+import { FAQ } from "./src/lib/faq";
+
 /** Public files the installed app needs without signal. */
 const SHELL_FILES = ["manifest.webmanifest", "favicon.svg", "contours.svg", "icons/icon-192.png"];
 
@@ -52,12 +54,21 @@ function precacheList(): Plugin {
   };
 }
 
+/** Puts the common questions into index.html, for readers that do not run JavaScript. */
+function plainFaq(): Plugin {
+  return {
+    name: "plain-faq",
+    transformIndexHtml: (html) =>
+      html.replace("<!--faq-->", FAQ.map(({ question, answer }) => `<h2>${question}</h2><p>${answer}</p>`).join("\n      ")),
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   return {
     base: env.VITE_PUBLIC_BASE_URL || "/",
-    plugins: [react(), tailwindcss(), precacheList()],
+    plugins: [react(), tailwindcss(), plainFaq(), precacheList()],
     define: { __BUILT_AT__: JSON.stringify(new Date().toISOString()) },
     server: {
       host: "0.0.0.0",

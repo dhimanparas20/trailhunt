@@ -81,4 +81,4 @@ class LoggedTokenObtainPairView(TokenObtainPairView):
 def robots(request):
     """The API host has nothing to index. The app's own pages load data from
     /api/v1/ while a crawler renders them, so that stays allowed."""
-    return HttpResponse("User-agent: *\nDisallow: /admin/\nDisallow: /api/docs/\n", content_type="text/plain")
+    return HttpResponse("User-agent: *\nDisallow: /admin/\nDisallow: /api/docs/\nDisallow: /share/\n", content_type="text/plain")

@@ -6,7 +6,7 @@ care: the Dockerfile writes it whenever the backend code changes.
 
 from pathlib import Path
 
-__version__ = "1.5.1"
+__version__ = "1.5.2"
 
 _BUILD_STAMP = Path("/etc/trailhunt-built-at")
 

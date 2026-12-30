@@ -65,14 +65,9 @@ export function Uptime() {
       title: "Site status",
       description: "Whether TrailHunt is working, with recent problems and releases.",
       path: "/uptime",
+      // A status page has no place in search results.
+      noindex: true,
     });
-    // A status page has no place in search results.
-    const robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
-    const before = robots?.content;
-    if (robots) robots.content = "noindex";
-    return () => {
-      if (robots && before) robots.content = before;
-    };
   }, []);
 
   const { data, isPending, isError } = useQuery({

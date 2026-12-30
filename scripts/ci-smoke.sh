@@ -89,13 +89,18 @@ page /sitemap.xml | grep -q '<urlset' || fail "/sitemap.xml does not reach the b
 # unknown trip); a browser gets the app.
 docker exec th-smoke-fe wget -S -q -O /dev/null -U WhatsApp/2.0 http://127.0.0.1/treks/none-1 2>&1 |
     grep -q ' 404 ' || fail "preview bots do not reach the backend"
+docker exec th-smoke-fe wget -q -O - -U "Mozilla/5.0 (compatible; bingbot/2.0)" http://127.0.0.1/treks |
+    grep -q '<h1>Treks and trips' || fail "crawlers do not get the plain trip list"
+page /treks | grep -q '<div id="root">' || fail "the trip list does not load the app"
+page / | grep -q '<h2>What is TrailHunt?</h2>' || fail "index.html lost its plain questions"
+page / | grep -q 'rel="canonical"' && fail "index.html must not name one address for every page"
 page /treks/none-1 | grep -q '<div id="root">' || fail "trip links do not load the app"
 
 page /sw.js | grep -q '"/index.html"' || fail "the service worker has no list of files to cache"
 page /manifest.webmanifest | grep -q '"start_url"' || fail "the app manifest is missing"
 # nginx drops inherited headers in a location that adds its own: check each kind.
 asset=$(page / | grep -o '/assets/[^"]*\.js' | head -n1)
-for path in / /uptime /treks/none-1 /sw.js /manifest.webmanifest /sitemap.xml "$asset"; do
+for path in / /uptime /treks /treks/none-1 /sw.js /manifest.webmanifest /sitemap.xml "$asset"; do
     headers=$(docker exec th-smoke-fe wget -S -q -O /dev/null "http://127.0.0.1$path" 2>&1 || true)
     for name in Content-Security-Policy X-Content-Type-Options X-Frame-Options Referrer-Policy Permissions-Policy; do
         [ "$(echo "$headers" | grep -ci "^ *$name:")" = 1 ] || fail "$path must send $name once"

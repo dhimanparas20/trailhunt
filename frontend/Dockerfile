@@ -76,10 +76,12 @@ FROM nginx:1.31-alpine
 # SPA fallback (client-side routing) + long-cache hashed assets.
 RUN rm /etc/nginx/conf.d/default.conf
 COPY <<'EOF' /etc/nginx/conf.d/trailhunt.conf
-# Chat apps and social sites that build link previews without running the app.
+# Visitors that do not run the app: link previews, Bing and AI assistants.
+# Google runs it, so it gets the app like everyone else.
 map $http_user_agent $th_preview_bot {
     default 0;
     "~*(whatsapp|facebookexternalhit|twitterbot|telegrambot|linkedinbot|slackbot|discordbot)" 1;
+    "~*(bingbot|bingpreview|duckduckbot|duckassistbot|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-user|claude-searchbot|perplexitybot|perplexity-user|mistralai-user)" 1;
 }
 server {
     listen 80;
@@ -106,13 +108,31 @@ server {
         proxy_pass $api;
     }
 
-    # A shared trip link: preview bots get the trip's title, text and photo
-    # from the API, everyone else gets the app.
+    # A trip link or the trip list: those visitors get plain HTML from the API,
+    # everyone else gets the app.
+    location ~ "^/treks/?$" {
+        error_page 418 = @list;
+        if ($th_preview_bot) { return 418; }
+        try_files /index.html =404;
+        add_header Cache-Control "no-cache";
+        add_header Vary "User-Agent";
+        include /etc/nginx/th-security.conf;
+    }
+
+    location @list {
+        resolver 127.0.0.11 valid=30s ipv6=off;
+        set $api __API_URL__;
+        rewrite ^ /share/trips/ break;
+        proxy_ssl_server_name on;
+        proxy_pass $api;
+    }
+
     location ~ "^/treks/(?<trip>[-a-zA-Z0-9_]+)/?$" {
         error_page 418 = @preview;
         if ($th_preview_bot) { return 418; }
         try_files $uri /index.html;
         add_header Cache-Control "no-cache";
+        add_header Vary "User-Agent";
         include /etc/nginx/th-security.conf;
     }
 

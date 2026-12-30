@@ -252,8 +252,8 @@ in DEBUG (loud warning); production refuses to start without them.
 - Every uploaded image passes `core/images.py` (upright, size-capped, metadata such as
   GPS removed, random name); a file it cannot re-encode is refused, never stored as sent.
   An hourly job does the same for images from before this rule. Cards use `cover_thumbnail_url`.
-- Chat-app crawlers on `/treks/<slug>` are sent by the frontend nginx to
-  `/share/trips/<slug>/` (`treks/share.py`); the React app never sees them.
+- Chat-app crawlers, Bing and AI assistants on `/treks` and `/treks/<slug>` are sent by
+  the frontend nginx to `/share/trips/` (`treks/share.py`); the React app never sees them.
 - `core/backups.py` uploads the nightly dump. It deletes only files matching its own
   name pattern. It may share the media bucket, but only outside the public folder. A
   second task at 08:00 mails the admins when the newest dump is older than 26 h.

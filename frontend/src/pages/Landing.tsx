@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BellSimpleRinging,
   CalendarDots,
+  CaretDown,
   Chats,
   Compass,
   CurrencyInr,
@@ -26,6 +27,7 @@ import { PopularTrips } from "../components/PopularTrips";
 import { NotificationPrompt } from "../components/NotificationPrompt";
 import { TrekCard, TrekCover } from "../components/TrekCard";
 import { Avatar, Button, EmptyState, SectionHead, Skeleton } from "../components/ui";
+import { FAQ } from "../lib/faq";
 import { formatDateRange, formatMoney } from "../lib/format";
 import { setDocumentMeta } from "../lib/seo";
 
@@ -191,6 +193,16 @@ export function Landing() {
     title: "TrailHunt: plan treks & trips, pack smart, split expenses",
     description: "Hunt your next adventure: hosts publish the plan, packing lists and join links; participants pack together, vote in polls, chat with hosts and split expenses fairly.",
     path: "/",
+    jsonLd: [
+      {
+        "@type": "FAQPage",
+        mainEntity: FAQ.map(({ question, answer }) => ({
+          "@type": "Question",
+          name: question,
+          acceptedAnswer: { "@type": "Answer", text: answer },
+        })),
+      },
+    ],
   });
   const { data, isLoading } = useQuery({
     queryKey: ["public-treks", "featured"],
@@ -274,6 +286,21 @@ export function Landing() {
               ))}
             </ul>
           </DemoCard>
+        </div>
+      </section>
+
+      <section className={WRAP}>
+        <SectionHead title="Good to know" />
+        <div className="surface rounded-[1.75rem] px-5 py-2 sm:px-8">
+          {FAQ.map(({ question, answer }) => (
+            <details key={question} className="group border-t border-line first:border-0">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-3 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                <h3>{question}</h3>
+                <CaretDown size={18} weight="bold" aria-hidden="true" className="shrink-0 text-accent transition-transform group-open:rotate-180" />
+              </summary>
+              <p className="max-w-3xl pb-5 text-[15px] leading-relaxed text-ink-2">{answer}</p>
+            </details>
+          ))}
         </div>
       </section>
 

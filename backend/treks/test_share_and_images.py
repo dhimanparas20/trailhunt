@@ -1,4 +1,5 @@
 import io
+import json
 import tempfile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -58,8 +59,39 @@ class CoverAndShareTests(APITestBase):
         html = self.client.get(f"/share/trips/{self.trek.slug}/").content.decode()
         self.assertIn("Rafting &lt;b&gt;", html)
         self.assertNotIn("<b>", html)
+        self.assertNotIn("</script><", self._data(html))
         self.assertIn("treks/thumbs/", html)
         self.assertIn(f"https://trailhunt.example/treks/{self.trek.slug}", html)
+
+    def _data(self, html):
+        return html.split('ld+json">')[1].split("</script>")[0]
+
+    def test_page_for_crawlers_follows_the_hosts_choices(self):
+        self.trek.days.create(day_number=1, title="Reach the </script> camp", description="Walk & rest")
+        url = f"/share/trips/{self.trek.slug}/"
+        html = self.client.get(url).content.decode()
+        self.assertIn("Walk &amp; rest", html)
+        graph = json.loads(self._data(html))["@graph"]
+        self.assertEqual([node["@type"] for node in graph], ["TouristTrip", "BreadcrumbList"])
+        self.assertEqual(graph[0]["itinerary"]["itemListElement"][0]["name"], "Reach the </script> camp")
+        self.assertNotIn(self.host.display_name, html)
+        self.assertNotIn(self.trek.join_code, html)
+        Trek.objects.filter(pk=self.trek.pk).update(show_itinerary=False)
+        self.assertNotIn("Walk", self.client.get(url).content.decode())
+        self.assertEqual(self.client.head(url).status_code, 200)
+
+    def test_list_for_crawlers_has_open_public_trips_only(self):
+        for title, change in (
+            ("Unlisted", {"is_listed": False}),
+            ("Drafted", {"status": "DRAFT"}),
+            ("Finished", {"status": "COMPLETED"}),
+            ("Over", {"start_date": "2020-01-01", "end_date": "2020-01-02"}),
+        ):
+            create_trek(self.host, {"title": title, "is_listed": True, **change})
+        html = self.client.get("/share/trips/").content.decode()
+        self.assertIn(f"https://trailhunt.example/treks/{self.trek.slug}", html)
+        for title in ("Unlisted", "Drafted", "Finished", "Over"):
+            self.assertNotIn(title, html)
 
     def test_hidden_trips_have_no_preview(self):
         for change in ({"is_listed": False}, {"status": "DRAFT"}, {"status": "CANCELLED"}):

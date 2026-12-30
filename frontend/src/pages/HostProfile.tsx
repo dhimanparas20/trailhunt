@@ -16,7 +16,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { ApiError } from "../api/client";
 import { formatDate } from "../lib/format";
-import { setDocumentMeta } from "../lib/seo";
+import { breadcrumbs, setDocumentMeta } from "../lib/seo";
 import { ConnectButton, GenderTag, PersonAvatar } from "../components/people";
 import { SocialLinks } from "../components/SocialLinks";
 import { TrekCard } from "../components/TrekCard";
@@ -177,7 +177,9 @@ export function HostProfile() {
     );
   }
   if (!data) {
-    return error instanceof ApiError && error.status === 404 ? (
+    const missing = error instanceof ApiError && error.status === 404;
+    if (missing) setDocumentMeta({ title: "Host not found", description: "No such host.", path: `/host/${userId}`, noindex: true });
+    return missing ? (
       <EmptyState title="Host not found" note="This profile doesn't exist, or they no longer host trips." />
     ) : (
       <LoadError title="Couldn't load this profile" busy={isFetching} onRetry={() => void refetch()} />
@@ -186,9 +188,10 @@ export function HostProfile() {
 
   // AEO/SEO: host profiles get their own indexable summary.
   setDocumentMeta({
-    title: `${data.display_name} — trip host profile`,
-    description: `${data.display_name} hosts treks and trips on TrailHunt${data.bio ? ` — ${data.bio.slice(0, 160)}` : ""}. ${data.stats.treks_hosted} trips hosted, ${data.stats.avg_rating ?? "—"} average rating.`,
+    title: `${data.display_name}, trip host`,
+    description: `${data.display_name} hosts treks and trips on TrailHunt. Trips hosted: ${data.stats.treks_hosted}.${data.stats.avg_rating ? ` Average rating: ${Number(data.stats.avg_rating).toFixed(1)} of 5.` : ""} ${(data.bio ?? "").slice(0, 160)}`.trim(),
     path: `/host/${userId}`,
+    jsonLd: [breadcrumbs(["Home", "/"], ["Trips", "/treks"], [data.display_name, `/host/${userId}`])],
   });
 
   return (

@@ -75,12 +75,17 @@ Personalization: lib/theme.ts — theme (system/light/dark) + hue picks
   properties; ColorRing (components/ColorRing.tsx) is the ring picker used
   twice in Profile → Appearance. applyTheme() re-paints hue picks.
 
-SEO/AEO/GEO: static head + JSON-LD (WebSite, Organization, FAQPage) in
-  index.html; robots.txt / llms.txt in public/; sitemap.xml is rendered by the
+SEO/AEO/GEO: robots.txt / llms.txt in public/; sitemap.xml is rendered by the
   API (nginx in the Dockerfile proxies it through the public `VITE_API_BASE_URL`,
-  never a container name: those differ per server, so it is absent on the vite dev server); per-route title +
-  description + canonical via lib/seo.ts setDocumentMeta() (Landing, Browse,
-  TrekPreview with OG image = trip cover, HostProfile, Login, Register).
+  never a container name: those differ per server, so it is absent on the vite dev server).
+  Every public page calls `setDocumentMeta()` (lib/seo.ts): title, description,
+  canonical, robots and JSON-LD (`jsonLd`); pages with nothing to find pass `noindex`.
+  index.html answers every address, so it must never hold a canonical or og:url.
+  Common questions live only in lib/faq.ts (home page, its FAQ data, and the
+  `<noscript>` copy that vite.config.ts writes).
+  Bing, AI assistants and link previews do not run the app: nginx sends them to
+  backend/treks/share.py for /treks and /treks/<slug>. A public fact added to
+  those pages belongs there too, and only what a signed-out visitor sees.
   og-image.png is generated deterministically: node scripts/make-og.mjs.
 
 People: every name in a crew, chat or join request opens /people/:userId

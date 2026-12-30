@@ -8,11 +8,10 @@ from xml.sax.saxutils import escape
 
 from django.conf import settings
 from django.http import HttpResponse
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_safe
 
-from .models import Trek
+from .share import public_treks
 
-STATIC_PAGES = ("/", "/treks", "/login", "/register")
 # The protocol allows 50,000 URLs per file; trips and hosts share that budget.
 MAX_TREKS = 20_000
 
@@ -22,15 +21,15 @@ def _url(path, lastmod=None):
     return f"<url><loc>{escape(settings.FRONTEND_URL + path)}</loc>{tag}</url>"
 
 
-@require_GET
+@require_safe
 def sitemap(request):
     treks = list(
-        Trek.objects.filter(is_listed=True)
-        .exclude(status__in=[Trek.Status.DRAFT, Trek.Status.CANCELLED])
+        public_treks()
         .order_by("-updated_at")
         .values_list("slug", "updated_at", "created_by_id")[:MAX_TREKS]
     )
-    urls = [_url(path) for path in STATIC_PAGES]
+    newest = treks[0][1] if treks else None
+    urls = [_url("/", newest), _url("/treks", newest)]
     urls += [_url(f"/treks/{slug}", updated) for slug, updated, _ in treks]
     urls += [_url(f"/host/{host_id}") for host_id in sorted({host for _, _, host in treks if host})]
     body = (

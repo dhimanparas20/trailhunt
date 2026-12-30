@@ -4,8 +4,10 @@ import { Link } from "react-router-dom";
 import { Compass } from "@phosphor-icons/react";
 
 import { Button, GlassCard } from "../components/ui";
+import { setDocumentMeta } from "../lib/seo";
 
 export function NotFound() {
+  setDocumentMeta({ title: "Page not found", description: "That page does not exist.", path: window.location.pathname, noindex: true });
   return (
     <div className="flex min-h-[70vh] items-center justify-center">
       <GlassCard className="rise w-full max-w-md p-8 text-center">

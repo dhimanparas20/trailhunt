@@ -891,6 +891,8 @@ class SitemapTests(APITestBase):
         self.assertEqual(response["Content-Type"], "application/xml; charset=utf-8")
         locs = [node.text for node in ElementTree.fromstring(response.content).iter() if node.tag.endswith("loc")]
         base = settings.FRONTEND_URL
+        self.assertEqual(locs[:2], [f"{base}/", f"{base}/treks"])
+        self.assertNotIn(f"{base}/login", locs)
         self.assertIn(f"{base}/treks/{public.slug}", locs)
         self.assertIn(f"{base}/host/{self.host.pk}", locs)
         self.assertNotIn(f"{base}/host/{self.other.pk}", locs)

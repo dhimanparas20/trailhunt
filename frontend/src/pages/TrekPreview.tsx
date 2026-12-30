@@ -13,7 +13,7 @@ import { JoinDetailsFields, PersonalConsent, SafetyConsent, useJoinDetails } fro
 import { useToast } from "../components/Toast";
 import { enablePush, getPushState, type PushState } from "../lib/notifications";
 import { formatDateRange, formatDateTime, formatMoney, GENDER_LABELS, GENDER_POLICY_LABELS, MONEY_SAFETY_NOTICE } from "../lib/format";
-import { setDocumentMeta } from "../lib/seo";
+import { breadcrumbs, setDocumentMeta, tripSummary } from "../lib/seo";
 import { ApiError } from "../api/client";
 import { Markdown } from "../components/Markdown";
 import { lazyNamed } from "../lib/lazy";
@@ -142,6 +142,7 @@ export function TrekPreview() {
   }
   if (!trek) {
     if (error instanceof ApiError && error.status === 404) {
+      setDocumentMeta({ title: "Trip not found", description: "This trip is not public.", path: `/treks/${slug}`, noindex: true });
       return (
         <div className="flex flex-col items-center gap-5">
           <div className="w-full">
@@ -158,16 +159,34 @@ export function TrekPreview() {
   const myGender = user?.profile.gender;
   const genderBlocked = trek.gender_policy !== "ANY" && Boolean(myGender) && myGender !== trek.gender_policy;
 
-  // AEO/SEO: every public trip page gets its own title/description/OG image.
+  const kindName = trek.kind === "TREK" ? "trek" : "trip";
+  const summary = tripSummary(trek);
+  const picture = trek.cover_image_url ? new URL(trek.cover_image_url, "https://trailhunt.in").toString() : undefined;
   setDocumentMeta({
-    title: `${trek.title} — ${trek.kind === "TREK" ? "trek" : "trip"} in ${trek.location || "India"}`,
-    description:
-      (trek.description || `Join ${trek.host_name}'s ${trek.kind === "TREK" ? "trek" : "trip"} on TrailHunt.`).slice(
-        0,
-        300,
-      ),
+    title: `${trek.title}: ${kindName} in ${trek.location || trek.state || "India"}`,
+    description: summary,
     path: `/treks/${slug}`,
-    image: trek.cover_image_url ? new URL(trek.cover_image_url, "https://trailhunt.in").toString() : undefined,
+    image: picture,
+    jsonLd: [
+      {
+        "@type": "TouristTrip",
+        name: trek.title,
+        description: summary,
+        url: `https://trailhunt.in/treks/${slug}`,
+        image: picture,
+        itinerary: trek.itinerary_days.length
+          ? {
+              "@type": "ItemList",
+              itemListElement: trek.itinerary_days.map((day, index) => ({
+                "@type": "ListItem",
+                position: index + 1,
+                name: day.title || `Day ${day.day_number}`,
+              })),
+            }
+          : undefined,
+      },
+      breadcrumbs(["Home", "/"], ["Trips", "/treks"], [trek.title, `/treks/${slug}`]),
+    ],
   });
 
   const hasItinerary = trek.itinerary_days.length > 0;

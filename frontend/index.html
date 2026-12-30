@@ -7,29 +7,25 @@
     <meta name="theme-color" content="#12181b" />
 
     <!-- Primary SEO -->
-    <title>TrailHunt — Plan treks & trips, pack smart, split expenses</title>
+    <title>TrailHunt: plan treks & trips, pack smart, split expenses</title>
     <meta
       name="description"
       content="TrailHunt is the trip cockpit for India's outdoors: hosts plan treks and trips with itineraries, packing lists and join links; participants pack together, vote in polls, chat with hosts and split expenses fairly."
     />
-    <meta
-      name="keywords"
-      content="trek planning, trip planning, India trekking, group trips, packing checklist, expense split, join trek, itinerary planner, Rishikesh rafting, Kedarkantha, Himalayan treks"
-    />
     <meta name="author" content="TrailHunt" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
-    <link rel="canonical" href="https://trailhunt.in/" />
+    <!-- No canonical or og:url here: this file answers every address, so a fixed one
+         would mark each trip as a copy of the home page. lib/seo.ts adds them. -->
     <meta name="referrer" content="strict-origin-when-cross-origin" />
 
     <!-- Open Graph (link previews in WhatsApp, iMessage, Slack…) -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="TrailHunt" />
-    <meta property="og:title" content="TrailHunt — hunt your next trip" />
+    <meta property="og:title" content="TrailHunt: hunt your next trip" />
     <meta
       property="og:description"
-      content="The plan, the packing list, the crew links — everything a trip needs before the trail. Join treks and trips, pack smart, split expenses."
+      content="The plan, the packing list, the crew links: everything a trip needs before the trail. Join treks and trips, pack smart, split expenses."
     />
-    <meta property="og:url" content="https://trailhunt.in/" />
     <meta property="og:image" content="https://trailhunt.in/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -37,10 +33,10 @@
 
     <!-- Twitter / X cards -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="TrailHunt — hunt your next trip" />
+    <meta name="twitter:title" content="TrailHunt: hunt your next trip" />
     <meta
       name="twitter:description"
-      content="The plan, the packing list, the crew links — everything a trip needs before the trail."
+      content="The plan, the packing list, the crew links: everything a trip needs before the trail."
     />
     <meta name="twitter:image" content="https://trailhunt.in/og-image.png" />
 
@@ -50,7 +46,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
 
-    <!-- GEO: describe the product for AI answer engines (llms.txt mirrors this). -->
+    <!-- Who runs the site. Page data (FAQ, trips, hosts) comes from lib/seo.ts. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -60,7 +56,7 @@
             "@id": "https://trailhunt.in/#organization",
             "name": "TrailHunt",
             "url": "https://trailhunt.in/",
-            "logo": "https://trailhunt.in/favicon.svg",
+            "logo": "https://trailhunt.in/icons/icon-512.png",
             "description": "Trip and trek planning platform for India: itineraries, smart packing lists, crew chat, polls and fair expense splits."
           },
           {
@@ -74,44 +70,6 @@
               "target": "https://trailhunt.in/treks?q={search_term_string}",
               "query-input": "required name=search_term_string"
             }
-          },
-          {
-            "@type": "FAQPage",
-            "@id": "https://trailhunt.in/#faq",
-            "mainEntity": [
-              {
-                "@type": "Question",
-                "name": "What is TrailHunt?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "TrailHunt is a planning platform for treks and general trips. A host creates a trip with its itinerary, packing lists, cost estimate and a join link; participants join, pack from the same checklist, ask the host questions, vote in polls and log shared expenses that TrailHunt splits fairly."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "How do I join a trip on TrailHunt?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Open a public trip page and send a join request the host approves, or open a join link shared by the host to be added instantly. Browse publicly listed trips at trailhunt.in/treks."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Does TrailHunt handle money or bookings?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "No. TrailHunt only tracks estimated costs and expense splits between members. It never processes payments, and members should verify a host before exchanging any money."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Can I use TrailHunt for regular trips, not just treks?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Yes. Trips have a kind — trek or general trip — with types like cycling, road trip, recreational, adventure, international and family. Treks additionally track difficulty, altitude and distance."
-                }
-              }
-            ]
           }
         ]
       }
@@ -140,6 +98,15 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>TrailHunt: plan treks and group trips in India</h1>
+      <p>
+        Hosts publish the plan, packing lists and a join link. Participants pack together, vote in polls, chat with the
+        host and split expenses fairly. TrailHunt needs JavaScript to run.
+      </p>
+      <p><a href="/treks">Browse public treks and trips</a></p>
+      <!--faq-->
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

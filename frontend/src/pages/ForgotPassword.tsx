@@ -24,6 +24,7 @@ export function ForgotPassword() {
     title: "Reset password",
     description: "Reset your TrailHunt password with a code sent to your email.",
     path: "/forgot-password",
+    noindex: true,
   });
   const navigate = useNavigate();
   const { state } = useLocation();

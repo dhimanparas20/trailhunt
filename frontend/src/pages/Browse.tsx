@@ -10,7 +10,7 @@ import { TrekCard } from "../components/TrekCard";
 import { TRIP_TYPES, INDIAN_STATES } from "../lib/format";
 import { Button, Dialog, EmptyState, Input, LoadError, Pagination, Select, Skeleton } from "../components/ui";
 
-import { setDocumentMeta } from "../lib/seo";
+import { breadcrumbs, setDocumentMeta } from "../lib/seo";
 import { countSearch } from "../lib/visits";
 
 const DEFAULT_SORT = "start_date";
@@ -35,6 +35,7 @@ export function Browse() {
     title: "Browse treks & trips across India",
     description: "Publicly listed treks and trips: filter by kind (trek or trip), difficulty, state and budget, then request to join.",
     path: "/treks",
+    jsonLd: [breadcrumbs(["Home", "/"], ["Trips", "/treks"])],
   });
   const [params, setParams] = useSearchParams();
 

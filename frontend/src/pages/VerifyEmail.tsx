@@ -15,7 +15,7 @@ import { Button, GlassCard } from "../components/ui";
 import { setDocumentMeta } from "../lib/seo";
 
 export function VerifyEmail() {
-  setDocumentMeta({ title: "Verify email", description: "Verify your TrailHunt email address.", path: "/verify-email" });
+  setDocumentMeta({ title: "Verify email", description: "Verify your TrailHunt email address.", path: "/verify-email", noindex: true });
   const { user, refreshUser } = useAuth();
   const toast = useToast();
   const [code, setCode] = useState("");
