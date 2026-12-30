@@ -18,7 +18,7 @@ export function VerifyEmailBanner() {
       <div role="status" className="flex items-center gap-2 rounded-2xl border border-info/30 bg-info/10 py-1 pr-1 pl-4 text-[13px] text-ink">
         <EnvelopeSimple size={17} className="shrink-0 text-info" />
         <p className="min-w-0 flex-1 py-1.5">
-          Your email is not verified.{" "}
+          Your email is not verified. Our code may be in your spam folder.{" "}
           <Link to="/verify-email" className="font-semibold text-accent underline">
             Verify now
           </Link>

@@ -12,6 +12,7 @@ import { BellRinging, BellSlash, BellSimpleRinging } from "@phosphor-icons/react
 import * as notificationApi from "../api/notifications";
 import { disablePush, enablePush, getPushState, showTestNotification, type PushState } from "../lib/notifications";
 import { useAuth } from "../auth/AuthContext";
+import { SpamNote } from "../components/SpamNote";
 import { useToast } from "../components/Toast";
 import { ApiError } from "../api/client";
 import { Button, GlassCard, SectionTitle } from "../components/ui";
@@ -156,6 +157,8 @@ export function NotificationsCard() {
             Verify your email
           </Link>
         </p>
+      ) : data ? (
+        <SpamNote what="an alert" />
       ) : null}
 
       {/* Master enable + subscription state */}

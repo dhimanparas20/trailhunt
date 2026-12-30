@@ -52,6 +52,12 @@ describe("notification settings", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Chat: push notification" }));
     await waitFor(() => expect(notificationApi.patchNotificationSettings).toHaveBeenCalledWith({ chat_message: false }));
     expect(screen.getByRole("link", { name: "Verify your email" })).toBeTruthy();
+    expect(screen.queryByText("Check your spam folder too.")).toBeNull();
+  });
+
+  it("points to the spam folder once emails can arrive", async () => {
+    open({ ...settings, email_verified: true });
+    expect(await screen.findByText("Check your spam folder too.")).toBeTruthy();
   });
 
   it("switches the email column off on a server without email", async () => {

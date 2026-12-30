@@ -9,6 +9,7 @@ import * as accountApi from "../api/account";
 import { ApiError, fieldError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { CodeInput, useCooldown } from "../components/CodeEmail";
+import { SpamNote } from "../components/SpamNote";
 import { useToast } from "../components/Toast";
 import { Button, GlassCard } from "../components/ui";
 import { setDocumentMeta } from "../lib/seo";
@@ -64,8 +65,9 @@ export function VerifyEmail() {
             }}
           >
             <p className="text-sm text-ink-2">
-              Verified accounts can get email alerts and trip reminders. Enter the code from your inbox, or ask for a new one.
+              Verified accounts can get email alerts and trip reminders. Enter the code we emailed you, or ask for a new one.
             </p>
+            <SpamNote what="the code" />
             <CodeInput value={code} onChange={(event) => setCode(event.target.value)} error={fieldError(verify.error, "code")} />
             <Button type="submit" variant="primary" full busy={verify.isPending}>
               Verify

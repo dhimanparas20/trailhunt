@@ -45,6 +45,7 @@ describe("password reset", () => {
     vi.mocked(accountApi.confirmPasswordReset).mockResolvedValue({ message: "Password updated." });
     open();
     expect(await screen.findByLabelText("6-digit code")).toBeTruthy();
+    expect(screen.getByText("Check your spam folder too.")).toBeTruthy();
     expect(accountApi.requestPasswordReset).toHaveBeenCalledWith("a@example.test");
     expect(screen.getByRole("button", { name: "Resend in 60s" })).toHaveProperty("disabled", true);
     fillCode();

@@ -8,6 +8,7 @@ import * as accountApi from "../api/account";
 import { ApiError, fieldError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { CodeInput, useCooldown } from "../components/CodeEmail";
+import { SpamNote } from "../components/SpamNote";
 import { useToast } from "../components/Toast";
 import { Button, GlassCard, Input } from "../components/ui";
 import { setDocumentMeta } from "../lib/seo";
@@ -66,7 +67,7 @@ export function ForgotPassword() {
       <GlassCard className="rise w-full max-w-sm sm:p-8">
         <h1 className="text-center text-[1.45rem] font-bold text-ink">Reset your password</h1>
         <p className="mt-1 text-center text-sm break-words text-muted">
-          {step === "email" ? "We email you a code to set a new one." : `If ${email.trim()} has an account, the code is in its inbox.`}
+          {step === "email" ? "We email you a code to set a new one." : `If ${email.trim()} has an account, we sent it a code.`}
         </p>
 
         {step === "email" ? (
@@ -100,6 +101,7 @@ export function ForgotPassword() {
               confirm.mutate();
             }}
           >
+            <SpamNote what="the code" />
             <CodeInput value={code} onChange={(event) => setCode(event.target.value)} error={fieldError(confirm.error, "code")} />
             <Input
               label="New password"
