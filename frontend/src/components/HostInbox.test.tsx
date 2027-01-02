@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { fakeFetch, json } from "../test/fakes";
-import { HostInbox } from "./HostInbox";
+import { HostQuestions, HostRequests } from "./HostInbox";
 
 const toast = { success: vi.fn(), error: vi.fn() };
 vi.mock("./Toast", () => ({ useToast: () => toast }));
@@ -40,13 +40,13 @@ const question = (kind: string, id: number) => ({
   created_at: "2027-01-01T10:00:00Z",
 });
 
-function open(requests: object[], questions: object[] = []) {
-  const body = { requests, requests_total: requests.length, questions, questions_total: questions.length };
+function open(requests: object[], questions?: object[]) {
+  const body = { requests, requests_total: requests.length, questions: questions ?? [], questions_total: questions?.length ?? 0 };
   const fetch = fakeFetch((url) => json(200, url.endsWith("/host-inbox/") ? body : request(1, { status: "APPROVED" })));
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <HostInbox />
+        {questions ? <HostQuestions /> : <HostRequests />}
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -60,8 +60,7 @@ function open(requests: object[], questions: object[] = []) {
 describe("host inbox", () => {
   it("decides each request on its own trip, with the note", async () => {
     const { sent } = open([request(1), request(2)]);
-    expect(await screen.findByText("Join requests (2)")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Trip 2" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Trip 2" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Note for Guest 2"), { target: { value: "Welcome" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[1]);
     await waitFor(() =>
@@ -96,8 +95,8 @@ describe("host inbox", () => {
     expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(5);
   });
 
-  it("says where requests will show up when nothing waits", async () => {
+  it("says so when nothing waits", async () => {
     open([]);
-    expect(await screen.findByText(/Nothing is waiting for you/)).toBeTruthy();
+    expect(await screen.findByText("No open requests")).toBeTruthy();
   });
 });

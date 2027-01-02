@@ -84,7 +84,7 @@ function ConnectionsLink() {
   );
 }
 
-function CountBubble({ count, className = "" }: { count: number; className?: string }) {
+export function CountBubble({ count, className = "" }: { count: number; className?: string }) {
   if (!count) return null;
   return (
     <span

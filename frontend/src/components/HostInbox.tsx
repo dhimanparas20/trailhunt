@@ -1,9 +1,8 @@
-/** Top of the Hosting page: join requests and unanswered questions from every trip I host. */
+/** Hosting tabs: join requests and unanswered questions from every trip I host. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ChatCircleDots, HandTap } from "@phosphor-icons/react";
 
 import * as api from "../api/auth";
 import { ApiError } from "../api/client";
@@ -11,9 +10,9 @@ import { createReply } from "../api/content";
 import { formatDateTime } from "../lib/format";
 import { JoinRequestCard } from "./JoinRequestCard";
 import { useToast } from "./Toast";
-import { Avatar, Badge, Button, GlassCard, LoadError, SectionTitle } from "./ui";
+import { Avatar, Badge, Button, EmptyState, GlassCard, LoadError, Skeleton } from "./ui";
 
-/** Shown before "Show all", so a busy host still sees their trips below. */
+/** Shown before "Show all": about one screen. */
 const FIRST = 3;
 
 /** After a request is decided or a question answered: every place that counts them. */
@@ -35,8 +34,18 @@ export function useRefreshHosting() {
   };
 }
 
-export function HostInbox() {
-  const inbox = useQuery({ queryKey: ["host-inbox"], queryFn: api.getHostInbox, refetchInterval: 30_000 });
+export const useHostInbox = () =>
+  useQuery({ queryKey: ["host-inbox"], queryFn: api.getHostInbox, refetchInterval: 30_000 });
+
+/** Loading and failure of either list; its content once the inbox is here. */
+function Inbox({ children }: { children: (inbox: api.HostInbox) => React.ReactNode }) {
+  const inbox = useHostInbox();
+  if (inbox.data) return children(inbox.data);
+  if (inbox.isLoading) return <Skeleton className="h-36" />;
+  return <LoadError title="Couldn't load this list" busy={inbox.isFetching} onRetry={() => void inbox.refetch()} />;
+}
+
+export function HostRequests() {
   const toast = useToast();
   const refresh = useRefreshHosting();
 
@@ -52,32 +61,10 @@ export function HostInbox() {
     onSettled: (_result, _error, { request }) => refresh(request.trek_slug),
   });
 
-  if (inbox.isLoading) return null;
-  if (!inbox.data) {
-    return (
-      <LoadError
-        title="Couldn't load your join requests"
-        busy={inbox.isFetching}
-        onRetry={() => void inbox.refetch()}
-      />
-    );
-  }
-
-  const { requests, requests_total, questions, questions_total } = inbox.data;
-  if (!requests_total && !questions_total) {
-    return (
-      <p className="well rounded-2xl px-4 py-3 text-sm text-ink-2">
-        Nothing is waiting for you. Join requests and questions from all your trips show up here.
-      </p>
-    );
-  }
   return (
-    <div className="flex flex-col gap-6">
-      {requests_total ? (
-        <section aria-label="Join requests">
-          <SectionTitle icon={<HandTap size={20} />}>
-            <span className="text-lg">Join requests ({requests_total})</span>
-          </SectionTitle>
+    <Inbox>
+      {({ requests, requests_total }) =>
+        requests_total ? (
           <Folded total={requests_total}>
             {requests.map((request) => (
               <JoinRequestCard
@@ -90,21 +77,29 @@ export function HostInbox() {
               />
             ))}
           </Folded>
-        </section>
-      ) : null}
-      {questions_total ? (
-        <section aria-label="Unanswered questions">
-          <SectionTitle icon={<ChatCircleDots size={20} />}>
-            <span className="text-lg">Unanswered questions ({questions_total})</span>
-          </SectionTitle>
+        ) : (
+          <EmptyState title="No open requests" note="When someone asks to join any of your trips, you decide here." />
+        )
+      }
+    </Inbox>
+  );
+}
+
+export function HostQuestions() {
+  return (
+    <Inbox>
+      {({ questions, questions_total }) =>
+        questions_total ? (
           <Folded total={questions_total}>
             {questions.map((question) => (
               <QuestionCard key={`${question.kind}-${question.id}`} question={question} />
             ))}
           </Folded>
-        </section>
-      ) : null}
-    </div>
+        ) : (
+          <EmptyState title="No unanswered questions" note="Questions about any of your trips wait here for your answer." />
+        )
+      }
+    </Inbox>
   );
 }
 

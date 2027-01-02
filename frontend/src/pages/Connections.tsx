@@ -320,7 +320,7 @@ function Requests() {
     <div className="flex flex-col gap-4">
       <p className="text-sm text-ink-2">
         Looking for trip join requests?{" "}
-        <Link to="/organize" className="font-semibold text-accent">
+        <Link to="/organize?tab=requests" className="font-semibold text-accent">
           See Hosting
         </Link>
       </p>
