@@ -173,6 +173,11 @@ around the workspace outlet). Leaflet and react-markdown load only where used.
   old cache. Chunks matching `ON_DEMAND` (map, QR code) are cached on first use, not
   at install. The itinerary needs Markdown offline, so keep that one precached.
 - Offline ticks queue in the same store and sync from `components/Offline.tsx`.
+- `InstallPrompt` + `lib/install.ts`: the install popup, phones only. On Android it
+  waits for Chrome's offer (https, a tap and 30 s on the site, not installed yet), so
+  its button always installs; never show it earlier. iOS has no install API, only
+  steps, and cannot tell that it is installed, so it waits a week after closing.
+  In-app browsers (Instagram) cannot install: Android gets a link to Chrome.
 - An offline start sets `offlineSession`: only the trip overview, checklist and
   itinerary render; other signed-in pages say they need a connection.
 
