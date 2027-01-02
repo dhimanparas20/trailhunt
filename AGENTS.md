@@ -289,9 +289,9 @@ Deploys are manual runs in the private repo `dhimanparas20/CI-CD-template`, bran
 `titan` (project `trailhunt`); a push here only runs CI. People who work in this repo
 trigger them from **Actions → Deploy TrailHunt** (`.github/workflows/deploy-trailhunt.yml`):
 a fixed-config caller (deployer `dhimanparas20`, environment `hostinger-titan`, ref
-`titan`, build=true, action=rollout) that dispatches `2_deploy-services.yml` in
-CI-CD-template through `MAIN_REPO_ACTIONS_TOKEN`; its `only_update_env` checkbox
-dispatches `6_update-env.yml` instead (no git pull, no build). The caller only
+`titan`, build=true) that dispatches `3_rolling-release.yml` in CI-CD-template through
+`MAIN_REPO_ACTIONS_TOKEN`; its `only_update_env` checkbox dispatches `6_update-env.yml`
+instead (no git pull, no build). The caller only
 dispatches — real deploy logs live in the private CI/CD repo's Actions run. Release
 steps, the server env file location and rollback limits are in `README.md` § Deployment
 notes. Bump `backend/core/version.py` for every release.

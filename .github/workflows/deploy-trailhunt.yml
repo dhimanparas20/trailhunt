@@ -5,11 +5,13 @@
 # dhimanparas20/CI-CD-template (branch titan, project trailhunt), so people who
 # work on trailhunt can release without access to CI-CD-template.
 #
-# Triggers workflow "2. Deploy Services" on dhimanparas20/CI-CD-template with
-# deployer=dhimanparas20 (audit label for cross-repo triggers).
+# Triggers workflow "3. Rolling Release" on dhimanparas20/CI-CD-template with
+# deployer=dhimanparas20 (audit label for cross-repo triggers). That workflow
+# git-pulls the app repos, builds the images and rolls each service out
+# (old containers serve until the new ones are healthy).
 #
 # Checkbox "only_update_env" (Run workflow form): when ticked this dispatches
-# 6_update-env.yml instead of 2_deploy-services.yml. It rolls out the project's
+# 6_update-env.yml instead of 3_rolling-release.yml. It rolls out the project's
 # services so edited envs/env_trailhunt/ files take effect: no git pull, no build.
 #
 # Required on this repo (Settings -> Secrets and variables -> Actions):
@@ -19,7 +21,7 @@
 #                                       Metadata: Read-only)
 #   Variable TARGET_OWNER            — dhimanparas20
 #   Variable TARGET_REPO             — CI-CD-template
-#   Variable TARGET_WORKFLOW         — 2_deploy-services.yml
+#   Variable TARGET_WORKFLOW         — 3_rolling-release.yml
 #
 # TARGET_REF is pinned here: this repo deploys only to the titan branch /
 # hostinger-titan environment of the CI/CD repo.
@@ -31,7 +33,7 @@
 
 name: Deploy TrailHunt
 
-run-name: ${{ inputs.only_update_env && 'Update env' || 'Deploy' }} trailhunt/all build services to hostinger-titan by @${{ github.actor }}
+run-name: ${{ inputs.only_update_env && 'Update env' || 'Rolling release' }} trailhunt/all build services to hostinger-titan by @${{ github.actor }}
 
 on:
   workflow_dispatch:
@@ -61,17 +63,11 @@ jobs:
       DEPLOY_PROJECT: trailhunt
       DEPLOY_SERVICES: ""
       DEPLOY_BUILD: "true"
-      DEPLOY_ACTION: rollout
-      DEPLOY_FORCE_RECREATE: "false"
       DEPLOY_SUDO: "true"
-      DEPLOY_PULL_ENV: "false"
-      DEPLOY_GIST_ID: ""
-      DEPLOY_GIST_FILES: ""
-      DEPLOY_ENV_FOLDER: ""
       DEPLOY_TELEGRAM: "yes"
 
       # Checkbox on the Run workflow form. true = dispatch 6_update-env.yml
-      # (rollout only, no git pull, no build) instead of 2_deploy-services.yml.
+      # (rollout only, no git pull, no build) instead of 3_rolling-release.yml.
       ONLY_UPDATE_ENV: ${{ inputs.only_update_env }}
       DEPLOY_ENV_WORKFLOW: 6_update-env.yml
       TARGET_REF: titan
@@ -108,15 +104,6 @@ jobs:
               ;;
           esac
 
-          case "${DEPLOY_ACTION}" in
-            restart|rollout|up)
-              ;;
-            *)
-              echo "::error::Invalid action: ${DEPLOY_ACTION}"
-              exit 1
-              ;;
-          esac
-
           case "${DEPLOY_BUILD}" in
             true|false)
               ;;
@@ -126,29 +113,11 @@ jobs:
               ;;
           esac
 
-          case "${DEPLOY_FORCE_RECREATE}" in
-            true|false)
-              ;;
-            *)
-              echo "::error::Invalid force_recreate value: ${DEPLOY_FORCE_RECREATE}"
-              exit 1
-              ;;
-          esac
-
           case "${DEPLOY_SUDO}" in
             true|false)
               ;;
             *)
               echo "::error::Invalid sudo value: ${DEPLOY_SUDO}"
-              exit 1
-              ;;
-          esac
-
-          case "${DEPLOY_PULL_ENV}" in
-            true|false)
-              ;;
-            *)
-              echo "::error::Invalid pull_env value: ${DEPLOY_PULL_ENV}"
               exit 1
               ;;
           esac
@@ -241,10 +210,7 @@ jobs:
           echo "Project: ${DEPLOY_PROJECT}"
           echo "Services: ${DEPLOY_SERVICES:-all with build}"
           echo "Build: ${DEPLOY_BUILD}"
-          echo "Action: ${DEPLOY_ACTION}"
-          echo "Force recreate: ${DEPLOY_FORCE_RECREATE}"
           echo "Sudo: ${DEPLOY_SUDO}"
-          echo "Pull env: ${DEPLOY_PULL_ENV}"
           echo "Telegram: ${DEPLOY_TELEGRAM}"
           echo "Only update env: ${ONLY_UPDATE_ENV}"
 
@@ -261,6 +227,7 @@ jobs:
               -f inputs[sudo]="${DEPLOY_SUDO}" \
               -f inputs[telegram]="${DEPLOY_TELEGRAM}"
           else
+            echo "Mode: rolling release (${TARGET_WORKFLOW}: git pull + build + rollout)"
             gh api \
               -X POST \
               "repos/${TARGET_OWNER}/${TARGET_REPO}/actions/workflows/${TARGET_WORKFLOW}/dispatches" \
@@ -270,13 +237,7 @@ jobs:
               -f inputs[project]="${DEPLOY_PROJECT}" \
               -f inputs[services]="${DEPLOY_SERVICES}" \
               -f inputs[build]="${DEPLOY_BUILD}" \
-              -f inputs[action]="${DEPLOY_ACTION}" \
-              -f inputs[force_recreate]="${DEPLOY_FORCE_RECREATE}" \
               -f inputs[sudo]="${DEPLOY_SUDO}" \
-              -f inputs[pull_env]="${DEPLOY_PULL_ENV}" \
-              -f inputs[gist_id]="${DEPLOY_GIST_ID}" \
-              -f inputs[gist_files]="${DEPLOY_GIST_FILES}" \
-              -f inputs[env_folder]="${DEPLOY_ENV_FOLDER}" \
               -f inputs[telegram]="${DEPLOY_TELEGRAM}"
           fi
 
@@ -297,7 +258,7 @@ jobs:
             MODE="only update env"
             DISPATCHED="${DEPLOY_ENV_WORKFLOW}"
           else
-            MODE="full deploy"
+            MODE="rolling release"
             DISPATCHED="${TARGET_WORKFLOW}"
           fi
           {
@@ -316,10 +277,7 @@ jobs:
             echo "| Project | \`${DEPLOY_PROJECT}\` |"
             echo "| Services | \`${DEPLOY_SERVICES:-all with build}\` |"
             echo "| Build | \`${DEPLOY_BUILD}\` |"
-            echo "| Action | \`${DEPLOY_ACTION}\` |"
-            echo "| Force recreate | \`${DEPLOY_FORCE_RECREATE}\` |"
             echo "| Sudo | \`${DEPLOY_SUDO}\` |"
-            echo "| Pull env | \`${DEPLOY_PULL_ENV}\` |"
             echo "| Telegram | \`${DEPLOY_TELEGRAM}\` |"
             echo ""
             if [ -z "${VAR_TARGET_OWNER}" ] || [ -z "${VAR_TARGET_REPO}" ] || [ -z "${VAR_TARGET_WORKFLOW}" ]; then
