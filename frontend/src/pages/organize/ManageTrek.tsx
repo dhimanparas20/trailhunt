@@ -34,8 +34,10 @@ import * as api from "../../api/auth";
 import * as content from "../../api/content";
 import { useToast } from "../../components/Toast";
 import { ApiError } from "../../api/client";
-import { categoryLabel, formatDateRange, formatDateTime, GENDER_LABELS } from "../../lib/format";
+import { categoryLabel, formatDateRange } from "../../lib/format";
 import { Markdown } from "../../components/Markdown";
+import { useRefreshHosting } from "../../components/HostInbox";
+import { JoinRequestCard } from "../../components/JoinRequestCard";
 import { GenderCounts } from "../../components/people";
 import {
   Avatar,
@@ -88,7 +90,6 @@ export function ManageTrek() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = (searchParams.get("tab") ?? "overview") as TabKey;
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [notes, setNotes] = useState<Record<number, string>>({});
 
   const trek = useQuery({ queryKey: ["trek", slug], queryFn: () => api.getTrek(slug) });
   // Everyone, because items can be given to any member.
@@ -112,17 +113,14 @@ export function ManageTrek() {
     queryFn: () => content.listPersonalItems(slug),
   });
 
+  const refreshHosting = useRefreshHosting();
   const decide = useMutation({
     mutationFn: ({ id, action, note }: { id: number; action: "approve" | "reject"; note?: string }) =>
       api.decideJoinRequest(slug, id, action, note),
     onSuccess: (result) => {
       toast.success(result.status === "APPROVED" ? "Request approved — they're in." : "Request rejected.");
       setRequestPage(1);
-      void queryClient.invalidateQueries({ queryKey: ["join-requests", slug] });
-      void queryClient.invalidateQueries({ queryKey: ["trek-summary", slug] });
-      void queryClient.invalidateQueries({ queryKey: ["members", slug] });
-      void queryClient.invalidateQueries({ queryKey: ["trek", slug] });
-      void queryClient.invalidateQueries({ queryKey: ["my-treks", "upcoming"] });
+      refreshHosting(slug);
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not decide the request."),
   });
@@ -445,73 +443,13 @@ export function ManageTrek() {
           ) : (
             <div className="flex flex-col gap-3">
               {pending.map((request) => (
-                <GlassCard key={request.id}>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Avatar name={request.display_name} url={request.avatar_url} size={42} />
-                    {/* The basis makes the buttons wrap below on phones. */}
-                    <div className="min-w-0 flex-1 basis-48">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Link to={`/people/${request.user_id}`} className="font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:text-accent">
-                          {request.display_name}
-                        </Link>
-                        <Badge tone={request.status === "WAITLISTED" ? "warn" : "accent"}>
-                          {request.status === "WAITLISTED" ? "Waitlisted" : "Pending"}
-                        </Badge>
-                        {request.was_removed ? <Badge tone="danger">Removed earlier</Badge> : null}
-                      </div>
-                      {request.message ? (
-                        <p className="mt-0.5 text-sm break-words text-ink-2">{request.message}</p>
-                      ) : null}
-                      {request.share_health_info ? (
-                        <p className="mt-0.5 text-xs font-semibold text-on">✔ Shares safety details with you</p>
-                      ) : null}
-                      {request.personal ? (
-                        <p className="mt-0.5 text-xs text-ink-2">
-                          {[
-                            request.personal.full_name,
-                            GENDER_LABELS[request.personal.gender],
-                            request.personal.age ? `${request.personal.age} years` : "",
-                            request.personal.city,
-                            request.personal.state,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      ) : null}
-                      <p className="text-xs text-muted">{formatDateTime(request.created_at)}</p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="primary"
-                        className="min-h-9 px-3.5"
-                        disabled={request.status === "WAITLISTED" && data.is_full}
-                        busy={decide.isPending && decide.variables?.id === request.id}
-                        onClick={() => decide.mutate({ id: request.id, action: "approve", note: notes[request.id] })}
-                      >
-                        <CheckCircle size={15} /> Approve
-                      </Button>
-                      <Button
-                        variant="danger"
-                        className="min-h-9 px-3.5"
-                        onClick={() => decide.mutate({ id: request.id, action: "reject", note: notes[request.id] })}
-                      >
-                        <X size={15} /> Reject
-                      </Button>
-                    </div>
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Optional note with your decision (they'll see it)…"
-                    value={notes[request.id] ?? ""}
-                    onChange={(event) => setNotes((current) => ({ ...current, [request.id]: event.target.value }))}
-                    className="mt-3 w-full rounded-2xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
-                  />
-                  {request.status === "WAITLISTED" && data.is_full ? (
-                    <p className="mt-1.5 text-xs text-warn">
-                      Trip is full — free a seat (raise max participants or remove a participant) to approve.
-                    </p>
-                  ) : null}
-                </GlassCard>
+                <JoinRequestCard
+                  key={request.id}
+                  request={request}
+                  tripFull={data.is_full}
+                  busy={decide.isPending && decide.variables?.id === request.id}
+                  onDecide={(action, note) => decide.mutate({ id: request.id, action, note })}
+                />
               ))}
             </div>
           )}

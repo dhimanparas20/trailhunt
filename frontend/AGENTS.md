@@ -64,6 +64,12 @@ Workspace: TrekWorkspace fetches GET /treks/{slug} (member-only, 404 otherwise)
   → chat: host↔member threads only; Enter inserts a newline, the Send button
     or Ctrl/Cmd+Enter sends; reply_to quotes the parent; reactions via POST /react/
 
+Hosting: /organize?tab=trips (default) | requests | questions. The last two come
+  from GET /me/host-inbox/ (every active trip, answered in place; HostInbox.tsx).
+  The count on "Hosting" in both menus is `hosting` of `useConnectionSummary`.
+  Anything that answers one calls `useRefreshHosting()`. Trip join requests live
+  here; Connections → "Friend requests" is only for people.
+
 Host console: /organize/:slug?tab=… — join requests (WAITLISTED shows "full —
   free a seat" hint; request cards show the fitness/medical sharing consent
   flag), decision notes, links, announcements, highlights editor (≤7 images,

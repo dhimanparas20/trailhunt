@@ -73,6 +73,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `POST /auth/google/` | anon | verifies Google ID token (fail-closed, email_verified required) |
 | `POST /api/token/`, `/refresh/`, `/verify/` | anon | SimpleJWT, rotation + blacklist |
 | `POST /auth/logout/` | anon | `{refresh, push_endpoint?}` → 204; blacklists that refresh token and stops alerts to that browser |
+| `GET /me/host-inbox/` | JWT | open join requests and unanswered questions of every active trip the caller hosts (`treks/host_inbox.py`, also counted as `hosting` in `/connections/summary/`) |
 | `GET/PATCH /users/me/`, `POST /users/me/password/` | JWT | own profile (avatar multipart); a password change signs out other sessions |
 | `GET/POST/DELETE /users/me/links/` | JWT | public host links (values encrypted at rest) |
 | `PUT /users/me/socials/` | JWT | `{INSTAGRAM: "handle or link", …}`: one link per site, blank removes, omitted kinds untouched; links must be on the site's own domain (`clean_social`) |

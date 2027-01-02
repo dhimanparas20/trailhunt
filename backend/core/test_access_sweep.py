@@ -47,6 +47,7 @@ ACCOUNT_ROUTES = {
     "GET treks/",  # trips I host
     "POST treks/",  # create a trip
     "GET me/treks/",
+    "GET me/host-inbox/",  # only trips the caller hosts
     "GET join-requests/",
     "POST join-requests/",
     "POST join/{code}/",  # the code is the permission
