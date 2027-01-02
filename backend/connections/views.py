@@ -25,6 +25,7 @@ from core.pagination import StandardPagination
 from core.params import parse_bool, parse_int, parse_text
 from core.throttling import SCOPED_THROTTLES
 from notifications.services import notify, unread_activity
+from treks.host_inbox import waiting_count
 from treks.models import Trek, TrekMember
 from users.host_views import HostLinkSerializer
 from users.models import ProfileLink, User
@@ -247,6 +248,7 @@ def summary_view(request):
             .exclude(sender__in=services.blocked_user_ids(me))
             .count(),
             "unread_activity": unread_activity(me),
+            "hosting": waiting_count(me),
         }
     )
 

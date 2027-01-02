@@ -494,6 +494,31 @@ export interface JoinRequest {
   was_removed: boolean;
 }
 
+/** One question waiting for a host: from the trip's Q&A, or asked before joining. */
+export interface HostQuestion {
+  kind: "TRIP" | "JOINING";
+  id: number;
+  trek_slug: string;
+  trek_title: string;
+  user_id: number;
+  display_name: string;
+  avatar_url: string | null;
+  body: string;
+  created_at: string;
+}
+
+export interface HostInbox {
+  requests: (JoinRequest & { trek_is_full: boolean })[];
+  requests_total: number;
+  questions: HostQuestion[];
+  questions_total: number;
+}
+
+/** What waits for my answer on every active trip I host, oldest first (up to 50 each). */
+export function getHostInbox() {
+  return api<HostInbox>("/api/v1/me/host-inbox/");
+}
+
 /** After being removed: ask to come back with the join code (private trips too). */
 export function requestRejoin(code: string, message: string, consent: JoinConsent) {
   return api<JoinRequest>("/api/v1/join-requests/", {

@@ -79,14 +79,23 @@ function ConnectionsLink() {
       }
     >
       <UsersThree size={19} />
-      {total ? (
-        <span className="tabular absolute -top-1 -right-1 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-accent px-1 text-[10.5px] font-bold text-on-accent">
-          {total > 99 ? "99+" : total}
-        </span>
-      ) : null}
+      <CountBubble count={total} className="absolute -top-1 -right-1" />
     </NavLink>
   );
 }
+
+function CountBubble({ count, className = "" }: { count: number; className?: string }) {
+  if (!count) return null;
+  return (
+    <span
+      className={`tabular flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-accent px-1 text-[10.5px] font-bold text-on-accent ${className}`}
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
+const hostingLabel = (waiting: number) => (waiting ? `Hosting, ${waiting} waiting for you` : undefined);
 
 const NAV_LINKS = [
   { to: "/treks", label: "Browse trips", icon: <MagnifyingGlass size={17} /> },
@@ -100,6 +109,7 @@ export function TopNav({ dock = true }: { dock?: boolean }) {
   // Accidental logouts were a real complaint, so always confirm first.
   const [confirmLogout, setConfirmLogout] = useState(false);
   const unsynced = usePendingCount();
+  const waiting = useConnectionSummary()?.hosting ?? 0;
 
   return (
     <header className="sticky top-0 z-40 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-4">
@@ -119,9 +129,15 @@ export function TopNav({ dock = true }: { dock?: boolean }) {
 
         <nav className="ml-3 hidden flex-1 items-center gap-1 md:flex" aria-label="Main">
           {NAV_LINKS.map((link) => (
-            <NavLink key={link.to} to={link.to} className="tab-key max-lg:px-3">
+            <NavLink
+              key={link.to}
+              to={link.to}
+              className="tab-key max-lg:px-3"
+              aria-label={link.to === "/organize" ? hostingLabel(waiting) : undefined}
+            >
               <span aria-hidden="true" className="max-lg:hidden">{link.icon}</span>
               {link.label}
+              {link.to === "/organize" ? <CountBubble count={waiting} /> : null}
             </NavLink>
           ))}
         </nav>
@@ -208,6 +224,7 @@ export function TopNav({ dock = true }: { dock?: boolean }) {
 /** Phone dock: the main destinations within thumb reach, "start a trip" raised. */
 function Dock() {
   const { user } = useAuth();
+  const waiting = useConnectionSummary()?.hosting ?? 0;
   const item = ({ isActive }: { isActive: boolean }) =>
     `press flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl py-2 text-[11px] font-semibold ${
       isActive ? "neu-inset text-accent" : "text-ink-2"
@@ -230,8 +247,12 @@ function Dock() {
       >
         <Plus size={23} weight="bold" />
       </Link>
-      <NavLink to="/organize" end className={item}>
-        <FlagBanner size={21} /> Hosting
+      <NavLink to="/organize" end className={item} aria-label={hostingLabel(waiting)}>
+        <span className="relative">
+          <FlagBanner size={21} />
+          <CountBubble count={waiting} className="absolute -top-2 left-3.5" />
+        </span>
+        Hosting
       </NavLink>
       <NavLink to={user ? "/profile" : "/login"} className={item}>
         <UserCircle size={21} /> {user ? "Profile" : "Sign in"}

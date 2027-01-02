@@ -30,7 +30,7 @@ export function Connections() {
   const tabs = [
     { key: "chats", label: "Chats", count: summary?.unread_messages },
     { key: "friends", label: "Friends" },
-    { key: "requests", label: "Requests", count: summary?.requests },
+    { key: "requests", label: "Friend requests", count: summary?.requests },
     { key: "activity", label: "Activity", count: summary?.unread_activity },
   ];
 
@@ -318,6 +318,12 @@ function Requests() {
 
   return (
     <div className="flex flex-col gap-4">
+      <p className="text-sm text-ink-2">
+        Looking for trip join requests?{" "}
+        <Link to="/organize" className="font-semibold text-accent">
+          See Hosting
+        </Link>
+      </p>
       <div className="flex gap-2">
         {BOXES.map((item) => (
           <button

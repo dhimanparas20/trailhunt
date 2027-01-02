@@ -79,6 +79,8 @@ export interface ConnectionSummary {
   requests: number;
   unread_messages: number;
   unread_activity: number;
+  /** Join requests and questions waiting on the trips I host. */
+  hosting: number;
 }
 
 export function listConnections(q: string, page: number) {
