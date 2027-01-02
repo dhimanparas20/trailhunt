@@ -151,14 +151,26 @@ the WSL host directly.
 Postgres and Valkey are shared core services on that server. A release:
 
 1. Bump `backend/core/version.py`, push `main`, and wait until every CI job is green.
-2. Start a rolling release (old containers serve until the new ones are healthy):
+2. Deploy with **Actions → Deploy TrailHunt → Run workflow** in this repo (a fixed-config
+   caller that triggers the rolling release in the private CI/CD repo — old containers
+   serve until the new ones are healthy). Tick **Only update env** to roll out env-file
+   changes with no git pull and no build. From the CLI, the same thing:
 
 ```bash
-gh workflow run 3_rolling-release.yml -R dhimanparas20/CI-CD-template --ref titan -f environment=hostinger-titan -f deployer=dhimanparas20 -f project=trailhunt -f build=true
+gh workflow run deploy-trailhunt.yml -R dhimanparas20/trailhunt --ref main
 ```
 
+   (with access to the private repo you can also run `3_rolling-release.yml` directly
+   in `dhimanparas20/CI-CD-template`).
 3. Watch the new containers' logs for 2 minutes, then check `/uptime`, `/sitemap.xml`
    and `/ping/`.
+
+- The **Deploy TrailHunt** caller needs `MAIN_REPO_ACTIONS_TOKEN` (repo secret: fine-grained
+  PAT with Actions read/write on `dhimanparas20/CI-CD-template`) and the repo variables
+  `TARGET_OWNER=dhimanparas20`, `TARGET_REPO=CI-CD-template`,
+  `TARGET_WORKFLOW=2_deploy-services.yml` (ref `titan`, environment `hostinger-titan`,
+  deployer `dhimanparas20` are pinned in the workflow). It only dispatches — the real
+  deploy logs live in the private CI/CD repo's Actions run.
 
 - Server env files live in the deploy folder, `envs/env_trailhunt/.env.BE` and `.env.FE`
   (not `backend/.env`). Apply changes with the deploy repo's "Update Env" workflow.

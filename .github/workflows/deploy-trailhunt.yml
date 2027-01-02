@@ -1,0 +1,334 @@
+# Deployment control caller for trailhunt.
+#
+# This file lives ONLY in the trailhunt app repo. It does not deploy anything
+# itself: it triggers the real deployment workflow in the private CI/CD repo
+# dhimanparas20/CI-CD-template (branch titan, project trailhunt), so people who
+# work on trailhunt can release without access to CI-CD-template.
+#
+# Triggers workflow "2. Deploy Services" on dhimanparas20/CI-CD-template with
+# deployer=dhimanparas20 (audit label for cross-repo triggers).
+#
+# Checkbox "only_update_env" (Run workflow form): when ticked this dispatches
+# 6_update-env.yml instead of 2_deploy-services.yml. It rolls out the project's
+# services so edited envs/env_trailhunt/ files take effect: no git pull, no build.
+#
+# Required on this repo (Settings -> Secrets and variables -> Actions):
+#   Secret   MAIN_REPO_ACTIONS_TOKEN — fine-grained PAT that can dispatch
+#                                      workflows on dhimanparas20/CI-CD-template
+#                                      (Actions: Read and write; Contents: Read-only;
+#                                       Metadata: Read-only)
+#   Variable TARGET_OWNER            — dhimanparas20
+#   Variable TARGET_REPO             — CI-CD-template
+#   Variable TARGET_WORKFLOW         — 2_deploy-services.yml
+#
+# TARGET_REF is pinned here: this repo deploys only to the titan branch /
+# hostinger-titan environment of the CI/CD repo.
+#
+# TARGET_* must be repository *variables*
+# (Settings -> Secrets and variables -> Actions -> Variables), not secrets.
+# A secrets.* fallback is kept for the legacy setup; it logs a warning
+# until the TARGET_* secrets are removed.
+
+name: Deploy TrailHunt
+
+run-name: ${{ inputs.only_update_env && 'Update env' || 'Deploy' }} trailhunt/all build services to hostinger-titan by @${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      only_update_env:
+        description: "Only update env: roll out this project's services with the current env files (no git pull, no build)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: request-deploy-hostinger-titan-trailhunt-all-services
+  cancel-in-progress: false
+
+jobs:
+  trigger-main-cicd:
+    name: Trigger main CI/CD deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      DEPLOY_ENVIRONMENT: hostinger-titan
+      DEPLOY_DEPLOYER: dhimanparas20
+      DEPLOY_PROJECT: trailhunt
+      DEPLOY_SERVICES: ""
+      DEPLOY_BUILD: "true"
+      DEPLOY_ACTION: rollout
+      DEPLOY_FORCE_RECREATE: "false"
+      DEPLOY_SUDO: "true"
+      DEPLOY_PULL_ENV: "false"
+      DEPLOY_GIST_ID: ""
+      DEPLOY_GIST_FILES: ""
+      DEPLOY_ENV_FOLDER: ""
+      DEPLOY_TELEGRAM: "yes"
+
+      # Checkbox on the Run workflow form. true = dispatch 6_update-env.yml
+      # (rollout only, no git pull, no build) instead of 2_deploy-services.yml.
+      ONLY_UPDATE_ENV: ${{ inputs.only_update_env }}
+      DEPLOY_ENV_WORKFLOW: 6_update-env.yml
+      TARGET_REF: titan
+
+    steps:
+      - name: Validate fixed deployment config
+        run: |
+          set -Eeuo pipefail
+
+          case "${DEPLOY_ENVIRONMENT}" in
+            hostinger-titan)
+              ;;
+            *)
+              echo "::error::Invalid environment: ${DEPLOY_ENVIRONMENT}"
+              exit 1
+              ;;
+          esac
+
+          case "${DEPLOY_DEPLOYER}" in
+            dhimanparas20|Goyal-co|titanscortextech-ai)
+              ;;
+            *)
+              echo "::error::Invalid deployer: ${DEPLOY_DEPLOYER}"
+              exit 1
+              ;;
+          esac
+
+          case "${DEPLOY_PROJECT}" in
+            trailhunt)
+              ;;
+            *)
+              echo "::error::Invalid project: ${DEPLOY_PROJECT}"
+              exit 1
+              ;;
+          esac
+
+          case "${DEPLOY_ACTION}" in
+            restart|rollout|up)
+              ;;
+            *)
+              echo "::error::Invalid action: ${DEPLOY_ACTION}"
+              exit 1
+              ;;
+          esac
+
+          case "${DEPLOY_BUILD}" in
+            true|false)
+              ;;
+            *)
+              echo "::error::Invalid build value: ${DEPLOY_BUILD}"
+              exit 1
+              ;;
+          esac
+
+          case "${DEPLOY_FORCE_RECREATE}" in
+            true|false)
+              ;;
+            *)
+              echo "::error::Invalid force_recreate value: ${DEPLOY_FORCE_RECREATE}"
+              exit 1
+              ;;
+          esac
+
+          case "${DEPLOY_SUDO}" in
+            true|false)
+              ;;
+            *)
+              echo "::error::Invalid sudo value: ${DEPLOY_SUDO}"
+              exit 1
+              ;;
+          esac
+
+          case "${DEPLOY_PULL_ENV}" in
+            true|false)
+              ;;
+            *)
+              echo "::error::Invalid pull_env value: ${DEPLOY_PULL_ENV}"
+              exit 1
+              ;;
+          esac
+
+          case "${DEPLOY_TELEGRAM}" in
+            yes|no)
+              ;;
+            *)
+              echo "::error::Invalid telegram value: ${DEPLOY_TELEGRAM}"
+              exit 1
+              ;;
+          esac
+
+          case "${ONLY_UPDATE_ENV}" in
+            true|false)
+              ;;
+            *)
+              echo "::error::Invalid only_update_env value: ${ONLY_UPDATE_ENV}"
+              exit 1
+              ;;
+          esac
+
+          case "${DEPLOY_ENV_WORKFLOW}" in
+            6_update-env.yml)
+              ;;
+            *)
+              echo "::error::Invalid env workflow: ${DEPLOY_ENV_WORKFLOW}"
+              exit 1
+              ;;
+          esac
+
+          if [ -n "${DEPLOY_SERVICES}" ]; then
+            if ! [[ "${DEPLOY_SERVICES}" =~ ^[a-zA-Z0-9._-]+([[:space:]]*,[[:space:]]*[a-zA-Z0-9._-]+)*$ ]]; then
+              echo "::error::Invalid services format: ${DEPLOY_SERVICES}"
+              exit 1
+            fi
+          fi
+
+          echo "Fixed deployment config is valid."
+
+      - name: Trigger main CI/CD deployment
+        env:
+          GH_TOKEN: ${{ secrets.MAIN_REPO_ACTIONS_TOKEN }}
+
+          # TARGET_* are repository *variables* (not secrets).
+          # The secrets.* fallback keeps this working while legacy TARGET_*
+          # secrets are migrated to variables — remove it after migration.
+          TARGET_OWNER: ${{ vars.TARGET_OWNER || secrets.TARGET_OWNER }}
+          TARGET_REPO: ${{ vars.TARGET_REPO || secrets.TARGET_REPO }}
+          TARGET_WORKFLOW: ${{ vars.TARGET_WORKFLOW || secrets.TARGET_WORKFLOW }}
+
+          # Raw variable values — used only to detect the legacy secret fallback.
+          VAR_TARGET_OWNER: ${{ vars.TARGET_OWNER }}
+          VAR_TARGET_REPO: ${{ vars.TARGET_REPO }}
+          VAR_TARGET_WORKFLOW: ${{ vars.TARGET_WORKFLOW }}
+        run: |
+          set -Eeuo pipefail
+
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::Missing secret: MAIN_REPO_ACTIONS_TOKEN"
+            exit 1
+          fi
+
+          if [ -z "${TARGET_OWNER}" ]; then
+            echo "::error::Missing variable: TARGET_OWNER (repository variable, not a secret)"
+            exit 1
+          fi
+
+          if [ -z "${TARGET_REPO}" ]; then
+            echo "::error::Missing variable: TARGET_REPO (repository variable, not a secret)"
+            exit 1
+          fi
+
+          if [ -z "${TARGET_WORKFLOW}" ]; then
+            echo "::error::Missing variable: TARGET_WORKFLOW (repository variable, not a secret)"
+            exit 1
+          fi
+
+          if [ -z "${VAR_TARGET_OWNER}" ] || [ -z "${VAR_TARGET_REPO}" ] || [ -z "${VAR_TARGET_WORKFLOW}" ]; then
+            echo "::warning::One or more TARGET_* values are not set as repository variables and were read from repository secrets instead."
+            echo "::warning::Migrate them: Settings -> Secrets and variables -> Actions -> Variables, then delete the old TARGET_* secrets."
+          fi
+
+          echo "Triggering main deployment workflow..."
+          echo "Target repo: ${TARGET_OWNER}/${TARGET_REPO}"
+          echo "Target workflow: ${TARGET_WORKFLOW}"
+          echo "Target ref: ${TARGET_REF}"
+          echo "Environment: ${DEPLOY_ENVIRONMENT}"
+          echo "Deployer: ${DEPLOY_DEPLOYER}"
+          echo "Project: ${DEPLOY_PROJECT}"
+          echo "Services: ${DEPLOY_SERVICES:-all with build}"
+          echo "Build: ${DEPLOY_BUILD}"
+          echo "Action: ${DEPLOY_ACTION}"
+          echo "Force recreate: ${DEPLOY_FORCE_RECREATE}"
+          echo "Sudo: ${DEPLOY_SUDO}"
+          echo "Pull env: ${DEPLOY_PULL_ENV}"
+          echo "Telegram: ${DEPLOY_TELEGRAM}"
+          echo "Only update env: ${ONLY_UPDATE_ENV}"
+
+          if [ "${ONLY_UPDATE_ENV}" = "true" ]; then
+            echo "Mode: only update env (${DEPLOY_ENV_WORKFLOW}: no git pull, no build)"
+            gh api \
+              -X POST \
+              "repos/${TARGET_OWNER}/${TARGET_REPO}/actions/workflows/${DEPLOY_ENV_WORKFLOW}/dispatches" \
+              -f ref="${TARGET_REF}" \
+              -f inputs[environment]="${DEPLOY_ENVIRONMENT}" \
+              -f inputs[deployer]="${DEPLOY_DEPLOYER}" \
+              -f inputs[project]="${DEPLOY_PROJECT}" \
+              -f inputs[services]="${DEPLOY_SERVICES}" \
+              -f inputs[sudo]="${DEPLOY_SUDO}" \
+              -f inputs[telegram]="${DEPLOY_TELEGRAM}"
+          else
+            gh api \
+              -X POST \
+              "repos/${TARGET_OWNER}/${TARGET_REPO}/actions/workflows/${TARGET_WORKFLOW}/dispatches" \
+              -f ref="${TARGET_REF}" \
+              -f inputs[environment]="${DEPLOY_ENVIRONMENT}" \
+              -f inputs[deployer]="${DEPLOY_DEPLOYER}" \
+              -f inputs[project]="${DEPLOY_PROJECT}" \
+              -f inputs[services]="${DEPLOY_SERVICES}" \
+              -f inputs[build]="${DEPLOY_BUILD}" \
+              -f inputs[action]="${DEPLOY_ACTION}" \
+              -f inputs[force_recreate]="${DEPLOY_FORCE_RECREATE}" \
+              -f inputs[sudo]="${DEPLOY_SUDO}" \
+              -f inputs[pull_env]="${DEPLOY_PULL_ENV}" \
+              -f inputs[gist_id]="${DEPLOY_GIST_ID}" \
+              -f inputs[gist_files]="${DEPLOY_GIST_FILES}" \
+              -f inputs[env_folder]="${DEPLOY_ENV_FOLDER}" \
+              -f inputs[telegram]="${DEPLOY_TELEGRAM}"
+          fi
+
+          echo "Main CI/CD deployment workflow triggered successfully."
+
+      - name: Deployment request summary
+        if: always()
+        env:
+          TARGET_OWNER: ${{ vars.TARGET_OWNER || secrets.TARGET_OWNER }}
+          TARGET_REPO: ${{ vars.TARGET_REPO || secrets.TARGET_REPO }}
+          TARGET_WORKFLOW: ${{ vars.TARGET_WORKFLOW || secrets.TARGET_WORKFLOW }}
+
+          VAR_TARGET_OWNER: ${{ vars.TARGET_OWNER }}
+          VAR_TARGET_REPO: ${{ vars.TARGET_REPO }}
+          VAR_TARGET_WORKFLOW: ${{ vars.TARGET_WORKFLOW }}
+        run: |
+          if [ "${ONLY_UPDATE_ENV}" = "true" ]; then
+            MODE="only update env"
+            DISPATCHED="${DEPLOY_ENV_WORKFLOW}"
+          else
+            MODE="full deploy"
+            DISPATCHED="${TARGET_WORKFLOW}"
+          fi
+          {
+            echo "## Deployment Request"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Status | \`${{ job.status }}\` |"
+            echo "| Requested By | \`${GITHUB_ACTOR}\` |"
+            echo "| Target Repo | \`${TARGET_OWNER}/${TARGET_REPO}\` |"
+            echo "| Mode | \`${MODE}\` |"
+            echo "| Target Workflow | \`${DISPATCHED}\` |"
+            echo "| Target Ref | \`${TARGET_REF}\` |"
+            echo "| Environment | \`${DEPLOY_ENVIRONMENT}\` |"
+            echo "| Deployer | \`${DEPLOY_DEPLOYER}\` |"
+            echo "| Project | \`${DEPLOY_PROJECT}\` |"
+            echo "| Services | \`${DEPLOY_SERVICES:-all with build}\` |"
+            echo "| Build | \`${DEPLOY_BUILD}\` |"
+            echo "| Action | \`${DEPLOY_ACTION}\` |"
+            echo "| Force recreate | \`${DEPLOY_FORCE_RECREATE}\` |"
+            echo "| Sudo | \`${DEPLOY_SUDO}\` |"
+            echo "| Pull env | \`${DEPLOY_PULL_ENV}\` |"
+            echo "| Telegram | \`${DEPLOY_TELEGRAM}\` |"
+            echo ""
+            if [ -z "${VAR_TARGET_OWNER}" ] || [ -z "${VAR_TARGET_REPO}" ] || [ -z "${VAR_TARGET_WORKFLOW}" ]; then
+              echo "> [!WARNING]"
+              echo "> One or more \`TARGET_*\` values were read from repository **secrets** instead of repository **variables**."
+              echo "> Migrate them to Variables, then delete the old TARGET_* secrets."
+              echo ""
+            fi
+            echo "Triggered from:"
+            echo ""
+            echo "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } >> "${GITHUB_STEP_SUMMARY}"
