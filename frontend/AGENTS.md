@@ -88,6 +88,10 @@ SEO/AEO/GEO: robots.txt / llms.txt in public/; sitemap.xml is rendered by the
   Every public page calls `setDocumentMeta()` (lib/seo.ts): title, description,
   canonical, robots and JSON-LD (`jsonLd`); pages with nothing to find pass `noindex`.
   index.html answers every address, so it must never hold a canonical or og:url.
+  Its JSON-LD names the organization, the site and the app (`WebApplication`); add a
+  feature to `featureList`, lib/faq.ts and public/llms.txt when people would search for it.
+  Signed-in pages such as Hosting stay blocked in robots.txt and out of the sitemap.
+  The home page description is in index.html and Landing.tsx: keep them the same.
   Common questions live only in lib/faq.ts (home page, its FAQ data, and the
   `<noscript>` copy that vite.config.ts writes).
   Bing, AI assistants and link previews do not run the app: nginx sends them to

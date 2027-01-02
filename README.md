@@ -49,7 +49,7 @@ Rich-demo logins (password: your `SEED_PASSWORD`, or the random one the seed pri
 search + type filter (trek → difficulty, trip → trip type) + state/budget/sort in the
 URL, trip preview with Highlights / Itinerary / Packing / Reviews tabs, host profile
 pages (bio, public links, past trips, participant reviews with stars + photos). SEO/AEO/
-GEO baked in: JSON-LD (organization, FAQ, trips, breadcrumbs), plain HTML trip pages for
+GEO baked in: JSON-LD (organization, app, FAQ, trips, breadcrumbs), plain HTML trip pages for
 crawlers that do not run JavaScript, OG/Twitter cards, per-route titles,
 `robots.txt`, `llms.txt`, and a `sitemap.xml` built from listed trips.
 

@@ -191,7 +191,7 @@ const EXTRAS = [
 export function Landing() {
   setDocumentMeta({
     title: "TrailHunt: plan treks & trips, pack smart, split expenses",
-    description: "Hunt your next adventure: hosts publish the plan, packing lists and join links; participants pack together, vote in polls, chat with hosts and split expenses fairly.",
+    description: "Plan treks and group trips in India: itineraries, packing lists, join requests and fair expense splits in one place. Installs on your phone, no app store.",
     path: "/",
     jsonLd: [
       {

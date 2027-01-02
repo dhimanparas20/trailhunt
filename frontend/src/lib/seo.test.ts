@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import html from "../../index.html?raw";
+import landing from "../pages/Landing.tsx?raw";
 import { breadcrumbs, setDocumentMeta, tripSummary } from "./seo";
 
 const meta = (name: string) => document.head.querySelector<HTMLMetaElement>(`meta[name="${name}"], meta[property="${name}"]`)?.content;
@@ -33,5 +35,22 @@ describe("page metadata", () => {
     const trek = { location: "Manali", start_date: null, end_date: null, cost_estimate: "3000.00", description: "" };
     expect(tripSummary(trek)).toBe("Manali · Dates to be decided · ₹3,000 per person.");
     expect(tripSummary({ ...trek, description: "a".repeat(400) })).toHaveLength(200);
+  });
+});
+
+describe("index.html, for crawlers that do not run the app", () => {
+  const data = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]);
+  const description = html.match(/name="description"\s+content="([^"]+)"/)![1];
+
+  it("describes the organization, the site and the app", () => {
+    expect(data["@graph"].map((node: { "@type": string }) => node["@type"])).toEqual(["Organization", "WebSite", "WebApplication"]);
+  });
+
+  it("has the same description as the home page", () => {
+    expect(landing).toContain(description);
+  });
+
+  it("names no address of its own, because it answers every address", () => {
+    expect(html).not.toMatch(/rel="canonical"|property="og:url"/);
   });
 });
