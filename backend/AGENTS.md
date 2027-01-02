@@ -53,6 +53,7 @@ tasks/               # Huey background jobs (in60z tasks/ pattern, plain package
 users/  # User(email, encrypted) + UserProfile + ProfileLink + HostReview(+images)
 treks/  # Trek(kind: TREK|TRIP, trip_type, cost_includes) + TrekMember(HOST/PARTICIPANT/HELD)
          # + JoinRequest(waitlist!, share_health_info) + TrekLink + Announcement + TripHighlight
+         # + TrekInquiry (question before joining); host_inbox.py = what waits for a host, all trips
 itinerary/  # ItineraryDay + ItineraryFile (md/pdf, authenticated download)
 checklists/ # GeneralItem(assigned) + PersonalItem(for-all/member/private) + ItemCompletion
 qa/     # Question(reply_policy: MEMBERS|HOSTS_ONLY) + Reply (host answers auto-flagged)
@@ -73,7 +74,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `POST /auth/google/` | anon | verifies Google ID token (fail-closed, email_verified required) |
 | `POST /api/token/`, `/refresh/`, `/verify/` | anon | SimpleJWT, rotation + blacklist |
 | `POST /auth/logout/` | anon | `{refresh, push_endpoint?}` → 204; blacklists that refresh token and stops alerts to that browser |
-| `GET /me/host-inbox/` | JWT | open join requests and unanswered questions of every active trip the caller hosts (`treks/host_inbox.py`, also counted as `hosting` in `/connections/summary/`) |
+| `GET /me/host-inbox/` | JWT | `{requests, requests_total, questions, questions_total}`, oldest first (waitlisted last), at most 50 each: open join requests and unanswered questions of every active trip the caller hosts (`treks/host_inbox.py`, also counted as `hosting` in `/connections/summary/`) |
 | `GET/PATCH /users/me/`, `POST /users/me/password/` | JWT | own profile (avatar multipart); a password change signs out other sessions |
 | `GET/POST/DELETE /users/me/links/` | JWT | public host links (values encrypted at rest) |
 | `PUT /users/me/socials/` | JWT | `{INSTAGRAM: "handle or link", …}`: one link per site, blank removes, omitted kinds untouched; links must be on the site's own domain (`clean_social`) |
@@ -110,7 +111,7 @@ notifications/ # PushSubscription + Notification(durable PENDING/SENT/FAILED/SKI
 | `GET /people/<id>/` | JWT | profile + my connection state; 404 unless `connections.services.can_view`; phone/WhatsApp/email links only for connections or hosts |
 | `POST/DELETE /people/<id>/connect/` | JWT | ask (accepts if they already asked) / withdraw or disconnect; 30-day wait after a decline |
 | `POST /people/<id>/respond/` `{accept}`, `POST/DELETE /people/<id>/block/` | JWT | receiver answers; a block hides both people from each other |
-| `GET /connections/` (`?q=`), `/requests/?box=received\|sent\|declined`, `/suggestions/`, `/blocked/`, `/summary/` | JWT | the hub; summary = badge counts |
+| `GET /connections/` (`?q=`), `/requests/?box=received\|sent\|declined`, `/suggestions/`, `/blocked/`, `/summary/` | JWT | the hub; summary = badge counts, plus `hosting` (what waits on the trips I host) |
 | `GET /connections/chats/`, `GET/POST /connections/chats/<id>/`, `DELETE …/<id>/<msg>/` | JWT | private chat; reading marks as read; history stays readable after a disconnect, not after a block |
 | GET/POST `/notifications/` | JWT | in-app Activity (no chats, no muted events) / mark all read |
 | GET `/notifications/public-key/` | anon | VAPID key for `pushManager.subscribe` (generated on first ask) |
@@ -136,7 +137,8 @@ stops new jobs; running work drains). Throttles now live in Valkey too
    empty in DEBUG → deterministic dev fallback; `PROD_ENV`/DEBUG=false → refuse to start.
 2. **Pagination is mandatory on every list** (envelope from `core.pagination`).
    The two hand-rolled exceptions (host profile reviews, trek reviews) cap at 20
-   and hand-build the envelope — keep them capped.
+   and hand-build the envelope — keep them capped. The host inbox is a third: two
+   lists in one answer, capped at 50 with their real totals.
 3. **Filter/sort/search = whitelists only** (`filters.py`, `filterset_class`,
    `search_fields`, `ordering_fields`). Never pass user strings into querysets.
 4. **Throttles**: default anon/user classes from settings; scoped via
@@ -223,7 +225,7 @@ Email, alerts and reminders: see `../AGENTS.md` and `.env.sample`
 ## Testing
 
 `DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test`
-(540+ tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
+(610+ tests). `settings_test` sets explicit Fernet/HMAC keys (Django's runner
 forces DEBUG=false), SQLite `:memory:`, throttles off, `WEBPUSH_DISABLE=True`
 (notify is a no-op; task/delivery paths are unit-tested directly in
 `notifications/tests.py` with a mocked `pywebpush`). Test factories live in
@@ -246,5 +248,4 @@ OpenAPI schema hygiene: ~21 `@api_view` endpoints and the nested viewsets
 lack `@extend_schema`/`queryset = Model.objects.none()` hints, so each
 `/api/schema/` render logs drf-spectacular fallback warnings and those
 routes stay out of the Swagger docs. Network-restricted API (only the FE
-calls non-admin endpoints), PWA offline checklist data,
-map-based search, follow hosts.
+calls non-admin endpoints), map-based search, follow hosts.

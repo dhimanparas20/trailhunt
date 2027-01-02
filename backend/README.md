@@ -18,7 +18,7 @@ plus per-trek QR join codes.
 | `core` | settings (`settings.py`, prod mode via `PROD_ENV`), **Valkey throttles + shared Redis client (`redis_util`)**, Fernet crypto + keyed lookup hashes, presigned media URLs, permissions, analytics + jobs admin dashboards |
 | `tasks` | Huey background jobs on Valkey: web-push delivery with retries, notification sweep, pause gate, job status helpers (`get_task_status`, `stop_task`, `list_active_jobs`) |
 | `users` | custom email-login `User` (encrypted email + `email_hash` lookups), `UserProfile` (bio, avatar, encrypted phone/emergency), public `ProfileLink`, `HostReview` (host + trek reviews, images, replies) |
-| `treks` | `Trek` (state/dates/seats/cost/status/listed), `TrekMember` (HOST/PARTICIPANT), `JoinRequest` (pending/waitlisted/approved/rejected + notes), `TrekLink`, `Announcement` |
+| `treks` | `Trek` (state/dates/seats/cost/status/listed), `TrekMember` (HOST/PARTICIPANT), `JoinRequest` (pending/waitlisted/approved/rejected + notes), `TrekLink`, `Announcement`, `TrekInquiry`, and the host inbox (requests and questions waiting across all hosted trips) |
 | `itinerary` | day-by-day plan + uploaded `.md`/`.pdf` files (authenticated download) |
 | `checklists` | shared items with carry assignments, per-person packing items, tick completions |
 | `qa` | questions + threaded replies (host answers highlighted) |
@@ -45,7 +45,7 @@ docker compose exec be python manage.py createsuperuser
 
 # Host-side (uv)
 cd backend && uv sync
-DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test   # 540+ tests
+DJANGO_SETTINGS_MODULE=core.settings_test uv run python manage.py test   # 610+ tests
 uv run ruff check .
 ```
 

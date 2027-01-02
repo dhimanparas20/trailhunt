@@ -68,7 +68,8 @@ Hosting: /organize?tab=trips (default) | requests | questions. The last two come
   from GET /me/host-inbox/ (every active trip, answered in place; HostInbox.tsx).
   The count on "Hosting" in both menus is `hosting` of `useConnectionSummary`.
   Anything that answers one calls `useRefreshHosting()`. Trip join requests live
-  here; Connections → "Friend requests" is only for people.
+  here; Connections → "Friend requests" is only for people. Both lists show three
+  cards, then "Show all". The API sends the oldest 50 and the real totals.
 
 Host console: /organize/:slug?tab=… — join requests (WAITLISTED shows "full —
   free a seat" hint; request cards show the fitness/medical sharing consent
@@ -95,7 +96,8 @@ SEO/AEO/GEO: robots.txt / llms.txt in public/; sitemap.xml is rendered by the
   og-image.png is generated deterministically: node scripts/make-og.mjs.
 
 People: every name in a crew, chat or join request opens /people/:userId
-(PersonProfile). /connections?tab=friends|requests|activity (default: chats) is
+(PersonProfile). /connections?tab=friends|requests|activity (default: chats;
+`requests` is labelled "Friend requests") is
 the hub behind the one icon in the top bar; its badge is `useConnectionSummary`
 in layout.tsx. /connections/chat/:userId uses `<Shell focus>`: full height, no
 footer, dock or feedback button. "Friends" is the tab, "connect" the verb.
@@ -173,13 +175,33 @@ around the workspace outlet). Leaflet and react-markdown load only where used.
   old cache. Chunks matching `ON_DEMAND` (map, QR code) are cached on first use, not
   at install. The itinerary needs Markdown offline, so keep that one precached.
 - Offline ticks queue in the same store and sync from `components/Offline.tsx`.
-- `InstallPrompt` + `lib/install.ts`: the install popup, phones only. On Android it
-  waits for Chrome's offer (https, a tap and 30 s on the site, not installed yet), so
-  its button always installs; never show it earlier. iOS has no install API, only
-  steps, and cannot tell that it is installed, so it waits a week after closing.
-  In-app browsers (Instagram) cannot install: Android gets a link to Chrome.
 - An offline start sets `offlineSession`: only the trip overview, checklist and
   itinerary render; other signed-in pages say they need a connection.
+
+## Install popup
+
+`components/InstallPrompt.tsx` + `lib/install.ts`, mounted once in `App.tsx`. Phones and
+tablets only; never in the installed app or on `/admin`.
+
+| Where | What shows | When closed |
+|---|---|---|
+| Android | Install button, opens the browser's own box | back on the next visit (`sessionStorage`) |
+| iPhone, iPad | Share → Add to Home Screen steps | back after a week (`localStorage`) |
+| Inside Instagram, Facebook… | Android: "Open in Chrome" link; iOS: how to open the browser | same as above |
+
+- **Android waits for `beforeinstallprompt`.** Chrome sends it over https (or localhost),
+  after one tap and 30 s on the site, and not once the app is installed. Never show the
+  popup earlier: its button would have nothing to open. Browsers without the event
+  (Firefox) get no popup.
+- `listenForInstall()` runs in `main.tsx` before the first render so the event is not
+  missed. An offer works once, and `prompt()` must be called from a tap.
+- iOS has no install API and never tells that the app is installed, hence the week.
+- The popup waits while somebody is typing or another dialog is open.
+
+To test: `npm run build && npx vite preview --port 4173`, open `http://localhost:4173` in a
+normal window (not Incognito), pick a phone in the device toolbar (F12, Ctrl+Shift+M),
+reload, tap once and wait up to 30 s. Use a new tab to see it again. For a real Android
+phone use USB port forwarding (`chrome://inspect/#devices`), so it is `localhost` there too.
 
 ## Env
 
@@ -198,6 +220,10 @@ builds). `import.meta.env` only — never `process.env` in FE code.
   boxes + only the empty profile fields). Shared by the request dialog and
   /join/:code; the API's `missing` list decides what is asked. /join/:code also has the
   "you were removed, ask to rejoin" and "women/men only" screens.
+- `components/HostInbox.tsx`: `HostRequests`, `HostQuestions`, `useHostInbox()` (one shared
+  query) and `useRefreshHosting()`. `components/JoinRequestCard.tsx` is the only card for an
+  open join request, used there and in a trip's Requests tab; `showTrip` names the trip.
+- `CountBubble` (layout.tsx): the round count on menu items and tabs; draws nothing for 0.
 - `GenderPolicyBadge` (people.tsx) marks women-only and men-only trips.
 - `GenderCounts` (in people.tsx) goes next to every participant total and on
   trip cards; `gender_counts` comes with every trek payload.

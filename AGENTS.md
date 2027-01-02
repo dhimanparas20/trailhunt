@@ -70,6 +70,15 @@ trailhunt/
   and auto-accept stop working until a host approves a request (approval
   deletes the row). Leaving on your own does not. Always kick through
   `treks.services.remove_member`.
+- **Host inbox** (`treks/host_inbox.py`, `GET /me/host-inbox/`): open join requests, trip
+  Q&A questions without a host answer, and unanswered inquiries, over every **active**
+  trip the caller hosts. Finished and cancelled trips stay out on purpose. The same
+  `_waiting()` feeds the list and the menu count, so a new kind of "waiting for the host"
+  goes there, never into a second counter. Two things are called "request": people who
+  want to **join a trip** (Hosting) and people who want to **connect** (Connections →
+  "Friend requests"). Keep them apart in the UI.
+- **Inquiries** (questions before joining) can be answered on the Hosting page, but no
+  page lets anyone ask one yet: only `POST /treks/{slug}/inquiries/` does.
 - **Reviews**: only participants of a host's treks; one per author/host; host replies
   once; images via media storage → served through read-time **presigned URLs** when
   `DJANGO_USE_S3=true` (`core.s3_urls` — in60z §3.0.1 pattern).
@@ -194,6 +203,14 @@ in DEBUG (loud warning); production refuses to start without them.
 
 25. **WSL stops when no command is attached to it**, and the local site with it (connection refused,
     `uptime` near 0). Keep `wsl -e sleep 600` running during browser or e2e runs.
+26. **The Android install popup needs a secure address**: `https` or `localhost`. Over
+    `http://192.168.x.x` Chrome never offers an install, so no popup is correct there, and
+    the same goes for Incognito and for a browser that already has the app. Steps to test
+    it: `frontend/AGENTS.md` § Install popup.
+27. **Measuring sideways overflow with phone emulation**: content that is too wide also
+    widens `window.innerWidth`, so comparing with it always says "fits". Compare
+    `document.documentElement.scrollWidth` with `visualViewport.width`. One long word is
+    the usual cause: names need `min-w-0 break-words`.
 
 ## Email, codes, alerts, reminders
 
