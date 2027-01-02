@@ -31,7 +31,7 @@ export function JoinRequestCard({
         {/* The basis makes the buttons wrap below on phones. */}
         <div className="min-w-0 flex-1 basis-48">
           <div className="flex flex-wrap items-center gap-2">
-            <Link to={`/people/${request.user_id}`} className="font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:text-accent">
+            <Link to={`/people/${request.user_id}`} className="min-w-0 font-semibold break-words text-ink underline decoration-line-strong underline-offset-4 hover:text-accent">
               {request.display_name}
             </Link>
             <Badge tone={waitlisted ? "warn" : "accent"}>{waitlisted ? "Waitlisted" : "Pending"}</Badge>
@@ -50,7 +50,7 @@ export function JoinRequestCard({
             <p className="mt-0.5 text-xs font-semibold text-on">✔ Shares safety details with you</p>
           ) : null}
           {request.personal ? (
-            <p className="mt-0.5 text-xs text-ink-2">
+            <p className="mt-0.5 text-xs break-words text-ink-2">
               {[
                 request.personal.full_name,
                 GENDER_LABELS[request.personal.gender],
@@ -82,10 +82,10 @@ export function JoinRequestCard({
       <input
         type="text"
         aria-label={`Note for ${request.display_name}`}
-        placeholder="Optional note with your decision (they'll see it)…"
+        placeholder="Note to them (optional)"
         value={note ?? ""}
         onChange={(event) => setNote(event.target.value)}
-        className="mt-3 w-full rounded-2xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
+        className="mt-3 min-h-11 w-full rounded-2xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
       />
       {waitlisted && tripFull ? (
         <p className="mt-1.5 text-xs text-warn">

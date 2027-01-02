@@ -145,7 +145,7 @@ function QuestionCard({ question }: { question: api.HostQuestion }) {
         <Avatar name={question.display_name} url={question.avatar_url} size={42} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Link to={`/people/${question.user_id}`} className="font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:text-accent">
+            <Link to={`/people/${question.user_id}`} className="min-w-0 font-semibold break-words text-ink underline decoration-line-strong underline-offset-4 hover:text-accent">
               {question.display_name}
             </Link>
             {inTrip ? null : <Badge tone="accent">Before joining</Badge>}
@@ -173,16 +173,19 @@ function QuestionCard({ question }: { question: api.HostQuestion }) {
         <input
           type="text"
           aria-label={`Answer ${question.display_name}`}
-          placeholder={inTrip ? "Your answer (everyone on the trip sees it)…" : "Your answer (only they see it)…"}
+          placeholder="Your answer"
           maxLength={600}
           value={answer}
           onChange={(event) => setAnswer(event.target.value)}
-          className="min-w-0 flex-1 rounded-2xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
+          className="min-h-11 min-w-0 flex-1 rounded-2xl border border-line bg-glass-2 px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20"
         />
         <Button type="submit" variant="primary" className="shrink-0" busy={send.isPending} disabled={!answer.trim()}>
           Answer
         </Button>
       </form>
+      <p className="mt-1.5 text-xs break-words text-muted">
+        {inTrip ? "Everyone on the trip sees your answer." : `Only ${question.display_name} sees your answer.`}
+      </p>
     </GlassCard>
   );
 }

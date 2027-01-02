@@ -16,9 +16,9 @@ export function OrganizeList() {
   const tab = params.get("tab") ?? "trips";
   const inbox = useHostInbox().data;
   const tabs = [
-    { key: "trips", label: "Your trips", short: "Your trips", count: 0 },
-    { key: "requests", label: "Join requests", short: "Join requests", count: inbox?.requests_total ?? 0 },
-    { key: "questions", label: "Unanswered questions", short: "Questions", count: inbox?.questions_total ?? 0 },
+    { key: "trips", label: "Your trips", short: "Your trips", tiny: "Trips", count: 0 },
+    { key: "requests", label: "Join requests", short: "Join requests", tiny: "Requests", count: inbox?.requests_total ?? 0 },
+    { key: "questions", label: "Unanswered questions", short: "Questions", tiny: "Questions", count: inbox?.questions_total ?? 0 },
   ];
 
   const upcoming = useQuery({
@@ -118,7 +118,8 @@ export function OrganizeList() {
               onClick={() => setParams(item.key === "trips" ? {} : { tab: item.key }, { replace: true })}
               className="tab-key max-sm:flex-auto max-sm:gap-1 max-sm:px-1.5 max-sm:text-[13px]"
             >
-              <span className="sm:hidden">{item.short}</span>
+              <span className="min-[360px]:hidden">{item.tiny}</span>
+              <span className="max-[359px]:hidden sm:hidden">{item.short}</span>
               <span className="max-sm:hidden">{item.label}</span>
               <CountBubble count={item.count} />
             </button>
