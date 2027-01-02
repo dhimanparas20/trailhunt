@@ -10,7 +10,7 @@
     <title>TrailHunt: plan treks & trips, pack smart, split expenses</title>
     <meta
       name="description"
-      content="TrailHunt is the trip cockpit for India's outdoors: hosts plan treks and trips with itineraries, packing lists and join links; participants pack together, vote in polls, chat with hosts and split expenses fairly."
+      content="Plan treks and group trips in India: itineraries, packing lists, join requests and fair expense splits in one place. Installs on your phone, no app store."
     />
     <meta name="author" content="TrailHunt" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -44,6 +44,8 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="TrailHunt" />
+    <meta name="apple-mobile-web-app-title" content="TrailHunt" />
     <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
 
     <!-- Who runs the site. Page data (FAQ, trips, hosts) comes from lib/seo.ts. -->
@@ -70,6 +72,26 @@
               "target": "https://trailhunt.in/treks?q={search_term_string}",
               "query-input": "required name=search_term_string"
             }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://trailhunt.in/#app",
+            "name": "TrailHunt",
+            "url": "https://trailhunt.in/",
+            "applicationCategory": "TravelApplication",
+            "operatingSystem": "Android, iOS, Windows, macOS, Linux",
+            "browserRequirements": "Requires JavaScript",
+            "image": "https://trailhunt.in/icons/icon-512.png",
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" },
+            "publisher": { "@id": "https://trailhunt.in/#organization" },
+            "featureList": [
+              "Trek and trip pages with a day-by-day itinerary",
+              "Join requests and questions from all trips in one place",
+              "Shared gear and private packing lists",
+              "Polls, Q&A and private chat with the host",
+              "Expense splits with settle-up suggestions",
+              "Installs on a phone; checklist and itinerary work offline"
+            ]
           }
         ]
       }

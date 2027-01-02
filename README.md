@@ -49,7 +49,7 @@ Rich-demo logins (password: your `SEED_PASSWORD`, or the random one the seed pri
 search + type filter (trek → difficulty, trip → trip type) + state/budget/sort in the
 URL, trip preview with Highlights / Itinerary / Packing / Reviews tabs, host profile
 pages (bio, public links, past trips, participant reviews with stars + photos). SEO/AEO/
-GEO baked in: JSON-LD (organization, FAQ, trips, breadcrumbs), plain HTML trip pages for
+GEO baked in: JSON-LD (organization, app, FAQ, trips, breadcrumbs), plain HTML trip pages for
 crawlers that do not run JavaScript, OG/Twitter cards, per-route titles,
 `robots.txt`, `llms.txt`, and a `sitemap.xml` built from listed trips.
 
@@ -66,6 +66,9 @@ templates, private highlights (≤7 images, 50MB, public toggle), links hub, ann
 join-request management, member management (promote co-hosts, hold, remove), expenses
 moderation with by-member/category/date charts, CSV export, host profile links + review
 replies, Danger tab (confirmed trips can't be deleted until unconfirmed).
+The **Hosting page** has three tabs: your trips, join requests and unanswered questions.
+The last two collect what waits on every active trip, to approve, reject or answer on the
+spot, and the menu shows how many are waiting.
 
 **Participants:** trip workspace with live badges — overview (highlights carousel +
 gallery with select-many download, announcements), itinerary, checklist (private packing
@@ -76,8 +79,13 @@ members create them unless the host turns that off), expenses (log/edit/detail d
 fewest-transfer suggestions, WhatsApp-ready summary copy), review hosts. Personal
 theme: light/dark + accent and background hue rings (browser-local).
 
-**People:** profiles with optional social links, connection requests, private chat with
+**People:** profiles with optional social links, friend requests, private chat with
 emojis, block, and an in-app activity list. Connecting and chatting need age 18+.
+
+**On phones:** TrailHunt installs as an app (PWA). Android gets a popup whose Install button
+opens the browser's own install box, iPhone gets the Share → Add to Home Screen steps, and
+people inside Instagram's or Facebook's browser are asked to open the real one first.
+Computers see no popup. Checklists and itineraries opened once stay available without signal.
 
 **Trip rules:** hosts can require safety details or gender and personal details, make a
 trip men-only or women-only, and choose whether polls and members are public. A removed

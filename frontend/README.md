@@ -18,8 +18,9 @@ Runs against the BE at `http://localhost:8001` (`VITE_API_BASE_URL`).
 | `/join/:code` | One-click join via a shared code |
 | `/dashboard` | My treks — host cards show open-request badges; upcoming/past tabs |
 | `/trek/:slug/…` | Participant workspace — overview, itinerary (markdown days + plan files), my checklist (progress ring), members, Q&A, expenses (balances, settle-up, CSV) |
-| `/organize`, `/organize/new`, `/organize/:slug(/edit)` | Host console — trek form (state select, seats, listed toggle), join requests (approve/reject with notes, waitlist aware), links, announcements, itinerary + checklist editors, delete |
-| `/people/:userId`, `/connections` | Profiles, connection requests, friends, private chat, activity |
+| `/organize` | Hosting — tabs for your trips, join requests and unanswered questions across all active trips (`?tab=`) |
+| `/organize/new`, `/organize/:slug(/edit)` | Host console — trek form (state select, seats, listed toggle), join requests (approve/reject with notes, waitlist aware), links, announcements, itinerary + checklist editors, delete |
+| `/people/:userId`, `/connections` | Profiles, friend requests, friends, private chat, activity |
 | `/uptime` | Public status page: parts, history, version, CI results |
 | `/profile` | Display identity, safety fields (encrypted at rest), public host links manager |
 
@@ -60,8 +61,10 @@ src/
 │                   # content.ts (itinerary/checklists/qa/expenses), host.ts, reviews.ts
 ├── auth/           # AuthContext (bootstrap from stored tokens)
 ├── components/     # ui.tsx (Button/Input/GlassCard/Badge/StarRow/Confirm/Pagination),
-│                   # Toast, layout (top nav + shell), Markdown renderer
+│                   # Toast, layout (top nav + shell), Markdown renderer,
+│                   # HostInbox + JoinRequestCard (Hosting), InstallPrompt (phones)
 ├── lib/format.ts   # dates, INR money, category labels
+├── lib/install.ts  # when a phone can install the app, and how
 └── pages/          # one file per route; workspace/ + organize/ subfolders
 ```
 

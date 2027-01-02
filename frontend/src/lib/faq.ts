@@ -31,6 +31,16 @@ export const FAQ = [
     answer: "A host can publish a trip with dates to be decided, propose a few options and let the group vote on them.",
   },
   {
+    question: "How does a host handle join requests?",
+    answer:
+      "On the Hosting page. One tab lists the join requests from all active trips and another the questions still waiting for an answer, so a host can approve, reject or reply without opening each trip.",
+  },
+  {
+    question: "How do I install TrailHunt on my phone?",
+    answer:
+      "On Android, open trailhunt.in in Chrome and tap Install when the popup appears. On iPhone, tap Share, then Add to Home Screen. It opens like an app, and there is nothing to download from an app store.",
+  },
+  {
     question: "Does it work without signal?",
     answer: "Yes. Install TrailHunt on your phone, open your trip once while online, and its checklist and itinerary stay available offline.",
   },

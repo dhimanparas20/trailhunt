@@ -19,6 +19,8 @@ estimated cost, open spots and whatever else the host made public.
 - Publish a trek, or a trip such as cycling, road trip, adventure, family or
   international. List it publicly or keep it to people with the join link.
 - Approve join requests one by one, or accept them automatically.
+- See join requests and unanswered questions from all active trips on one
+  page, and approve, reject or answer there.
 - Open a trip to everyone, women only or men only.
 - Ask for safety or personal details before someone joins.
 - Leave the dates to be decided and let the group vote on options.
@@ -31,7 +33,13 @@ estimated cost, open spots and whatever else the host made public.
 - Polls, Q&A with host answers, and private chat with the host.
 - Expense splits (equal, weighted or exact) with settle-up suggestions.
 - Connect with people from your trips and chat with them.
-- Install it on a phone: checklist and itinerary stay available offline.
+- Checklist and itinerary of an opened trip stay available offline.
+
+## On a phone
+
+- TrailHunt installs from the browser, without an app store.
+- Android: open https://trailhunt.in in Chrome and tap Install in the popup.
+- iPhone and iPad: tap Share, then Add to Home Screen.
 
 ## Good to know
 

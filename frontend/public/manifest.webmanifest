@@ -2,6 +2,8 @@
   "name": "TrailHunt",
   "short_name": "TrailHunt",
   "description": "Trip and trek planning: itineraries, packing lists and fair expense splits.",
+  "lang": "en-IN",
+  "categories": ["travel", "lifestyle"],
   "id": "/",
   "start_url": "/dashboard",
   "scope": "/",
