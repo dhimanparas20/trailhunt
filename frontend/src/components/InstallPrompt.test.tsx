@@ -11,10 +11,9 @@ const LAPTOP = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like 
 
 listenForInstall();
 
-async function visit(ua: string, { path = "/", installed = false, standalone = false } = {}) {
+async function visit(ua: string, { path = "/", standalone = false } = {}) {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
   vi.stubGlobal("matchMedia", () => ({ matches: standalone }));
-  Object.assign(navigator, { getInstalledRelatedApps: () => Promise.resolve(installed ? [{}] : []) });
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <InstallPrompt />
@@ -31,31 +30,41 @@ function offer(outcome: "accepted" | "dismissed") {
     prompt: vi.fn(() => Promise.resolve()),
     userChoice: Promise.resolve({ outcome }),
   });
-  window.dispatchEvent(event);
+  act(() => void window.dispatchEvent(event));
   return event;
 }
 
 describe("install prompt", () => {
-  it("installs with one tap when Android offers it", async () => {
+  it("waits for Android's offer, then installs with one tap", async () => {
     await visit(PIXEL);
+    expect(dialog()).toBeNull();
     const event = offer("accepted");
     expect(event.defaultPrevented).toBe(true);
+    expect(dialog()).toBeTruthy();
     press("Install");
     await waitFor(() => expect(dialog()).toBeNull());
     expect(event.prompt).toHaveBeenCalledOnce();
   });
 
-  it("shows the menu steps while Android has not offered it yet", async () => {
+  it("does not interrupt somebody who is typing", async () => {
     await visit(PIXEL);
-    press("Install");
-    expect(await screen.findByText("Install app")).toBeTruthy();
+    vi.useFakeTimers();
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    offer("accepted");
+    expect(dialog()).toBeNull();
+    field.remove();
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(dialog()).toBeTruthy();
   });
 
   it("asks again on the next Android visit, not on the next page", async () => {
     const first = await visit(PIXEL);
+    offer("dismissed");
     press("Not now");
     first.unmount();
     const second = await visit(PIXEL);
+    offer("dismissed");
     expect(dialog()).toBeNull();
     second.unmount();
     sessionStorage.clear(); // a new visit
@@ -86,10 +95,10 @@ describe("install prompt", () => {
   it.each([
     ["a computer", LAPTOP, {}],
     ["the installed app", PIXEL, { standalone: true }],
-    ["a phone that has the app", PIXEL, { installed: true }],
     ["the admin panel", PIXEL, { path: "/admin/login" }],
   ])("stays away from %s", async (_name, ua, options) => {
     await visit(ua, options);
+    offer("accepted");
     expect(dialog()).toBeNull();
   });
 

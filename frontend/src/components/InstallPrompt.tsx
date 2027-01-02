@@ -2,30 +2,27 @@
 
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { DotsThreeVertical, DownloadSimple, Export, Mountains, PlusSquare } from "@phosphor-icons/react";
+import { DownloadSimple, Export, Mountains, PlusSquare } from "@phosphor-icons/react";
 
-import { chromeLink, installNow, installOffer, snoozeInstall, type Phone } from "../lib/install";
+import { chromeLink, installNow, onInstallOffer, snoozeInstall, type Phone } from "../lib/install";
 import { Button, Dialog } from "./ui";
 
 export function InstallPrompt() {
   const admin = useLocation().pathname.startsWith("/admin");
   const [phone, setPhone] = useState<Phone | null>(null);
-  const [manual, setManual] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    void installOffer().then((offer) => {
-      if (!cancelled) setPhone(offer);
-    });
+    if (admin) return;
+    const stop = onInstallOffer(setPhone);
     // Installed from the browser's own menu while this is open.
     const installed = () => setPhone(null);
     window.addEventListener("appinstalled", installed);
     return () => {
-      cancelled = true;
+      stop();
       window.removeEventListener("appinstalled", installed);
     };
-  }, []);
+  }, [admin]);
 
   if (!phone || admin) return null;
 
@@ -35,10 +32,9 @@ export function InstallPrompt() {
   };
   const install = async () => {
     setBusy(true);
-    const outcome = await installNow();
+    await installNow();
     setBusy(false);
-    if (outcome === "unavailable") setManual(true);
-    else close();
+    close();
   };
 
   return (
@@ -63,16 +59,6 @@ export function InstallPrompt() {
           </Step>
         </Steps>
       ) : null}
-      {phone === "android" && manual ? (
-        <Steps>
-          <Step icon={<DotsThreeVertical size={20} weight="bold" />}>
-            Open your browser's <b>menu</b>
-          </Step>
-          <Step icon={<DownloadSimple size={20} />}>
-            Tap <b>Install app</b> or <b>Add to Home screen</b>
-          </Step>
-        </Steps>
-      ) : null}
       {phone.endsWith("-app") ? (
         <p className="mt-4 text-sm text-ink-2">
           {phone === "ios-app"
@@ -83,9 +69,9 @@ export function InstallPrompt() {
 
       <div className="mt-5 flex gap-3">
         <Button full onClick={close}>
-          {phone === "android" && !manual ? "Not now" : "Close"}
+          {phone === "android" ? "Not now" : "Close"}
         </Button>
-        {phone === "android" && !manual ? (
+        {phone === "android" ? (
           <Button data-autofocus full variant="primary" busy={busy} onClick={() => void install()}>
             <DownloadSimple size={17} weight="bold" /> Install
           </Button>

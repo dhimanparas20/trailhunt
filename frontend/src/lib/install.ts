@@ -1,9 +1,10 @@
 /**
  * Installing TrailHunt as an app, on phones only.
  *
- * Chrome on Android hands out its one-tap install (`beforeinstallprompt`) only
- * after a tap and 30 seconds on the site, so the prompt also knows the manual
- * way. iOS has no such event at all: people add it from the Share menu.
+ * Chrome on Android offers its one-tap install (`beforeinstallprompt`) after a tap
+ * and 30 seconds on the site, over https only, and never once it is installed. The
+ * popup waits for that, so its button always installs. iOS has no such event at
+ * all: people add it from the Share menu.
  */
 
 import { isIos, isStandalone } from "./notifications";
@@ -26,35 +27,29 @@ export function detectPhone(): Phone | null {
 }
 
 let waiting: InstallEvent | null = null;
+let onReady: (() => void) | null = null;
 
-/** Call before the app renders: the browser sends the event once, and early. */
+/** Call before the app renders, so the browser's offer is never missed. */
 export function listenForInstall(): void {
   window.addEventListener("beforeinstallprompt", (event) => {
     // Computers keep the browser's own install button.
     if (detectPhone() !== "android") return;
     event.preventDefault();
     waiting = event as InstallEvent;
+    onReady?.();
   });
 }
 
-/** The browser's own install dialog; "unavailable" when it has not offered one. */
-export async function installNow(): Promise<"accepted" | "dismissed" | "unavailable"> {
+/** Opens the browser's own install box. Call it from a tap. */
+export async function installNow(): Promise<void> {
   const event = waiting;
-  if (!event) return "unavailable";
   waiting = null; // works once
   try {
-    await event.prompt();
-    return (await event.userChoice).outcome;
+    await event?.prompt();
+    await event?.userChoice;
   } catch {
-    return "unavailable";
+    /* the browser took its offer back; it makes a new one on a later visit */
   }
-}
-
-/** Android can tell whether our app is already on the phone (see related_applications in the manifest). */
-async function alreadyInstalled(): Promise<boolean> {
-  const ask = (navigator as Navigator & { getInstalledRelatedApps?: () => Promise<unknown[]> }).getInstalledRelatedApps;
-  if (!ask) return false;
-  return ask.call(navigator).then((apps) => apps.length > 0, () => false);
 }
 
 const SNOOZE_KEY = "trailhunt-install-snooze";
@@ -81,11 +76,31 @@ function snoozed(): boolean {
   }
 }
 
-/** Which prompt to show now, or null. */
-export async function installOffer(): Promise<Phone | null> {
+/** Somebody typing or answering another dialog is not interrupted. */
+function busy(): boolean {
+  return Boolean(document.activeElement?.matches("input, textarea, select") || document.querySelector('[role="dialog"]'));
+}
+
+/**
+ * Calls back once, when there is something to offer on this phone. On Android
+ * that is when one tap can really install. Returns a function that stops it.
+ */
+export function onInstallOffer(show: (phone: Phone) => void): () => void {
   const phone = detectPhone();
-  if (!phone || isStandalone() || snoozed()) return null;
-  return phone === "android" && (await alreadyInstalled()) ? null : phone;
+  if (!phone || isStandalone()) return () => {};
+  let timer: number | undefined;
+  const offer = () => {
+    window.clearTimeout(timer);
+    if (snoozed()) return;
+    if (busy()) timer = window.setTimeout(offer, 2000);
+    else show(phone);
+  };
+  if (phone !== "android" || waiting) offer();
+  else onReady = offer;
+  return () => {
+    window.clearTimeout(timer);
+    onReady = null;
+  };
 }
 
 /** Opens this same page in Chrome from inside another Android app. */
