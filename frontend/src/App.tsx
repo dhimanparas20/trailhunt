@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 
 import { useAuth } from "./auth/AuthContext";
+import { InstallPrompt } from "./components/InstallPrompt";
 import { Shell } from "./components/layout";
 import { Spinner } from "./components/ui";
 import { NeedsConnection, OfflineSync } from "./components/Offline";
@@ -84,6 +85,7 @@ export function App() {
       <OfflineSync />
       <ScrollToTop />
       <VisitCounter />
+      <InstallPrompt />
       <Routes>
         <Route path="/" element={<Shell bleed><Landing /></Shell>} />
         <Route path="/treks" element={<Shell><Browse /></Shell>} />
